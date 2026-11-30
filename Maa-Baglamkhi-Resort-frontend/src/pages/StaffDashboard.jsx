@@ -30,12 +30,12 @@ const StaffDashboard = () => {
       const role = localStorage.getItem("role");
 
       const results = await Promise.allSettled([
-        API.get("/attendance", { params: { date: todayISO() } }),
+        API.get("/attendance/me", { params: { date: todayISO() } }),
         API.get(`/assignments?role=${role}&name=${encodeURIComponent(name || "")}`),
       ]);
 
       const [attendanceRes, assignmentRes] = results;
-      setAttendance(attendanceRes.status === "fulfilled" ? attendanceRes.value.data || [] : []);
+      setAttendance(attendanceRes.status === "fulfilled" ? (attendanceRes.value.data || []) : []);
       setAssignments(assignmentRes.status === "fulfilled" ? assignmentRes.value.data || [] : []);
 
       if (attendanceRes.status !== "fulfilled" && assignmentRes.status !== "fulfilled") {
