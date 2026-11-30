@@ -2,8 +2,15 @@ const express = require("express");
 const router = express.Router();
 const db = require("../config/db");
 const authMiddleware = require("../middleware/authMiddleware");
+const roleMiddleware = require("../middleware/roleMiddleware");
 
-router.use(authMiddleware);
+// HAG-29 FIX-4: room-service delivery board. Front desk + service staff run the
+// queue (assign, delivered, reads); the inline handlers cannot self-scope, so
+// the role list is the authorization boundary. cancel is a cancellation of an
+// order the guest may have paid for — restrict it to management.
+const SERVICE_ROLES = ["admin", "manager", "reception", "waiter", "kitchen"];
+const CANCEL_ROLES = ["admin", "manager"];
+router.use(authMiddleware, roleMiddleware(SERVICE_ROLES));
 
 // Assign waiter to room service order
 router.post("/assign-waiter", async (req, res) => {
@@ -59,8 +66,8 @@ router.post("/mark-delivered/:assignmentId", async (req, res) => {
   }
 });
 
-// Cancel room service delivery
-router.post("/cancel", async (req, res) => {
+// Cancel room service delivery — management only (cannot self-scope inline)
+router.post("/cancel", roleMiddleware(CANCEL_ROLES), async (req, res) => {
   try {
     const { roomNumber, reason } = req.body || {};
     if (!roomNumber) {

@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
+const roleMiddleware = require("../middleware/roleMiddleware");
 const upload = require("../utils/upload");
 
 // Hall pricing, bookings, cancellations and refunds are all financial records,
@@ -78,10 +79,19 @@ router.use(async (_req, _res, next) => {
   ensureBanquetSchema().then(next).catch(next);
 });
 
-router.get("/config", getBanquetPricingConfig);
-router.put("/config", updateBanquetPricingConfig);
-router.get("/", getBanquetDashboard);
-router.get("/halls", async (req, res) => {
+// HAG-29 FIX-1: split RBAC by operation.
+// Reads (dashboard, pricing, halls, booking list) — front-desk + finance.
+// Writes (booking CRUD, cancel/refund/complete/bill, hall CRUD, pricing config,
+// WhatsApp invoice) — management + admin only. Controllers self-scope nothing
+// (they operate on whatever id/row the caller names), so the guard IS the
+// authorization boundary.
+const READ_ROLES = ["admin", "manager", "reception", "accounts"];
+const WRITE_ROLES = ["admin", "manager"];
+
+router.get("/config", roleMiddleware(READ_ROLES), getBanquetPricingConfig);
+router.put("/config", roleMiddleware(WRITE_ROLES), updateBanquetPricingConfig);
+router.get("/", roleMiddleware(READ_ROLES), getBanquetDashboard);
+router.get("/halls", roleMiddleware(READ_ROLES), async (req, res) => {
   try {
     // Match the camelCase shape that addBanquetHall/updateBanquetHall return,
     // so the frontend does not have to special-case list responses.
@@ -99,7 +109,7 @@ router.get("/halls", async (req, res) => {
     res.status(500).json({ message: "Failed to load halls", error: err.message });
   }
 });
-router.get("/bookings", async (req, res) => {
+router.get("/bookings", roleMiddleware(READ_ROLES), async (req, res) => {
   try {
     // HAG-38: cap the unbounded list so it returns under the 6 s budget.
     // Callers can pass ?limit= (max 500, default 200) for a narrower window.
@@ -124,17 +134,17 @@ router.get("/bookings", async (req, res) => {
     res.status(500).json({ message: "Failed to load bookings", error: err.message });
   }
 });
-router.post("/", createBanquetBooking);
-router.put("/:id", updateBanquetBooking);
-router.put("/:id/cancel", cancelBanquetBooking);
-router.put("/:id/refund", refundBanquetBooking);
-router.delete("/:id", deleteBanquetBooking);
-router.put("/:id/complete", completeBanquetBooking);
-router.put("/:id/bill", generateBanquetBill);
-router.post("/halls", upload.single("image"), addBanquetHall);
-router.put("/halls/:id", upload.single("image"), updateBanquetHall);
-router.delete("/halls/:id", deleteBanquetHall);
+router.post("/", roleMiddleware(WRITE_ROLES), createBanquetBooking);
+router.put("/:id", roleMiddleware(WRITE_ROLES), updateBanquetBooking);
+router.put("/:id/cancel", roleMiddleware(WRITE_ROLES), cancelBanquetBooking);
+router.put("/:id/refund", roleMiddleware(WRITE_ROLES), refundBanquetBooking);
+router.delete("/:id", roleMiddleware(WRITE_ROLES), deleteBanquetBooking);
+router.put("/:id/complete", roleMiddleware(WRITE_ROLES), completeBanquetBooking);
+router.put("/:id/bill", roleMiddleware(WRITE_ROLES), generateBanquetBill);
+router.post("/halls", roleMiddleware(WRITE_ROLES), upload.single("image"), addBanquetHall);
+router.put("/halls/:id", roleMiddleware(WRITE_ROLES), upload.single("image"), updateBanquetHall);
+router.delete("/halls/:id", roleMiddleware(WRITE_ROLES), deleteBanquetHall);
 
-router.post("/invoice/send-whatsapp/:bookingId", sendBanquetInvoiceWhatsApp);
+router.post("/invoice/send-whatsapp/:bookingId", roleMiddleware(WRITE_ROLES), sendBanquetInvoiceWhatsApp);
 
 module.exports = router;
