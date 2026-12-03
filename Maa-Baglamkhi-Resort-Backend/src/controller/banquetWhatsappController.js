@@ -97,6 +97,18 @@ exports.sendBanquetInvoiceWhatsApp = async (req, res) => {
       return res.status(404).json({ error: "Booking not found" });
     }
 
+    // HAG-30 M-F02: this endpoint is a pure display channel. It must never be
+    // the first place a banquet bill's money is recorded — the REST bill
+    // endpoint (PUT /:id/bill) writes invoice_no/billed_at/payment status
+    // first, and this path only renders + delivers that already-billed
+    // record. Rejecting an unbilled booking keeps a single source of truth
+    // for banquet money (no second channel that accounts reports miss).
+    if (!bookingRow.invoice_no && !bookingRow.billed_at) {
+      return res.status(400).json({
+        error: "Banquet booking is not billed. Generate the bill first (PUT /api/banquet/:id/bill) before sending the WhatsApp invoice.",
+      });
+    }
+
     const hallName = await getHallName(bookingRow.hall_id || bookingRow.hallId);
 
     // 2. Build invoice payload for PDF + WhatsApp

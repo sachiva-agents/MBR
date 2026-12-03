@@ -23,10 +23,56 @@ exports.createPayment = async (req, res) => {
   try {
     await PaymentsModel.ensureSchema?.();
 
+    // M-F07/M-F10 (HAG-30): network retries re-POST the same capture and each
+    // one used to insert a fresh completed row (phantom income). A
+    // client-supplied idempotency key short-circuits; otherwise an
+    // identical (reference, amount) post inside a 5-minute window is a
+    // presumed retry and no-ops, returning the existing row.
+    const idempotencyKey = req.body?.idempotencyKey ?? req.body?.idempotency_key ?? null;
+    if (idempotencyKey) {
+      const matched = await db.query(
+        `SELECT id FROM payments
+           WHERE reference_no = ? AND status = 'completed'
+             AND created_at > (NOW() - INTERVAL 5 MINUTE)
+           ORDER BY id DESC LIMIT 1`,
+        [`idem:${idempotencyKey}`],
+      );
+      if (matched[0]?.length) {
+        return res.json({
+          message: "Duplicate payment ignored (idempotency match)",
+          existing: true,
+          id: matched[0][0].id,
+        });
+      }
+    }
+
+    const dedupWindow = /^\d+$/.test(trimmed) ? "booking_id = ?" : "reference_no = ?";
+    const dedupRef = isNumericRef ? Number(trimmed) : trimmed;
+    const dup = await db.query(
+      `SELECT id FROM payments
+         WHERE ${dedupWindow} AND amount = ? AND status = 'completed'
+           AND created_at > (NOW() - INTERVAL 5 MINUTE)
+         ORDER BY id DESC LIMIT 1`,
+      [dedupRef, Number(total)],
+    );
+    if (dup[0]?.length) {
+      return res.json({
+        message: "Duplicate payment ignored (identical payment within 5 minutes)",
+        existing: true,
+        id: dup[0][0].id,
+      });
+    }
+
     const [result] = await db.query(
       `INSERT INTO payments (booking_id, amount, payment_method_id, payment_type, reference_no, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'completed', NOW(), NOW())`,
-      [bookingId, Number(total), Number(method), "payment", referenceNo]
+      [
+        bookingId,
+        Number(total),
+        Number(method),
+        "payment",
+        idempotencyKey ? `idem:${idempotencyKey}` : referenceNo,
+      ]
     );
 
     res.json({

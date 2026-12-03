@@ -115,6 +115,12 @@ exports.addItem = async (req, res) => {
     }
     if (denyIfNotOwnedByWaiter(token, actor, "You can add items only to your own token", res)) return;
 
+    // M-F06 (HAG-30): revenue for a token is journaled to accounts at close.
+    // Adding items to a settled token would bill nothing for them.
+    if (String(token.status || "").toLowerCase() !== TOKEN_OPEN_STATUS) {
+      return res.status(409).json({ message: "Token is settled — open a new token to add more items" });
+    }
+
     const [result] = await db.query(
       `INSERT INTO token_items (token_id, item_name, qty, rate) VALUES (?, ?, ?, ?)`,
       // The POS sends `rate` (its field for the item price), not `price`.
@@ -160,6 +166,13 @@ exports.updateItem = async (req, res) => {
     }
     if (denyIfNotOwnedByWaiter(row, actor, "You can update only your own token items", res)) return;
 
+    // M-F06 (HAG-30): a settled token's revenue is already (or will be)
+    // journaled to accounts at close; mutating the settled item rows would
+    // silently move money. Block updates on non-open tokens.
+    if (String(row.token_status || "").toLowerCase() !== TOKEN_OPEN_STATUS) {
+      return res.status(409).json({ message: "Token is settled — items can no longer be updated" });
+    }
+
     await db.query(`UPDATE token_items SET qty = ?, rate = ? WHERE id = ?`, [req.body?.qty, req.body?.rate, req.body?.id]);
     res.json({ message: "Item updated" });
   } catch (err) {
@@ -182,6 +195,12 @@ exports.deleteItem = async (req, res) => {
     }
     if (denyIfNotOwnedByWaiter(row, actor, "You can delete only your own token items", res)) return;
 
+    // M-F06 (HAG-30): settled token revenue is journaled to accounts at close;
+    // deleting an item row after that would remove money with no reversal.
+    if (String(row.token_status || "").toLowerCase() !== TOKEN_OPEN_STATUS) {
+      return res.status(409).json({ message: "Token is settled — items can no longer be deleted" });
+    }
+
     await db.query(`DELETE FROM token_items WHERE id = ?`, [id]);
     res.json({ message: "Item deleted" });
   } catch (err) {
@@ -197,12 +216,51 @@ exports.closeTokenByTable = async (req, res) => {
     const token = await getActiveTokenByTable(table);
     if (denyIfNotOwnedByWaiter(token, actor, "You can close only your own token", res)) return;
 
+    // M-F04 (HAG-30): distinguish "no token at all" (404) from "token already
+    // closed" (200 no-op) so a retry loop can't double-settle once a row exists.
+    if (!token) {
+      const [anyToken] = await db.query(
+        "SELECT id FROM tokens WHERE table_number = ? ORDER BY id DESC LIMIT 1",
+        [table],
+      );
+      if (!anyToken.length) {
+        return res.status(404).json({ message: "No token found for this table" });
+      }
+      return res.json({ message: "Token already closed", token: anyToken[0].id });
+    }
+
     await db.query(
-      `UPDATE tokens SET status = ? WHERE table_number = ? AND status = ?`,
-      [TOKEN_CLOSED_STATUS, table, TOKEN_OPEN_STATUS]
+      `UPDATE tokens SET status = ? WHERE id = ? AND status = ?`,
+      [TOKEN_CLOSED_STATUS, token.id, TOKEN_OPEN_STATUS]
     );
-    res.json({ message: "Token closed" });
+
+    // M-F05 (HAG-30): token revenue must reach accounts. Sum the open items
+    // settled by this close and journal a single income entry, matching the
+    // way the bill-pay path posts restaurant income (source_module 'restaurant').
+    // Guarded by the just-flipped status so a re-close can't double-post.
+    const [itemRows] = await db.query(
+      "SELECT COALESCE(SUM(qty * rate), 0) AS total FROM token_items WHERE token_id = ?",
+      [token.id],
+    );
+    const tokenTotal = Math.round(Number(itemRows?.[0]?.total || 0) * 100) / 100;
+
+    if (tokenTotal > 0) {
+      await db.query(
+        `
+          INSERT INTO accounts_transactions
+          (date, type, department, source_module, description, amount, payment_mode)
+          VALUES (CURDATE(), 'Income', 'Restaurant', 'restaurant',
+                  ?, ?, 'Cash')
+        `,
+        [
+          `Token close - Table ${table} - Token #${token.id}`,
+          tokenTotal,
+        ],
+      );
+    }
+
+    res.json({ message: "Token closed", token: token.id, settled: tokenTotal });
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ message: "Failed to close token" });
   }
 };

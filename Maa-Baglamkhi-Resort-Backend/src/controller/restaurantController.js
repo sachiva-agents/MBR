@@ -1676,6 +1676,18 @@ exports.createSplitBill = async (req, res) => {
     return res.status(400).json({ message: "Missing split bill fields" });
   }
 
+  // M-F09 (HAG-30): client-supplied split totals were unchecked JS floats, so a
+  // 3-way split could store 999.99 against a 1000.00 parent, and a client
+  // could store a negative total. Recompute total = subtotal + gst on the
+  // server (2dp) and reject negative amounts.
+  const round2Local = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  const subNum = round2Local(subtotal);
+  const gstNum = round2Local(gst);
+  if (subNum < 0 || gstNum < 0) {
+    return res.status(400).json({ message: "Split bill subtotal and gst cannot be negative" });
+  }
+  const serverTotal = round2Local(subNum + gstNum);
+
   console.log(`[createSplitBill ${traceId}] inserting split bill`);
   const startTime = Date.now();
 
@@ -1693,9 +1705,9 @@ exports.createSplitBill = async (req, res) => {
         splitLabel,
         splitNo,
         splitCount,
-        Number(subtotal || 0),
-        Number(gst || 0),
-        Number(total || 0),
+        subNum,
+        gstNum,
+        serverTotal,
         paymentMethod || null,
         JSON.stringify(items || []),
       ],

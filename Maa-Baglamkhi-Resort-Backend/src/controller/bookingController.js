@@ -508,11 +508,6 @@ const updateRoomsForBooking = async (booking, nextStatus) => {
         checkIn: booking.check_in || null,
         checkOut: booking.check_out || null,
       });
-
-      await query(
-        "UPDATE housekeeping SET status = ? WHERE CAST(roomNo AS CHAR) = CAST(? AS CHAR)",
-        ["Occupied Dirty", roomNumber],
-      );
       continue;
     }
 
@@ -523,11 +518,6 @@ const updateRoomsForBooking = async (booking, nextStatus) => {
       checkIn: null,
       checkOut: null,
     });
-
-    await query(
-      "UPDATE housekeeping SET status = ? WHERE CAST(roomNo AS CHAR) = CAST(? AS CHAR)",
-      ["Vacant Dirty", roomNumber],
-    );
   }
 };
 
@@ -1676,17 +1666,49 @@ exports.updateFullBooking = async (req, res) => {
         methodId = fallback[0]?.id || null;
       }
       if (methodId) {
-        await query(
-          `INSERT INTO payments
-             (booking_id, amount, payment_method_id, payment_type, reference_no, status)
-           VALUES (?, ?, ?, 'payment', ?, 'completed')`,
-          [
-            id,
-            Number(paidAmount ?? 0),
-            methodId,
-            paymentRemarks || null,
-          ],
-        );
+        // M-F10 (HAG-30): re-saving a booking with the same paid amount used to
+        // INSERT a fresh completed row every time (phantom income on each save).
+        // Skip the insert when an identical completed payment already exists —
+        // either by client idempotency key or an amount+reference match within
+        // a 5-minute window (the retry horizon).
+        const paidAmountNum = Number(paidAmount ?? 0);
+        const idempotencyKey = req.body?.idempotencyKey ?? req.body?.idempotency_key ?? null;
+        let duplicate = false;
+        if (idempotencyKey) {
+          const keyed = await query(
+            `SELECT id FROM payments WHERE booking_id = ? AND payment_type = 'payment' AND reference_no = ? AND status = 'completed' ORDER BY id DESC LIMIT 1`,
+            [id, `idem:${idempotencyKey}`],
+          );
+          duplicate = Boolean(keyed[0]?.[0]);
+        }
+        if (!duplicate) {
+          const recent = await query(
+            `SELECT id FROM payments
+               WHERE booking_id = ? AND payment_type = 'payment' AND status = 'completed'
+                 AND amount = ?
+                 AND (? IS NULL AND reference_no IS NULL OR reference_no = ?)
+                 AND created_at > (NOW() - INTERVAL 5 MINUTE)
+               ORDER BY id DESC LIMIT 1`,
+            [id, paidAmountNum, paymentRemarks || null, paymentRemarks || null],
+          );
+          duplicate = Boolean(recent[0]?.[0]);
+        }
+        if (duplicate) {
+          // no-op: the payment already exists; the rollups below still refresh
+        } else {
+          await query(
+            `INSERT INTO payments
+               (booking_id, amount, payment_method_id, payment_type, reference_no, status, received_by)
+             VALUES (?, ?, ?, 'payment', ?, 'completed', ?)`,
+            [
+              id,
+              paidAmountNum,
+              methodId,
+              idempotencyKey ? `idem:${idempotencyKey}` : (paymentRemarks || null),
+              req.user?.id || null,
+            ],
+          );
+        }
       }
     }
 
@@ -1914,11 +1936,58 @@ exports.updateAdvance = async (req, res) => {
     );
     let methodId = methodRows[0]?.id;
     if (!methodId) {
-      const fallback = await query("SELECT id FROM payment_methods ORDER BY id ASC LIMIT 1");
+      const fallback = await query("SELECT payment_methods.id FROM payment_methods ORDER BY id ASC LIMIT 1");
       methodId = fallback[0]?.id || null;
     }
 
+    // M-F07/M-F10 (HAG-30): write-side idempotency. Two layers:
+    //  (1) a client-supplied idempotencyKey — a re-submit with the same key
+    //      finds the original row and no-ops (returns the existing row).
+    //  (2) no key: a same-booking/same-amount/same-remarks re-submit inside a
+    //      5-minute window is treated as a network retry and no-ops. Two
+    //      deliberate, spaced-out identical payments still post.
+    const idempotencyKey = data.idempotencyKey ?? data.idempotency_key ?? null;
+    const reference = data.remarks || data.paymentRemarks || null;
+
+    // Keep the booking's own advance/balance rollups in sync — but only when
+    // a real payment row was inserted. A duplicate (idempotency match) no-ops
+    // both the insert AND the rollup so a retry can't double the booking totals.
+    let advanceInserted = false;
     if (methodId && amount > 0) {
+      if (idempotencyKey) {
+        const existing = await query(
+          `SELECT id FROM payments
+             WHERE booking_id = ? AND payment_type = 'advance' AND reference_no = ?
+               AND status = 'completed'
+             ORDER BY id DESC LIMIT 1`,
+          [data.booking_id, `idem:${idempotencyKey}`],
+        );
+        if (existing?.[0]) {
+          return res.json({
+            message: "Duplicate advance ignored (idempotency match)",
+            existing: true,
+            paymentId: existing[0].id,
+          });
+        }
+      }
+
+      const recent = await query(
+        `SELECT id FROM payments
+           WHERE booking_id = ? AND payment_type = 'advance' AND status = 'completed'
+             AND amount = ?
+             AND (? IS NULL AND reference_no IS NULL OR reference_no = ?)
+             AND created_at > (NOW() - INTERVAL 5 MINUTE)
+           ORDER BY id DESC LIMIT 1`,
+        [data.booking_id, amount, reference, reference],
+      );
+      if (recent?.[0]) {
+        return res.json({
+          message: "Duplicate advance ignored (identical payment within 5 minutes)",
+          existing: true,
+          paymentId: recent[0].id,
+        });
+      }
+
       await query(
         `INSERT INTO payments
            (booking_id, amount, payment_method_id, payment_type, reference_no, status, received_by)
@@ -1927,20 +1996,22 @@ exports.updateAdvance = async (req, res) => {
           data.booking_id,
           amount,
           methodId,
-          data.remarks || data.paymentRemarks || null,
+          idempotencyKey ? `idem:${idempotencyKey}` : reference,
           req.user?.id || null,
         ],
       );
+      advanceInserted = true;
     }
 
-    // Keep the booking's own advance/balance rollups in sync.
-    await query(
-      `UPDATE bookings
+    if (advanceInserted) {
+      await query(
+        `UPDATE bookings
        SET advance_amount = advance_amount + ?,
            balance_amount = GREATEST(total_amount - (advance_amount + ?), 0)
        WHERE id = ?`,
-      [amount, amount, data.booking_id],
-    );
+        [amount, amount, data.booking_id],
+      );
+    }
 
     // Respond immediately — invoice PDF generation runs in background
     res.json({ message: "Payment Added + History Saved" });

@@ -744,6 +744,20 @@ CREATE TABLE IF NOT EXISTS `banquet_bookings` (
   `total` DECIMAL(12,2) DEFAULT 0,
   `advance` DECIMAL(12,2) DEFAULT 0,
   `balance` DECIMAL(12,2) DEFAULT 0,
+  -- HAG-30 M-F01: financial columns the banquet controller writes.
+  -- Previously added only by the lazy per-request migration in
+  -- banquetRoutes.js (addColumnIfMissing), so fresh installs depended on
+  -- that migration succeeding for the feature to work at all.
+  `subtotal_amount` DECIMAL(12,2) DEFAULT 0,
+  `grand_total` DECIMAL(12,2) DEFAULT 0,
+  `balance_due` DECIMAL(12,2) DEFAULT 0,
+  `net_received` DECIMAL(12,2) DEFAULT 0,
+  `refund_amount` DECIMAL(12,2) DEFAULT 0,
+  `payment_mode` VARCHAR(50),
+  `payment_status` VARCHAR(50) DEFAULT 'Pending',
+  `payment_reference_no` VARCHAR(100),
+  `notes` TEXT,
+  `billed_at` DATETIME DEFAULT NULL,
   `event_date` DATE NOT NULL,
   `start_time` TIME NOT NULL,
   `end_time` TIME NOT NULL,

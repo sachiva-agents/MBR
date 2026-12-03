@@ -1318,6 +1318,54 @@ const processBillPayment = async (data) => {
         throw error;
       }
 
+      // M-F03 (HAG-30): a split bill is one member of a group. The per-bill
+      // guard above only sees THIS row, so re-submitting a split against an
+      // already-settled group passed dedup and let total paid exceed total
+      // billed. Enforce the conservation invariant at the GROUP level: if
+      // this bill is a split member, sum the completed payments and the billed
+      // total across every sibling in the same group and reject any payment
+      // that would push group-paid above group-billed.
+      const splitCount = Number(billRow.split_count || 0);
+      if (splitCount > 1) {
+        // Siblings of this split: same token (token-based groups) or the same
+        // table with the same split_count (table-based groups).
+        const groupWhere = billRow.token_id
+          ? "token_id = ?"
+          : "table_number = ? AND split_count = ?";
+        const groupParams = billRow.token_id
+          ? [billRow.token_id]
+          : [billRow.table_number, splitCount];
+        const [groupBills] = await conn.query(
+          `SELECT id FROM bills WHERE ${groupWhere}`,
+          groupParams,
+        );
+        const groupIds = (groupBills || []).map((row) => row.id);
+        if (groupIds.length === 0) groupIds.push(billId);
+
+        const [agg] = await conn.query(
+          `
+            SELECT
+              COALESCE(SUM(p.amount), 0) AS paid,
+              COALESCE(SUM(b.total), 0) AS billed
+            FROM bills b
+            LEFT JOIN ${paymentsTableName} p
+              ON p.bill_id = b.id AND p.status = 'completed'
+            WHERE b.id IN (${groupIds.map(() => "?").join(",")})
+          `,
+          groupIds,
+        );
+        const groupPaid = Number(agg?.[0]?.paid || 0);
+        const groupBilled = Number(agg?.[0]?.billed || 0);
+        const thisAmount = Number(billRow.total || data.total || 0);
+        if (groupBilled > 0 && groupPaid + thisAmount > groupBilled + 0.01) {
+          const error = new Error(
+            `Split group already settled — would exceed billed total (${Math.round(groupBilled * 100) / 100})`,
+          );
+          error.statusCode = 409;
+          throw error;
+        }
+      }
+
       await conn.query(
         `
           UPDATE bills
