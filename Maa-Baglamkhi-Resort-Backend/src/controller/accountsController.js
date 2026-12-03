@@ -1209,9 +1209,12 @@ const BANK_LEDGER_SELECT = `
     COALESCE(p.entry_date, DATE_FORMAT(p.created_at, '%Y-%m-%d')) AS entry_date,
     COALESCE(p.bank_name, SUBSTRING_INDEX(SUBSTRING_INDEX(p.transaction_details, 'Bank: ', -1), ' | ', 1), pm.name, 'Manual') AS bank_name,
     p.amount,
-    CASE WHEN p.status = 'refunded' THEN 'out' ELSE 'in' END AS direction,
-    CASE WHEN p.status = 'refunded' THEN p.amount ELSE 0 END AS debit,
-    CASE WHEN p.status = 'refunded' THEN 0 ELSE p.amount END AS credit,
+    -- M-F11 (HAG-30): out-flows are written as payment_type='refund' with
+    -- status='completed'; 'refunded' is a value no write path ever sets, so
+    -- the out-flow detection must cover both forms.
+    CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN 'out' ELSE 'in' END AS direction,
+    CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN p.amount ELSE 0 END AS debit,
+    CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN 0 ELSE p.amount END AS credit,
     CASE
       WHEN p.status = 'completed' AND p.reconciliation_status IS NOT NULL THEN p.reconciliation_status
       WHEN p.status = 'completed' THEN 'Reconciled'
@@ -1382,16 +1385,17 @@ const getReconciliationSummary = async (req, res) => {
     }
     const [bankTotals] = await query(
       `SELECT
-         COALESCE(SUM(CASE WHEN p.status = 'refunded' THEN 0 ELSE p.amount END), 0) AS total_in,
-         COALESCE(SUM(CASE WHEN p.status = 'refunded' THEN p.amount ELSE 0 END), 0) AS total_out
+         COALESCE(SUM(CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN 0 ELSE p.amount END), 0) AS total_in,
+         COALESCE(SUM(CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN p.amount ELSE 0 END), 0) AS total_out
        FROM (
          SELECT MAX(id) AS last_id FROM payments
-         WHERE status <> 'refunded' AND bill_id IS NOT NULL
+         WHERE NOT (status = 'refunded' OR (payment_type = 'refund' AND status = 'completed')) AND bill_id IS NOT NULL
          GROUP BY bill_id
          UNION ALL
-         SELECT id FROM payments WHERE status <> 'refunded' AND bill_id IS NULL
+         SELECT id FROM payments
+         WHERE NOT (status = 'refunded' OR (payment_type = 'refund' AND status = 'completed')) AND bill_id IS NULL
          UNION ALL
-         SELECT id FROM payments WHERE status = 'refunded'
+         SELECT id FROM payments WHERE status = 'refunded' OR (payment_type = 'refund' AND status = 'completed')
        ) dedup
        JOIN payments p ON p.id = dedup.last_id
        LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id${where}`,
