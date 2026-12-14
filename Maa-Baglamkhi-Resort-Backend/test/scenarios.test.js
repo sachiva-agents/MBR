@@ -853,6 +853,141 @@ async function journeyGuestProfileBrowse() {
 }
 
 // ---------------------------------------------------------------------------
+// S10 — Guest-profile stats: cancelled stays dropped + name-only guests shown (HAG-41)
+//
+// D1: a cancelled booking is NOT a stay. Browse stays/lastStay/spend AND the
+//      detail list+stats must all count non-cancelled bookings only.
+// D2: a walk-in known by NAME only (booking_rooms.guest_name, no profile
+//      phone) must show up in the browse list as a name-only row, and a name
+//      search must resolve it via the detail's name fallback.
+// After the fix, browse stays and detail stays AGREE for the same person.
+// ---------------------------------------------------------------------------
+async function journeyGuestProfileStats() {
+  const s = createSuite("S10 guest-profile stats: cancel-drop + name-only (HAG-41)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+
+  const p1Phone = `93000${STAMP.replace(/[^0-9a-f]/gi, "").slice(0, 5)}`; // D1: cancel fixture
+  const p2Phone = `93001${STAMP.replace(/[^0-9a-f]/gi, "").slice(0, 5)}`; // D1: browse/detail agree
+  const walkInName = `S10 Walkin ${STAMP}`; // D2: name-only, no phone
+  let T, catId;
+  let bP1, bP2a, bP2b, bWalk;
+  const rooms = [];
+
+  const browseRow = async (phone) => {
+    const r = await api("GET", "/api/hotel/guests", null, T);
+    const list = Array.isArray(r.body) ? r.body : [];
+    return list.find((g) => String(g.phone) === phone) || null;
+  };
+  const browseByName = async (name) => {
+    const r = await api("GET", "/api/hotel/guests", null, T);
+    const list = Array.isArray(r.body) ? r.body : [];
+    return list.find((g) => g.phone === null && String(g.name).toLowerCase() === name.toLowerCase()) || null;
+  };
+  const detail = async (q) => {
+    const r = await api("GET", `/api/hotel/guest-profile?q=${encodeURIComponent(q)}`, null, T);
+    const d = r.body || {};
+    return {
+      status: r.status,
+      guest: d.guest,
+      bookings: Array.isArray(d.bookings) ? d.bookings : [],
+      stats: d.stats || null,
+    };
+  };
+  const detailStays = (d) => (d.stats ? Number(d.stats.totalStays) : 0);
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S10.0 admin login", false, "no token"); return summarize(s); }
+
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("S10.0 a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+
+    const addRoom = async (rn) => {
+      await api("POST", "/api/hotel/rooms", { roomNumber: rn, categoryId: catId }, T);
+      rooms.push(rn);
+      s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${rn}`, null, T).catch(() => {}));
+    };
+
+    // ---- D1 fixtures ----
+    // P1: one confirmed booking, then cancelled -> browse drops to 0, detail excludes.
+    await addRoom("S10P1-" + STAMP);
+    const cP1 = await api("POST", "/api/booking/guest", { guestName: `S10 D1 ${STAMP}`, phone: p1Phone, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: "S10P1-" + STAMP, bookingStatus: "confirmed" }, T);
+    bP1 = cP1.body?.bookingId;
+    s.check("S10.1 P1 confirmed booking (phone) created", Boolean(bP1), `got ${cP1.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bP1}`, { reason: "S10 cleanup" }, T).catch(() => {}));
+
+    // P2: two confirmed bookings (browse==detail==2) + an advance so money agrees.
+    await addRoom("S10P2A-" + STAMP);
+    await addRoom("S10P2B-" + STAMP);
+    const cP2a = await api("POST", "/api/booking/guest", { guestName: `S10 P2 ${STAMP}`, phone: p2Phone, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: "S10P2A-" + STAMP, bookingStatus: "confirmed" }, T);
+    bP2a = cP2a.body?.bookingId;
+    s.check("S10.2 P2 first booking created", Boolean(bP2a), `got ${cP2a.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bP2a}`, { reason: "S10 cleanup" }, T).catch(() => {}));
+    const cP2b = await api("POST", "/api/booking/guest", { guestName: `S10 P2 ${STAMP}`, phone: p2Phone, checkIn: tomorrow, checkOut: dayKey(2), adults: 1, roomNumber: "S10P2B-" + STAMP, bookingStatus: "confirmed" }, T);
+    bP2b = cP2b.body?.bookingId;
+    s.check("S10.3 P2 second booking created (same phone)", Boolean(bP2b), `got ${cP2b.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bP2b}`, { reason: "S10 cleanup" }, T).catch(() => {}));
+    // A 500 advance on P2-A so total spend > 0 and must AGREE across surfaces.
+    await api("POST", `/api/booking/room-tariff/${bP2a}`, { roomNumber: "S10P2A-" + STAMP, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+    await api("POST", `/api/booking/advance/${bP2a}`, { amount: 500, paymentMode: "Cash", remarks: "S10 P2 spend" }, T);
+
+    // ---- D2 fixture: a walk-in with a room but NO phone ----
+    await addRoom("S10W-" + STAMP);
+    const cWalk = await api("POST", "/api/booking/guest", { guestName: walkInName, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: "S10W-" + STAMP, bookingStatus: "confirmed" }, T);
+    bWalk = cWalk.body?.bookingId;
+    s.check("S10.4 D2 walk-in booking (name-only, no phone) created", Boolean(bWalk), `got ${cWalk.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bWalk}`, { reason: "S10 cleanup" }, T).catch(() => {}));
+
+    // ---- D2: name-only guest APPEARS in browse with stays>=1 ----
+    const nameRow = await browseByName(walkInName);
+    s.check("S10.5 D2 walk-in shows in browse as a name-only row (phone=null)", Boolean(nameRow) && nameRow.phone === null, nameRow ? JSON.stringify(nameRow) : "not found");
+    if (nameRow) {
+      s.check("S10.6 D2 name-only browse row reports stays>=1", Number(nameRow.stays) >= 1, `stays=${nameRow.stays}`);
+    }
+
+    // ---- D1: browse counts the confirmed P2 stays, then cancel P1 drops it ----
+    const p2Before = await browseRow(p2Phone);
+    s.check("S10.7 D1 browse shows P2 with stays=2 (two confirmed)", Boolean(p2Before) && Number(p2Before.stays) === 2, p2Before ? `stays=${p2Before.stays}` : "not found");
+
+    const p1Before = await browseRow(p1Phone);
+    s.check("S10.8 D1 browse shows P1 with stays=1 (before cancel)", Boolean(p1Before) && Number(p1Before.stays) === 1, p1Before ? `stays=${p1Before.stays}` : "not found");
+    await api("PUT", `/api/booking/cancel/${bP1}`, { reason: "S10 D1 cancel" }, T);
+    const p1After = await browseRow(p1Phone);
+    s.check("S10.9 D1 after cancel, P1 browse stays drops back to 0", Boolean(p1After) && Number(p1After.stays) === 0, p1After ? `stays=${p1After.stays} lastStay=${p1After.lastStay}` : "row missing");
+
+    // ---- D1: detail excludes the cancelled booking (list + stats) ----
+    const p1Detail = await detail(p1Phone);
+    s.check("S10.10 D1 detail P1 has 0 stays + empty list after cancel", p1Detail.status === 200 && detailStays(p1Detail) === 0 && p1Detail.bookings.length === 0, `status=${p1Detail.status} stays=${detailStays(p1Detail)} listed=${p1Detail.bookings.length}`);
+
+    // ---- D1: browse/detail STAYS AGREE for P2 (2 vs 2) ----
+    const p2Detail = await detail(p2Phone);
+    s.check("S10.11 D1 browse stays == detail stays for P2 (2/2)", Boolean(p2Before) && detailStays(p2Detail) === 2 && Number(p2Before.stays) === detailStays(p2Detail), `browse=${p2Before ? p2Before.stays : "?"} detail=${detailStays(p2Detail)}`);
+
+    // ---- D1: browse SPEND == detail REVENUE for P2 (the 500 advance) ----
+    s.check("S10.12 D1 browse totalSpend == detail totalRevenue for P2", Boolean(p2Before) && p2Detail.stats && Number(p2Before.totalSpend) === Number(p2Detail.stats.totalRevenue), `browse=${p2Before ? p2Before.totalSpend : "?"} detail=${p2Detail.stats ? p2Detail.stats.totalRevenue : "?"}`);
+
+    // ---- D2: name search resolves the walk-in via the detail name fallback ----
+    const walkDetail = await detail(walkInName);
+    s.check("S10.13 D2 name search for the walk-in resolves a profile", walkDetail.status === 200 && walkDetail.guest && String(walkDetail.guest.guest_name || "").toLowerCase().includes("walkin"), `status=${walkDetail.status} guest=${walkDetail.guest && walkDetail.guest.guest_name}`);
+    s.check("S10.14 D2 name-fallback detail shows totalStays>=1 (booking is not cancelled)", detailStays(walkDetail) >= 1, `stays=${detailStays(walkDetail)} listed=${walkDetail.bookings.length}`);
+  } catch (e) {
+    s.check("S10 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -877,6 +1012,7 @@ async function main() {
     journeyOccupancyAndPaymentScoping,
     journeyConfirmedRoomOverlay,
     journeyGuestProfileBrowse,
+    journeyGuestProfileStats,
   ];
 
   const summaries = [];

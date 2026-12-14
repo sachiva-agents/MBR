@@ -52,6 +52,11 @@ const buildUploadUrl = (value) => {
   return `${getBackendBaseURL()}${raw.startsWith("/") ? raw : `/${raw}`}`;
 };
 
+// HAG-41 D2: browse rows are phone-keyed (profileId/phone set) OR name-only
+// (both null). Stable React key for each shape.
+const browseRowKey = (g) =>
+  g.phone ? `p:${g.phone}` : g.profileId != null ? `id:${g.profileId}` : `n:${String(g.name || "").toLowerCase()}`;
+
 // ─── Shared premium button style (Blue-950 → Blue-700 → Sky-500) ──────────────
 // Buttons: 52px mobile / 54px tablet / 56px desktop, full width on mobile, auto width on desktop
 const primaryBtnCls =
@@ -99,17 +104,19 @@ const GuestProfile = ({ isModal = false, onClose, bookingId: initialBookingId = 
   }, [initialBookingId]);
 
   const openBrowseGuest = useCallback(async (guest) => {
-    const phone = String(guest.phone || "").trim();
-    if (!phone) return;
-    // Reuse the existing profile render: seed the query with the phone and
-    // run the same search path (guests/search keys on phone).
-    setSearchQuery(phone);
-    lastQueryRef.current = phone;
+    // Phone rows seed the search with the phone; phone-null (name-only)
+    // rows seed it with the name. Both go through the SAME existing search
+    // path (GET /hotel/guest-profile?q=), which already matches on phone OR
+    // name — no new FE fetch surface (HAG-41 D2).
+    const term = String(guest.phone || guest.name || "").trim();
+    if (!term) return;
+    setSearchQuery(term);
+    lastQueryRef.current = term;
     setSearching(true);
     setProfile(null);
     setError("");
     try {
-      const res = await API.get(`/hotel/guest-profile?q=${encodeURIComponent(phone)}`);
+      const res = await API.get(`/hotel/guest-profile?q=${encodeURIComponent(term)}`);
       if (res.data && (res.data.guest || res.data.bookings?.length)) {
         setProfile(res.data);
       } else {
@@ -720,7 +727,7 @@ const GuestProfile = ({ isModal = false, onClose, bookingId: initialBookingId = 
                   <tbody>
                     {guests.map((g, idx) => (
                       <tr
-                        key={g.profileId ?? g.phone}
+                        key={browseRowKey(g)}
                         onClick={() => openBrowseGuest(g)}
                         className={`cursor-pointer border-t border-slate-100 align-middle text-[15px] font-medium text-slate-700 transition-colors duration-200 hover:bg-blue-50/50 ${
                           idx % 2 === 1 ? "bg-slate-50/50" : "bg-white"
@@ -742,7 +749,7 @@ const GuestProfile = ({ isModal = false, onClose, bookingId: initialBookingId = 
             <div className="space-y-3 md:hidden">
               {guests.map((g) => (
                 <button
-                  key={g.profileId ?? g.phone}
+                  key={browseRowKey(g)}
                   type="button"
                   onClick={() => openBrowseGuest(g)}
                   className="w-full min-w-0 rounded-[20px] border border-slate-200 bg-white p-4 text-left shadow-md transition-all duration-300 active:scale-[0.99]"

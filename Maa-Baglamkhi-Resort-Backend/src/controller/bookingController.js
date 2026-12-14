@@ -652,10 +652,16 @@ exports.createGuest = async (req, res) => {
         profileId = existing && existing[0] ? Number(existing[0].id) : null;
       }
       if (!profileId) {
+        // HAG-41 D2: phone is NOT NULL (no default) on this schema, so a
+        // phone-less walk-in must store '' — the "no phone" sentinel the
+        // guest-profile surfaces treat as phone-less (NULLIF(TRIM(phone),'')
+        // IS NULL). Inserting NULL here crashed the whole create with
+        // ER_BAD_NULL_ERROR, which is exactly why phone-only walk-ins
+        // (stay living in booking_rooms.guest_name) never had a profile row.
         const [guestResult] = await db.query(
           `INSERT INTO guest_profiles (first_name, last_name, email, phone)
            VALUES (?, ?, ?, ?)`,
-          [firstName || "Guest", lastName, body.guestEmail || body.email || null, mobile || null],
+          [firstName || "Guest", lastName, body.guestEmail || body.email || null, mobile || ""],
         );
         profileId = guestResult.insertId;
       }
