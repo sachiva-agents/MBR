@@ -204,6 +204,85 @@ exports.search = async (req, res) => {
   }
 };
 
+// HAG-39 — browse endpoint. The Guest Profile screen was search-only, with no
+// way to list guests. This returns the distinct guests (deduped by phone,
+// since the same person's repeated bookings create duplicate guest_profiles
+// rows keyed on the same phone) plus FRESH per-person stay stats. The
+// total_stays / total_spend columns on guest_profiles are never maintained, so
+// we compute them here instead of trusting them. Existing /guest-profile and
+// /guests/search are untouched.
+exports.browse = async (req, res) => {
+  try {
+    // (1) identity + stay counts + last stay, grouped by phone.
+    // A person's N bookings fan out into N booking_guests links across their
+    // (possibly duplicate) guest_profiles rows; COUNT(DISTINCT booking_id) is
+    // fan-out-safe, and we keep the lowest profile id as the representative.
+    const [browseRows] = await db.query(
+      `SELECT
+         gp.phone AS phone,
+         COALESCE(
+           MAX(NULLIF(TRIM(CONCAT(gp.first_name, ' ', COALESCE(gp.last_name, ''))), '')),
+           'Guest'
+         ) AS name,
+         MAX(NULLIF(gp.email, '')) AS email,
+         MIN(gp.id) AS profileId,
+         COUNT(DISTINCT bg.booking_id) AS stays,
+         MAX(b.check_out) AS lastStay
+       FROM guest_profiles gp
+       LEFT JOIN booking_guests bg ON bg.guest_profile_id = gp.id
+       LEFT JOIN bookings b ON b.id = bg.booking_id
+       WHERE gp.phone IS NOT NULL AND TRIM(gp.phone) <> ''
+       GROUP BY gp.phone
+       ORDER BY name`,
+    );
+
+    // (2) per-person total spend — the booking ids a phone participates in,
+    // joined to the same de-duplicated completed-payment total the profile
+    // detail (loadProfileForMobile) uses, so browse and detail agree.
+    const [spendRows] = await db.query(
+      `SELECT bgp.phone AS phone, COALESCE(SUM(pb.paid), 0) AS totalSpend
+       FROM (
+         SELECT DISTINCT bg2.booking_id, gp2.phone AS phone
+         FROM booking_guests bg2
+         JOIN guest_profiles gp2 ON gp2.id = bg2.guest_profile_id
+         WHERE gp2.phone IS NOT NULL AND TRIM(gp2.phone) <> ''
+       ) bgp
+       JOIN (
+         SELECT booking_id,
+                SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paid
+         FROM (
+           SELECT MAX(id) AS last_id FROM payments
+           WHERE status = 'completed' AND bill_id IS NOT NULL
+           GROUP BY bill_id
+           UNION ALL
+           SELECT id FROM payments WHERE status = 'completed' AND bill_id IS NULL
+         ) dedup
+         JOIN payments p ON p.id = dedup.last_id
+         GROUP BY booking_id
+       ) pb ON pb.booking_id = bgp.booking_id
+       GROUP BY bgp.phone`,
+    );
+
+    const spendByPhone = {};
+    for (const r of spendRows) spendByPhone[String(r.phone)] = Number(r.totalSpend) || 0;
+
+    const guests = (browseRows || []).map((r) => ({
+      phone: r.phone,
+      name: r.name || "Guest",
+      email: r.email || null,
+      profileId: r.profileId,
+      stays: Number(r.stays) || 0,
+      totalSpend: spendByPhone[String(r.phone)] || 0,
+      lastStay: r.lastStay || null,
+    }));
+
+    res.json(guests);
+  } catch (err) {
+    console.error("[guestProfile] browse error:", err);
+    res.status(500).json({ error: "Failed to list guests" });
+  }
+};
+
 exports.searchList = async (req, res) => {
   const query = String(req.query.q || "").trim();
   try {

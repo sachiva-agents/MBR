@@ -786,6 +786,73 @@ async function journeyConfirmedRoomOverlay() {
 }
 
 // ---------------------------------------------------------------------------
+// S9 — Guest-profile browse dedup (HAG-39)
+//
+// The browse endpoint (GET /api/hotel/guests) must return ONE distinct guest
+// per phone even when that person has N bookings (each of which historically
+// INSERTed a new guest_profiles row keyed on the same phone). So: two
+// bookings for the same phone -> browse shows a single guest with stays=2.
+// ---------------------------------------------------------------------------
+async function journeyGuestProfileBrowse() {
+  const s = createSuite("S9 guest-profile browse dedup (HAG-39)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+
+  // Unique phone shared by BOTH bookings of this run — the invariant we test.
+  const sharedPhone = `9900${STAMP.replace(/[^0-9a-f]/gi, "").slice(0, 5)}`;
+  let T, catId, roomA, roomB, b1, b2;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S9.0 admin login", false, "no token"); return summarize(s); }
+
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("S9.0 a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+
+    roomA = `S9A-${STAMP}`;
+    roomB = `S9B-${STAMP}`;
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomA, categoryId: catId }, T);
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomB, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomA}`, null, T).catch(() => {}));
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomB}`, null, T).catch(() => {}));
+
+    // Two bookings for the SAME phone (distinct rooms, so no 409 overlap).
+    const c1 = await api("POST", "/api/booking/guest", { guestName: `S9 Guest ${STAMP}`, phone: sharedPhone, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: roomA, bookingStatus: "confirmed" }, T);
+    b1 = c1.body?.bookingId;
+    s.check("S9.1 first booking (shared phone) created", Boolean(b1), `got ${c1.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${b1}`, { reason: "S9 cleanup" }, T).catch(() => {}));
+
+    const c2 = await api("POST", "/api/booking/guest", { guestName: `S9 Guest 2 ${STAMP}`, phone: sharedPhone, checkIn: tomorrow, checkOut: dayKey(2), adults: 1, roomNumber: roomB, bookingStatus: "confirmed" }, T);
+    b2 = c2.body?.bookingId;
+    s.check("S9.2 second booking (same phone) created", Boolean(b2), `got ${c2.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${b2}`, { reason: "S9 cleanup" }, T).catch(() => {}));
+
+    // The browse endpoint must collapse both into ONE guest.
+    const browse = await api("GET", "/api/hotel/guests", null, T);
+    s.check("S9.3 browse endpoint responds 200 with an array", browse.status === 200 && Array.isArray(browse.body), `status=${browse.status}`);
+    const list = Array.isArray(browse.body) ? browse.body : [];
+    const matches = list.filter((g) => String(g.phone) === sharedPhone);
+    s.check("S9.4 exactly ONE guest for the shared phone (deduped)", matches.length === 1, `matches=${matches.length} phones=${matches.map((m) => m.phone).join(",")}`);
+    if (matches.length === 1) {
+      s.check("S9.5 that single guest reports stays=2 (both bookings count)", Number(matches[0].stays) === 2, `stays=${matches[0].stays}`);
+    }
+  } catch (e) {
+    s.check("S9 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -809,6 +876,7 @@ async function main() {
     journeyEditPrefill,
     journeyOccupancyAndPaymentScoping,
     journeyConfirmedRoomOverlay,
+    journeyGuestProfileBrowse,
   ];
 
   const summaries = [];

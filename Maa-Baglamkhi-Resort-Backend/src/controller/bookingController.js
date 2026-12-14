@@ -637,15 +637,32 @@ exports.createGuest = async (req, res) => {
     const mobile = String(body.mobile || body.phone || "").trim();
 
     if (firstName || mobile) {
-      const [guestResult] = await db.query(
-        `INSERT INTO guest_profiles (first_name, last_name, email, phone)
-         VALUES (?, ?, ?, ?)`,
-        [firstName || "Guest", lastName, body.guestEmail || body.email || null, mobile || null],
-      );
+      // HAG-39 (C): match-or-create by phone. A repeat guest used to get a
+      // FRESH guest_profiles row on every booking, so per-person stats were
+      // split across duplicate rows. When a phone is present and a profile
+      // already exists, reuse it (no history rewrite); otherwise insert as
+      // before. History is deliberately not touched — only future creates
+      // dedupe.
+      let profileId;
+      if (mobile) {
+        const [existing] = await db.query(
+          `SELECT id FROM guest_profiles WHERE phone = ? ORDER BY id LIMIT 1`,
+          [mobile],
+        );
+        profileId = existing && existing[0] ? Number(existing[0].id) : null;
+      }
+      if (!profileId) {
+        const [guestResult] = await db.query(
+          `INSERT INTO guest_profiles (first_name, last_name, email, phone)
+           VALUES (?, ?, ?, ?)`,
+          [firstName || "Guest", lastName, body.guestEmail || body.email || null, mobile || null],
+        );
+        profileId = guestResult.insertId;
+      }
       await db.query(
         `INSERT INTO booking_guests (booking_id, guest_profile_id, is_primary, first_name, last_name)
          VALUES (?, ?, 1, ?, ?)`,
-        [bookingId, guestResult.insertId, firstName || "Guest", lastName],
+        [bookingId, profileId, firstName || "Guest", lastName],
       );
 
       // ID proof / ID number. The frontend sends these as `idProofType` and
@@ -677,7 +694,7 @@ exports.createGuest = async (req, res) => {
            VALUES (?, ?, ?, ?)`,
           [
             bookingId,
-            guestResult.insertId,
+            profileId,
             idType,
             idProofNumber || null,
           ],

@@ -71,6 +71,57 @@ const GuestProfile = ({ isModal = false, onClose, bookingId: initialBookingId = 
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState("");
   const lastQueryRef = useRef("");
+  // HAG-39: the screen was search-only — opening it showed an empty
+  // "Enter a guest mobile no." hint. Now, when opened with no query, we
+  // auto-load the browse list (GET /hotel/guests: distinct guests, fresh
+  // per-person stay stats) so guests are browsable. Row click opens that
+  // guest's profile by seeding the search with their phone.
+  const [guests, setGuests] = useState(null);
+  const [guestsLoading, setGuestsLoading] = useState(false);
+
+  useEffect(() => {
+    if (initialBookingId) return; // a bookingId deep-link owns the view
+    let cancelled = false;
+    const load = async () => {
+      setGuestsLoading(true);
+      try {
+        const res = await API.get(`/hotel/guests`);
+        if (cancelled) return;
+        setGuests(Array.isArray(res.data) ? res.data : []);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (!cancelled) setGuestsLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [initialBookingId]);
+
+  const openBrowseGuest = useCallback(async (guest) => {
+    const phone = String(guest.phone || "").trim();
+    if (!phone) return;
+    // Reuse the existing profile render: seed the query with the phone and
+    // run the same search path (guests/search keys on phone).
+    setSearchQuery(phone);
+    lastQueryRef.current = phone;
+    setSearching(true);
+    setProfile(null);
+    setError("");
+    try {
+      const res = await API.get(`/hotel/guest-profile?q=${encodeURIComponent(phone)}`);
+      if (res.data && (res.data.guest || res.data.bookings?.length)) {
+        setProfile(res.data);
+      } else {
+        setError("Koi guest nahi mila is mobile/naam ke sath. Naya booking karein.");
+      }
+    } catch (err) {
+      console.error(err);
+      setError(err.response?.data?.error || "Search failed. Please try again.");
+    } finally {
+      setSearching(false);
+    }
+  }, []);
 
   // Auto-load by bookingId (used when opening from a booking row)
   useEffect(() => {
@@ -631,7 +682,104 @@ const GuestProfile = ({ isModal = false, onClose, bookingId: initialBookingId = 
           </>
         )}
 
-        {!profile && !error && !searching && (
+        {/* HAG-39 browse list — shows on open (no query, no bookingId deep-link)
+            so guests are browsable, not just searchable. Row click reuses the
+            existing profile render by seeding the search with the guest's phone. */}
+        {!profile && !searching && !initialBookingId && guestsLoading && (
+          <div className="w-full min-w-0 rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg">
+            <p className="text-[14px] font-semibold text-slate-400 sm:text-[16px]">Loading guests…</p>
+          </div>
+        )}
+
+        {!profile && !searching && !initialBookingId && !guestsLoading && guests !== null && guests.length > 0 && (
+          <div className="w-full min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-lg transition-all duration-300 hover:shadow-2xl sm:p-6 md:p-8">
+            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <h3 className="break-words text-[20px] font-bold text-slate-900 sm:text-[30px] lg:text-[34px]">
+                  Guests ({guests.length})
+                </h3>
+                <p className="mt-1 text-[14px] font-medium text-slate-500 sm:text-[16px]">
+                  All guests on record. Select one to see full stay history, spend and documents.
+                </p>
+              </div>
+            </div>
+
+            {/* Desktop / Tablet: table with horizontal scroll */}
+            <div className="hidden w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 shadow-sm md:block">
+              <div className="max-h-[520px] w-full overflow-auto">
+                <table className="w-full min-w-[640px] text-left">
+                  <thead className="sticky top-0 z-10 bg-slate-50">
+                    <tr className="text-[13px] font-bold uppercase tracking-wide text-blue-900/80">
+                      <th className="px-4 py-4">Guest</th>
+                      <th className="px-4 py-4">Mobile</th>
+                      <th className="px-4 py-4">Stays</th>
+                      <th className="px-4 py-4">Total Spent</th>
+                      <th className="px-4 py-4">Last Stay</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {guests.map((g, idx) => (
+                      <tr
+                        key={g.profileId ?? g.phone}
+                        onClick={() => openBrowseGuest(g)}
+                        className={`cursor-pointer border-t border-slate-100 align-middle text-[15px] font-medium text-slate-700 transition-colors duration-200 hover:bg-blue-50/50 ${
+                          idx % 2 === 1 ? "bg-slate-50/50" : "bg-white"
+                        }`}
+                      >
+                        <td className="px-4 py-4 text-[15px] font-bold text-slate-900">{g.name}</td>
+                        <td className="px-4 py-4 text-[15px] font-semibold text-slate-600">{g.phone || "-"}</td>
+                        <td className="px-4 py-4 text-[15px] font-bold text-blue-700">{g.stays}</td>
+                        <td className="px-4 py-4 text-[15px] font-black text-blue-700">{formatCurrency(g.totalSpend)}</td>
+                        <td className="px-4 py-4 text-[15px] font-medium text-slate-600">{g.lastStay ? formatDate(g.lastStay) : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Mobile: one card per guest */}
+            <div className="space-y-3 md:hidden">
+              {guests.map((g) => (
+                <button
+                  key={g.profileId ?? g.phone}
+                  type="button"
+                  onClick={() => openBrowseGuest(g)}
+                  className="w-full min-w-0 rounded-[20px] border border-slate-200 bg-white p-4 text-left shadow-md transition-all duration-300 active:scale-[0.99]"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-[15px] font-black text-slate-900">{g.name}</div>
+                      <div className="mt-0.5 text-[13px] font-semibold text-slate-500">{g.phone || "No mobile"}</div>
+                    </div>
+                    <HiOutlineArrowLeft className="h-5 w-5 shrink-0 rotate-180 text-blue-600" />
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-[13px] font-semibold text-slate-600">
+                    <span>{g.stays} stay{g.stays === 1 ? "" : "s"}</span>
+                    <span>{formatCurrency(g.totalSpend)} spent</span>
+                    {g.lastStay && <span>Last {formatDate(g.lastStay)}</span>}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* No guests yet (browse list loaded but empty) — a clear state, not the mobile-only hint. */}
+        {!profile && !searching && !initialBookingId && !guestsLoading && guests !== null && guests.length === 0 && (
+          <div className="w-full min-w-0 rounded-3xl border-2 border-dashed border-blue-100 bg-white px-4 py-14 text-center shadow-sm sm:py-16">
+            <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-blue-100 to-sky-50 text-blue-600 shadow-inner sm:h-24 sm:w-24">
+              <HiOutlineUserGroup className="text-[48px] sm:text-[60px]" />
+            </div>
+            <div className="text-[22px] font-bold text-slate-800 sm:text-[28px]">No guests yet</div>
+            <p className="mx-auto mt-3 max-w-md break-words text-[14px] font-medium leading-7 text-slate-400 sm:text-[16px]">
+              Guests appear here automatically as soon as a booking with a guest is created.
+            </p>
+          </div>
+        )}
+
+        {/* BookingId deep-link path (or a transient before browse loads): keep the search hint. */}
+        {!profile && !error && !searching && !guestsLoading && guests === null && (
           <div className="w-full min-w-0 rounded-3xl border-2 border-dashed border-blue-100 bg-white px-4 py-16 text-center shadow-sm sm:py-20">
             <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-blue-100 to-sky-50 text-blue-600 shadow-inner sm:h-24 sm:w-24">
               <HiOutlineUserCircle className="text-[48px] sm:text-[60px]" />
