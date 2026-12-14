@@ -15,6 +15,7 @@
  *   S5  check-in/out + cancel releases the room
  *   S6  open-edit prefill contract      (HAG-34 E1/E2/E3/E4)
  *   S7  occupancy overview + payment scoping (HAG-35 BUG-O / BUG-P)
+ *   S11 cancelled stays drop out of income (HAG-42 all-bills / banquet / dashboard)
  *
  * Conventions mirror test/lifecycle.test.js: a standalone node script (NOT a
  * jest test — the suites in this repo run directly under `node`), per-suite
@@ -988,6 +989,114 @@ async function journeyGuestProfileStats() {
 }
 
 // ---------------------------------------------------------------------------
+// S11 — income/all-bills is status-blind: cancelled stays were booked as Income
+// (HAG-42). A cancelled hotel stay (and a cancelled banquet) is not earned
+// income, so neither may appear in the all-bills income source. A confirmed
+// control must survive the cancel of its sibling.
+// ---------------------------------------------------------------------------
+async function journeyIncomeCancelledDrop() {
+  const s = createSuite("S11 income drops cancelled stays (HAG-42)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+
+  const phonePrefix = `94000${STAMP.replace(/[^0-9a-f]/gi, "").slice(0, 5)}`;
+  let T, catId;
+  let bCancel, bControl, bBanquet;
+  const rooms = [];
+
+  const allBills = async () => {
+    const r = await api("GET", "/api/reports/data?type=all-bills", null, T);
+    return Array.isArray(r.body) ? r.body : [];
+  };
+  const incomeRow = async (prefix, bookingId) =>
+    (await allBills()).find((x) => x.id === `${prefix}-${bookingId}`) || null;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S11.0 admin login", false, "no token"); return summarize(s); }
+
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("S11.0 a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+
+    const addRoom = async (rn) => {
+      await api("POST", "/api/hotel/rooms", { roomNumber: rn, categoryId: catId }, T);
+      rooms.push(rn);
+      s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${rn}`, null, T).catch(() => {}));
+    };
+
+    // A fully-priced confirmed stay: room-tariff total drives the all-bills
+    // income amount (the income source bills the booking, not the payment).
+    const pricedBooking = async (tag, room, phone) => {
+      await addRoom(room);
+      const c = await api("POST", "/api/booking/guest", { guestName: `S11 ${tag} ${STAMP}`, phone, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: room, bookingStatus: "confirmed" }, T);
+      const id = c.body?.bookingId;
+      await api("POST", `/api/booking/room-tariff/${id}`, { roomNumber: room, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+      await api("POST", `/api/booking/advance/${id}`, { amount: 500, paymentMode: "Cash", remarks: `S11 ${tag} advance` }, T);
+      s.onCleanup(() => api("PUT", `/api/booking/cancel/${id}`, { reason: "S11 cleanup" }, T).catch(() => {}));
+      return id;
+    };
+
+    // ---- fixtures: one to cancel, one confirmed control ------------------
+    bCancel = await pricedBooking("Cancel", "S11C-" + STAMP, phonePrefix + "C");
+    s.check("S11.1 cancelled-candidate booking created (tariff + advance)", Boolean(bCancel), "no bookingId");
+    bControl = await pricedBooking("Control", "S11K-" + STAMP, phonePrefix + "K");
+    s.check("S11.2 control booking created (tariff + advance)", Boolean(bControl), "no bookingId");
+
+    // ---- BEFORE cancel: BOTH appear as income rows -------------------------
+    const preCancel = await incomeRow("hotel", bCancel);
+    const preControl = await incomeRow("hotel", bControl);
+    s.check("S11.3 confirmed booking appears in all-bills income (source=Hotel, amount>0)", preCancel && preCancel.source === "Hotel" && preCancel.type === "Income" && Number(preCancel.amount) > 0, preCancel ? JSON.stringify({ id: preCancel.id, source: preCancel.source, type: preCancel.type, amount: preCancel.amount }) : "row missing");
+    s.check("S11.4 control booking appears in all-bills income (amount>0)", preControl && Number(preControl.amount) > 0, preControl ? JSON.stringify({ amount: preControl.amount }) : "row missing");
+
+    // ---- cancel the target; it must DROP out of income -------------------
+    const cancelRes = await api("PUT", `/api/booking/cancel/${bCancel}`, { reason: "S11 D cancel" }, T);
+    s.check("S11.5 cancel of target = 200", cancelRes.status === 200, `got ${cancelRes.status}`);
+    const postCancel = await incomeRow("hotel", bCancel);
+    s.check("S11.6 AFTER cancel the target is NOT an income row (dropped from all-bills)", postCancel === null, postCancel ? JSON.stringify({ status: postCancel.status, amount: postCancel.amount }) : "row correctly absent");
+    const postControl = await incomeRow("hotel", bControl);
+    s.check("S11.7 confirmed control STILL an income row after the sibling cancel", postControl && Number(postControl.amount) > 0, postControl ? JSON.stringify({ amount: postControl.amount }) : "row missing");
+
+    // ---- banquet: a cancelled banquet booking must not be income ---------
+    const hall = await api("POST", "/api/banquet/halls", { name: `S11 Hall ${STAMP}`, capacity: 50, ratePerHour: 0 }, T);
+    const hallId = hall.body?.id;
+    if (hallId) {
+      s.onCleanup(() => api("DELETE", `/api/banquet/halls/${hallId}`, null, T).catch(() => {}));
+    }
+    s.check("S11.8 banquet hall seeded", Boolean(hallId), `got ${hall.status}`);
+    if (hallId) {
+      const bn = await api("POST", "/api/banquet/", { hallId, customerName: `S11 Banquet ${STAMP}`, eventType: "Wedding", guests: 40, date: today, startTime: "10:00:00", endTime: "12:00:00", decorationFee: 700 }, T);
+      bBanquet = bn.body?.id;
+      s.check("S11.9 banquet booking created (confirmed, carries money)", Boolean(bBanquet), `got ${bn.status}`);
+      if (bBanquet) s.onCleanup(() => api("DELETE", `/api/banquet/${bBanquet}`, null, T).catch(() => {}));
+      const bPre = await incomeRow("banquet", bBanquet);
+      s.check("S11.10 confirmed banquet appears in all-bills income (amount>0)", bPre && Number(bPre.amount) > 0, bPre ? JSON.stringify({ amount: bPre.amount }) : "row missing");
+      if (bBanquet) {
+        await api("PUT", `/api/banquet/${bBanquet}/cancel`, null, T);
+        const bPost = await incomeRow("banquet", bBanquet);
+        s.check("S11.11 AFTER cancel the banquet is NOT an income row (dropped)", bPost === null, bPost ? JSON.stringify({ status: bPost.status, amount: bPost.amount }) : "row correctly absent");
+      }
+    }
+
+    // ---- sanity: the dashboard metrics endpoint the §4 fix touches still 200s
+    const metrics = await api("GET", "/api/dashboard/metrics", null, T);
+    s.check("S11.12 dashboard /metrics still 200 after the income-source edits", metrics.status === 200, `got ${metrics.status}`);
+  } catch (e) {
+    s.check("S11 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -1013,6 +1122,7 @@ async function main() {
     journeyConfirmedRoomOverlay,
     journeyGuestProfileBrowse,
     journeyGuestProfileStats,
+    journeyIncomeCancelledDrop,
   ];
 
   const summaries = [];

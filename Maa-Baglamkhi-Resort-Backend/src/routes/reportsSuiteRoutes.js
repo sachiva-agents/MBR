@@ -60,9 +60,12 @@ router.get("/mis", async (req, res) => {
     payroll,
     refunds,
   ] = await Promise.all([
-    sumColumn("bookings", "total_amount", range("check_in"), [from, to]),
+    // HAG-42: a cancelled hotel stay / banquet is not earned income, so the MIS
+    // revenue sums drop cancelled rows (the guarded day-end/room-occupancy/sales
+    // reports already do; MIS lagged). restaurant `bills` has no cancel status.
+    sumColumn("bookings", "total_amount", range("check_in") + " AND LOWER(IFNULL(status, 'confirmed')) <> 'cancelled'", [from, to]),
     sumColumn("bills", "total", range("DATE(created_at)"), [from, to]),
-    sumColumn("banquet_bookings", "total_amount", range("DATE(event_date)"), [from, to]),
+    sumColumn("banquet_bookings", "total_amount", range("DATE(event_date)") + " AND LOWER(IFNULL(status, 'confirmed')) <> 'cancelled'", [from, to]),
     // Receipts split by channel, in whatever method column the deployments
     // actually have (payment_methods join if present, bare column if not).
     sumColumn("payments", "amount", "status = 'completed' AND DATE(created_at) >= ? AND DATE(created_at) <= ?", [from, to]),
@@ -782,9 +785,11 @@ router.get("/night-audit", async (req, res) => {
   await ensureNightAuditSnapshotTable();
 
   const [hotel, restaurant, banquet] = await Promise.all([
-    sumColumn("bookings", "total_amount", "DATE(check_in) = ?", [auditDate]),
+    // HAG-42: cancelled stays / banquets are not earned income (same rule as
+    // the /mis and day-end fixes above); restaurant bills have no status.
+    sumColumn("bookings", "total_amount", "DATE(check_in) = ? AND LOWER(IFNULL(status, 'confirmed')) <> 'cancelled'", [auditDate]),
     sumColumn("bills", "total", "DATE(created_at) = ?", [auditDate]),
-    sumColumn("banquet_bookings", "total_amount", "DATE(event_date) = ?", [auditDate]),
+    sumColumn("banquet_bookings", "total_amount", "DATE(event_date) = ? AND LOWER(IFNULL(status, 'confirmed')) <> 'cancelled'", [auditDate]),
   ]);
 
   let cash = 0, card = 0, upi = 0, other = 0;
@@ -1535,8 +1540,14 @@ router.get("/day-end-summary", async (req, res) => {
       [from, to],
     ),
     queryOrEmpty(
+      // HAG-42: a cancelled banquet is not earned income (its total was never
+      // received), so the day-end banquet sum drops cancelled rows — mirroring
+      // the guarded hotel sum above. (Inert on fresh installs where the
+      // total_amount column is absent — queryOrEmpty returns [] — protective
+      // on tenants where it has been migrated in.)
       `SELECT DATE(event_date) AS d, COALESCE(SUM(total_amount),0) AS v FROM banquet_bookings
-       WHERE DATE(event_date) >= ? AND DATE(event_date) <= ? GROUP BY DATE(event_date)`,
+       WHERE LOWER(IFNULL(status, 'confirmed')) <> 'cancelled'
+         AND DATE(event_date) >= ? AND DATE(event_date) <= ? GROUP BY DATE(event_date)`,
       [from, to],
     ),
     queryOrEmpty(

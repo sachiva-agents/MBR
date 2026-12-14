@@ -71,6 +71,30 @@ const getBanquetHallRateColumn = async () => {
   return banquetHallRateColumnPromise;
 };
 
+// HAG-42: fresh v4 banquet_bookings stores the event date in `event_date`
+// (DATE NOT NULL); only the legacy migrations add a separate `date` column.
+// Hardcoding DATE(b.date) throws ER_BAD_FIELD_ERROR on every fresh install,
+// 500ing the whole all-bills report (which is how the status-blindness above
+// stayed invisible — the tenant had both columns). Same drift pattern as the
+// banquet-hall rate column above: prefer the live column, fall back to legacy.
+// Order matters on deployments that carry BOTH columns: `date` is the legacy
+// column this report has always read (a tenant's old rows are populated there;
+// `event_date` may read a 0000/NULL backfill for pre-v4 rows), so prefer it
+// when present. Fresh v4 installs have only `event_date`, and that is the
+// fall-back that keeps the query valid there.
+let banquetBookingDateColumnPromise = null;
+const getBanquetBookingDateColumn = async () => {
+  if (!banquetBookingDateColumnPromise) {
+    banquetBookingDateColumnPromise = (async () => {
+      if (await columnExists("banquet_bookings", "date")) return "date";
+      if (await columnExists("banquet_bookings", "event_date")) return "event_date";
+      return null;
+    })();
+  }
+
+  return banquetBookingDateColumnPromise;
+};
+
 let restaurantBillsColumnMapPromise = null;
 const getRestaurantBillsColumnMap = async () => {
   if (!restaurantBillsColumnMapPromise) {
@@ -198,6 +222,7 @@ const getAllBillsRows = async ({ dateFrom, dateTo, status, paymentMode }) => {
      LEFT JOIN room_tariff rt ON b.id = rt.booking_id
      LEFT JOIN booking_rooms br ON br.booking_id = b.id
      LEFT JOIN rooms r ON r.id = br.room_id
+     WHERE LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
      GROUP BY b.id, b.status, b.total_amount, b.check_in, b.check_out`
   );
   hotelRows
@@ -220,15 +245,21 @@ const getAllBillsRows = async ({ dateFrom, dateTo, status, paymentMode }) => {
   const banquetRateExpr = banquetHallRateColumn
     ? `COALESCE(h.${banquetHallRateColumn}, 0)`
     : "0";
+  const banquetDateColumn = await getBanquetBookingDateColumn();
+  // A broken schema with neither date column degrades to a NULL billDate (the
+  // row still lists; date filters simply don't match it) instead of throwing
+  // the whole all-bills report. On every real deployment one of the two exists.
+  const banquetBillDateExpr = banquetDateColumn ? `DATE(b.${banquetDateColumn})` : "NULL";
   const [banquetRows] = await db.query(
-    `SELECT b.id, DATE(b.date) AS billDate, COALESCE(h.name, CONCAT('Hall #', b.hall_id)) AS hall, b.status,
+    `SELECT b.id, ${banquetBillDateExpr} AS billDate, COALESCE(h.name, CONCAT('Hall #', b.hall_id)) AS hall, b.status,
       COALESCE(
         ((${banquetRateExpr}) * GREATEST(1, CEIL(TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time) / 60)))
         + COALESCE(b.decoration_fee, 0),
         COALESCE(b.decoration_fee, 0)
       ) AS amount
      FROM banquet_bookings b
-     LEFT JOIN banquet_halls h ON h.id = b.hall_id`
+     LEFT JOIN banquet_halls h ON h.id = b.hall_id
+     WHERE LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'`
   );
   banquetRows.forEach((r) => {
     rows.push({

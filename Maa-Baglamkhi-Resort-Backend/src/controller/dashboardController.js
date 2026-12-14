@@ -298,6 +298,7 @@ const getTodayRevenue = async () => {
         FROM bookings g
         INNER JOIN room_tariff rt ON rt.booking_id = g.id
         WHERE DATE(g.check_in) = CURDATE()
+          AND LOWER(IFNULL(g.status, 'confirmed')) <> 'cancelled'
           AND rt.total IS NOT NULL AND rt.total > 0
       `);
     } else if (await columnExists("bookings", "check_in_date")) {
@@ -306,6 +307,7 @@ const getTodayRevenue = async () => {
         FROM bookings g
         INNER JOIN room_tariff rt ON rt.booking_id = g.id
         WHERE DATE(g.check_in_date) = CURDATE()
+          AND LOWER(IFNULL(g.status, 'confirmed')) <> 'cancelled'
           AND rt.total IS NOT NULL AND rt.total > 0
       `);
     }
@@ -551,11 +553,13 @@ const getTotalRevenueGenerated = async () => {
         ) AS total
         FROM banquet_bookings b
         LEFT JOIN banquet_halls h ON h.id = b.hall_id
+        WHERE LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
       `);
     } else {
       total += await getTotal(`
         SELECT COALESCE(SUM(COALESCE(b.decoration_fee, 0)), 0) AS total
         FROM banquet_bookings b
+        WHERE LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
       `);
     }
   }
