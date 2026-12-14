@@ -344,6 +344,7 @@ CREATE TABLE IF NOT EXISTS `guest_profiles` (
   `address_line1` VARCHAR(255),
   `address_line2` VARCHAR(255),
   `city` VARCHAR(100),
+  `owner_name` VARCHAR(120) DEFAULT NULL,
   `state` VARCHAR(100),
   `country` VARCHAR(100),
   `pincode` VARCHAR(20),

@@ -665,6 +665,15 @@ const FlowBar = ({ view, onJump }) => (
 
 /* ─────────────────────────── initial form shape ─────────────────────────── */
 
+// The edit form's Payment Mode / Status dropdown options. A value read back
+// from the API is only a valid pre-fill when it is one of these — anything
+// else (the legacy literal 'Pending', a method name the form doesn't offer,
+// or null = "no payment yet") pre-fills as "" (the "Select Mode" /
+// "Select Status" option) instead of a blank-looking select or a fabricated
+// default. (HAG-34 E2.)
+const PAYMENT_MODE_OPTIONS = ["Cash", "Card", "UPI", "Bank Transfer"];
+const PAYMENT_STATUS_OPTIONS = ["Paid", "Partial", "Pending"];
+
 const emptyForm = () => ({
   bookingId: null,
   bookingCode: "",
@@ -3015,7 +3024,28 @@ const BookingFlow = () => {
         // wiping them.
         amount: data.paidAmount || 0,
         discountAmount: data.discountAmount || 0,
-        paymentMode: data.paymentMode || "Cash",
+        // HAG-34 E2: pre-fill the mode only when it is one of the form's
+        // options. The API now returns null for a booking with no payment
+        // yet (previously the literal 'Pending', which matched no <option>
+        // and rendered a blank select) — and the old `|| "Cash"` silently
+        // fabricated a mode. Both now open the "Select Mode" option instead.
+        paymentMode: PAYMENT_MODE_OPTIONS.includes(data.paymentMode)
+          ? data.paymentMode
+          : "",
+        // HAG-34 E3: the status dropdown always opened at '' because the API
+        // never carried a status — it now computes Paid/Partial/Pending from
+        // the real paid-vs-total, so pre-fill from it.
+        paymentStatus: PAYMENT_STATUS_OPTIONS.includes(data.paymentStatus)
+          ? data.paymentStatus
+          : "",
+        // HAG-34 E1: the address was saved (guest_profiles.address_line1,
+        // returned as `address`) but this block never mapped it, so every
+        // edit reopened with a blank address field.
+        address: data.address || "",
+        // HAG-34 E4: the owner name was silently dropped on save (there was
+        // no column for it) so the edit screen could never show it; now it is
+        // persisted and read back.
+        owner: data.owner || "",
         paymentNote: data.paymentRemarks || "",
         rooms: (Array.isArray(data.rooms) ? data.rooms : []).map((r) => {
           const roomNo = r.room_number || r.roomNumber || r.roomNo || "";
@@ -3567,6 +3597,9 @@ const BookingFlow = () => {
           guest_name: guestFullName,
           mobile: formData.mobile,
           company_name: formData.company,
+          // HAG-34 E4: the edit path used to drop Owner entirely; the backend
+          // now persists it onto the primary guest profile (COALESCE-guarded).
+          owner: formData.owner || "",
           checkIn: formData.checkIn,
           checkOut: formData.checkOut,
           rooms: formData.rooms.map((r) => ({

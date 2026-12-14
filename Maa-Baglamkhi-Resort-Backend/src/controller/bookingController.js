@@ -118,6 +118,7 @@ const primaryGuestJoin = `
            MIN(gp.phone)         AS mobile,
            MIN(gp.email)         AS guest_email,
            MIN(gp.address_line1) AS address,
+           MIN(gp.owner_name)    AS owner_name,
            MIN(gp.country)       AS country,
            MIN(gp.state)         AS state,
            MIN(gp.city)          AS city,
@@ -601,8 +602,13 @@ exports.createGuest = async (req, res) => {
       }
     }
 
+    // HAG-34 (secondary finding S-34-1): the suffix used to be randomBytes(2)
+    // — 4 hex chars, a 65536 same-day space, so a heavy create run (the
+    // `npm test` chain creates hundreds of same-day bookings) hit UNIQUE
+    // booking_code collisions and the create transiently 500'd. 8 hex chars
+    // (2^32) removes the birthday risk; no consumer parses the suffix.
     const bookingCode = `BK-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto
-      .randomBytes(2)
+      .randomBytes(4)
       .toString("hex")
       .toUpperCase()}`;
 
@@ -1146,6 +1152,27 @@ exports.updatePax = async (req, res) => {
       [adults, children, bookingId, roomId],
     );
 
+    // HAG-34 E4: the booking form's Owner field had no column to land in —
+    // updatePax silently dropped it, so the edit screen always re-opened blank
+    // even though the user typed a value. Persist it onto the primary guest
+    // profile's owner_name. COALESCE-guarded and only run when a real string is
+    // present, so an empty/absent owner never clears a stored value. This runs
+    // before the room-line match check so it is upsert-safe and independent of
+    // whether the specific room row resolves.
+    const ownerName = String(data.owner ?? data.owner_name ?? "").trim();
+    if (ownerName) {
+      await query(
+        `
+          UPDATE guest_profiles gp
+          JOIN booking_guests bg ON bg.guest_profile_id = gp.id
+          SET gp.owner_name = COALESCE(?, gp.owner_name)
+          WHERE bg.booking_id = ?
+            AND bg.is_primary = 1
+        `,
+        [ownerName, bookingId],
+      );
+    }
+
     if (!updated.affectedRows) {
       return res.status(404).json({ message: "No room line found for this booking" });
     }
@@ -1470,6 +1497,7 @@ exports.getFullBooking = async (req, res) => {
           bs.name AS bookingSource,
           NULL AS bookingReference,
           pg.address,
+          pg.owner_name,
           sr.description AS guest_notes,
           NULL AS internal_notes,
           NULL AS company_name,
@@ -1477,7 +1505,12 @@ exports.getFullBooking = async (req, res) => {
           IFNULL(pay.paidAmount, 0) AS paidAmount,
           0 AS discountAmount,
           IFNULL(pay.refundAmount, 0) AS refundAmount,
-          COALESCE(NULLIF(pm.name, ''), 'Pending') AS paymentMode,
+          -- HAG-34 E2: a booking with NO payment method yet reads back as null
+          -- (was the literal string 'Pending', which matches no <option> in the
+          -- edit form and rendered a blank select). Existing Cash/UPI/...
+          -- values are unchanged; the FE edit pre-fill treats null as '' (the
+          -- "Select Mode" option) instead of fabricating "Cash".
+          NULLIF(pm.name, '') AS paymentMode,
           NULL AS paymentRemarks,
           COALESCE(bt.totalAmount, 0) AS totalAmount,
           (
@@ -1574,13 +1607,32 @@ exports.getFullBooking = async (req, res) => {
       0,
     );
 
+    // If we have enriched rows, prefer the recalculated multi-night total.
+    const emittedTotal = recalculatedTotal > 0 ? recalculatedTotal : storedTotal;
+
+    // HAG-34 E3: the edit form's Paid/Partial/Pending dropdown had no value to
+    // pre-fill from — the endpoint never carried a paymentStatus. Compute it
+    // from the SAME dedup'd paid basis the summary already reports
+    // (paidAmount/refundAmount, non-refund completed payments) against the
+    // real total, so the screen matches the folio. total=0 -> 'Pending'.
+    const netPaid = Number(summary.paidAmount || 0) - Number(summary.refundAmount || 0);
+    let paymentStatus = "Pending";
+    if (emittedTotal > 0) {
+      if (netPaid >= emittedTotal - 0.005) paymentStatus = "Paid";
+      else if (netPaid > 0) paymentStatus = "Partial";
+    }
+
     res.json({
       ...summary,
       guestCapacity,
       nights,
       rooms: enrichedRooms,
-      // If we have enriched rows, prefer the recalculated multi-night total
-      totalAmount: recalculatedTotal > 0 ? recalculatedTotal : storedTotal,
+      totalAmount: emittedTotal,
+      // HAG-34 E3: additive — the form's status dropdown now pre-fills from this.
+      paymentStatus,
+      // HAG-34 E4: the booking's owner (primary guest profile's owner_name;
+      // '' when never set) — the form pre-fills from this.
+      owner: summary.owner_name ? String(summary.owner_name) : "",
     });
   } catch (error) {
     res.status(500).json(error);
@@ -1607,6 +1659,7 @@ exports.updateFullBooking = async (req, res) => {
     bookingSource,
     bookingReference,
     address,
+    owner,
     guestNotes,
     internalNotes,
     idProofType,
@@ -1735,6 +1788,27 @@ exports.updateFullBooking = async (req, res) => {
         `,
         [address || null, id],
       );
+    }
+
+    // HAG-34 E4: the edit path dropped the Owner field entirely (the new-
+    // booking path sends it on /pax but updateFullBooking never read it), so a
+    // value typed in the edit form was silently lost. Persist it the same way
+    // updatePax does — COALESCE-guarded, only when a real string is present, so
+    // an absent/empty owner never wipes a stored one.
+    if (owner !== undefined) {
+      const ownerName = String(owner ?? "").trim();
+      if (ownerName) {
+        await query(
+          `
+            UPDATE guest_profiles gp
+            JOIN booking_guests bg ON bg.guest_profile_id = gp.id
+            SET gp.owner_name = COALESCE(?, gp.owner_name)
+            WHERE bg.booking_id = ?
+              AND bg.is_primary = 1
+          `,
+          [ownerName, id],
+        );
+      }
     }
 
     // Payments are recorded in the v4 `payments` table.

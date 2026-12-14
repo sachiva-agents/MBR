@@ -24,7 +24,11 @@ const ensureSchema = async () => {
 
 const generateBookingCode = () => {
   const datePart = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-  const randomPart = crypto.randomBytes(2).toString("hex").toUpperCase();
+  // 8 hex chars (2^32) instead of 4: the bookings.booking_code key is UNIQUE,
+  // and a 65536 same-day space makes heavy create runs (the `npm test` chain)
+  // collide on a birthday. No consumer parses the suffix, so widening it is
+  // purely additive. (HAG-34 secondary finding S-34-1.)
+  const randomPart = crypto.randomBytes(4).toString("hex").toUpperCase();
   return `BK-${datePart}-${randomPart}`;
 };
 

@@ -13,6 +13,7 @@
  *   S3  booking detail roomsDetail      (HAG-31 B)
  *   S4  notification broadcast scoping  (HAG-31 A)
  *   S5  check-in/out + cancel releases the room
+ *   S6  open-edit prefill contract      (HAG-34 E1/E2/E3/E4)
  *
  * Conventions mirror test/lifecycle.test.js: a standalone node script (NOT a
  * jest test — the suites in this repo run directly under `node`), per-suite
@@ -432,6 +433,116 @@ async function journeyCheckInOut() {
 }
 
 // ---------------------------------------------------------------------------
+// S6 — open-edit prefill contract (HAG-34 E1/E2/E3/E4): what the edit form can
+// read back from GET /full-booking/:id for a booking it just saved.
+//
+// The card's E-notes: E1 address pre-fill, E2 paymentMode must be a form
+// option or null (never the legacy 'Pending' literal), E3 paymentStatus
+// computed from the REAL totals, E4 owner persisted + returned. All asserted
+// against the live endpoint, on a booking built the way the FE builds it:
+// guest + room-tariff line FIRST (so totals are real), then the advance, then
+// an edit save that carries owner.
+// ---------------------------------------------------------------------------
+async function journeyEditPrefill() {
+  const s = createSuite("S6 open-edit prefill contract (HAG-34)");
+  const MODES = ["Cash", "Card", "UPI", "Bank Transfer"];
+  const room = `S6-${STAMP}`;
+  const ci = "2029-09-01";
+  const co = "2029-09-02";
+  let T, bk, f2, s2;
+
+  const full = async (id) => {
+    const f = await api("GET", `/api/booking/full-booking/${id}`, null, T);
+    const x = f.body?.booking || f.body;
+    return { status: f.status, x: x || {} };
+  };
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+    await api("POST", "/api/hotel/rooms", { roomNumber: room, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${room}`, null, T).catch(() => {}));
+
+    // --- the "probe booking": fully priced before any payment --------------
+    const c = await api("POST", "/api/booking/guest", { guestName: `S6 Guest ${STAMP}`, phone: `90008${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, adults: 1, roomNumber: room, bookingStatus: "confirmed" }, T);
+    bk = c.body?.bookingId;
+    s.check("S6.0 probe booking created", Boolean(bk), `got ${c.status}`);
+    if (!bk) { await s.runCleanup(); return summarize(s); }
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bk}`, { reason: "S6 cleanup" }, T).catch(() => {}));
+
+    const tariff = await api("POST", `/api/booking/room-tariff/${bk}`, { roomNumber: room, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+    s.check("S6.1 tariff line set before any advance (real totals)", [200, 201].includes(tariff.status), `got ${tariff.status}`);
+
+    // E1: address — the FE create path stores it via /other-booking.
+    const addr = await api("POST", `/api/booking/other-booking/${bk}`, { address: `S6 Street ${STAMP}, Bhopal` }, T);
+    s.check("S6.2 address stored via /other-booking", [200, 201].includes(addr.status), `got ${addr.status}`);
+    f2 = await full(bk);
+    s.check("S6.3 GET /full-booking returns the stored address", f2.x.address === `S6 Street ${STAMP}, Bhopal`, JSON.stringify(f2.x.address));
+
+    // E2 + E3: no payments yet -> paymentMode is null (NOT 'Pending'), and
+    // paymentStatus is 'Pending' (paid 0, total present).
+    const pm0 = f2.x.paymentMode;
+    s.check("S6.4 no-payment booking: paymentMode is null or a form option (never 'Pending')", pm0 === null || pm0 === "" || MODES.includes(pm0), JSON.stringify(pm0));
+    s.check("S6.5 no-payment booking: paymentMode is null specifically (E2a)", pm0 === null, JSON.stringify(pm0));
+    s.check("S6.6 no-payment booking: paymentStatus = 'Pending'", f2.x.paymentStatus === "Pending", JSON.stringify(f2.x.paymentStatus));
+
+    // Mid-advance 400 (total bills as 1050 with the 5% legacy tail) -> 'Partial'.
+    const a1 = await api("POST", `/api/booking/advance/${bk}`, { amount: 400, paymentMode: "UPI", remarks: "S6 mid-advance" }, T);
+    s.check("S6.7 mid-advance (400 of 1050) accepted", [200, 201].includes(a1.status), `got ${a1.status}`);
+    f2 = await full(bk);
+    s2 = f2.x;
+    s.check("S6.8 after mid-advance: paymentStatus = 'Partial'", s2.paymentStatus === "Partial", JSON.stringify(s2.paymentStatus));
+    s.check("S6.9 after UPI collection: paymentMode = 'UPI' (a form option)", s2.paymentMode === "UPI", JSON.stringify(s2.paymentMode));
+
+    // E4: owner — the FE edit save sends it on the full-booking PUT.
+    const ownerName = `S6 Owner ${STAMP}`;
+    const put = await api("PUT", `/api/booking/full-booking/${bk}`, { owner: ownerName, guest_name: `S6 Guest ${STAMP}`, mobile: `90008${STAMP.slice(0, 5)}` }, T);
+    s.check("S6.10 edit PUT carrying owner accepted", put.status === 200, `got ${put.status}`);
+    f2 = await full(bk);
+    s2 = f2.x;
+    s.check("S6.11 GET /full-booking returns the owner saved by the edit PUT", s2.owner === ownerName, JSON.stringify(s2.owner));
+
+    // E4 new-booking path: owner also persists via /pax (the FE create flow).
+    const pax = await api("POST", `/api/booking/pax/${bk}`, { roomNumber: room, adults: 1, children: 0, owner: ownerName }, T);
+    s.check("S6.12 /pax save carrying owner accepted", [200, 201].includes(pax.status), `got ${pax.status}`);
+
+    // Settling: bring paid up to the full billed total -> 'Paid'.
+    const total = num(s2.totalAmount);
+    if (total > num(s2.paidAmount)) {
+      await api("POST", `/api/booking/advance/${bk}`, { amount: Math.round((total - num(s2.paidAmount)) * 100) / 100, paymentMode: "UPI", remarks: "S6 settle" }, T);
+      f2 = await full(bk);
+      s2 = f2.x;
+      s.check("S6.13 after settling the balance: paymentStatus = 'Paid'", s2.paymentStatus === "Paid", `paid=${s2.paidAmount} total=${s2.totalAmount} status=${JSON.stringify(s2.paymentStatus)}`);
+    } else {
+      s.check("S6.13 after settling the balance: paymentStatus = 'Paid'", false, `total<=paid already (total=${total}, paid=${s2.paidAmount})`);
+    }
+
+    // --- a second, no-payment booking: paymentMode null + status 'Pending' ---
+    const room2 = `S6N-${STAMP}`;
+    await api("POST", "/api/hotel/rooms", { roomNumber: room2, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${room2}`, null, T).catch(() => {}));
+    const c2 = await api("POST", "/api/booking/guest", { guestName: `S6 NoPay ${STAMP}`, phone: `90009${STAMP.slice(0, 5)}`, checkIn: "2029-09-10", checkOut: "2029-09-11", adults: 1, roomNumber: room2, bookingStatus: "inquiry" }, T);
+    const b2 = c2.body?.bookingId;
+    s.check("S6.14 no-payment booking created", Boolean(b2), `got ${c2.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${b2}`, { reason: "S6 cleanup" }, T).catch(() => {}));
+    if (b2) {
+      const f3 = await full(b2);
+      s.check("S6.15 no-payment booking: paymentMode null AND paymentStatus 'Pending'", f3.x.paymentMode === null && f3.x.paymentStatus === "Pending", `mode=${JSON.stringify(f3.x.paymentMode)} status=${JSON.stringify(f3.x.paymentStatus)}`);
+      // owner absent -> empty string, not undefined.
+      s.check("S6.16 no-payment booking: owner present as '' (never undefined)", f3.x.owner === "", JSON.stringify(f3.x.owner));
+    }
+  } catch (e) {
+    s.check("S6 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -452,6 +563,7 @@ async function main() {
     journeyBookingDetail,
     journeyNotifications,
     journeyCheckInOut,
+    journeyEditPrefill,
   ];
 
   const summaries = [];

@@ -172,6 +172,13 @@ const ensureMigratedColumns = async () => {
   // Columns that prod installs got from request-time lazy migrations.
   // All pre-checked; every one of these is a no-op on the production DB.
   await ensureColumnSafe("invoices", "customer_name", "VARCHAR(255) DEFAULT NULL");
+  // HAG-34 E4: the Owner field of the booking form was sent on the new-booking
+  // path but had NO column to land in — updatePax silently dropped it, so the
+  // edit screen always re-opened blank. guest_profiles is owned by
+  // schema-v4.sql / GuestProfilesModel (CREATE IF NOT EXISTS: pre-existing
+  // tables keep their shape), so add the column here the way every other
+  // migrated column in this file is added.
+  await ensureColumnSafe("guest_profiles", "owner_name", "VARCHAR(120) DEFAULT NULL");
   await ensureColumnSafe("invoices", "room_no", "VARCHAR(255) DEFAULT NULL");
   await ensureColumnSafe("inventory_vendor_inwards", "po_id", "INT NULL");
   await ensureColumnSafe("inventory_chef_issues", "quantity_issued", "DECIMAL(10,2) NOT NULL DEFAULT 0");
