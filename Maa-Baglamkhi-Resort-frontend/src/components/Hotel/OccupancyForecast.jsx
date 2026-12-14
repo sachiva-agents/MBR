@@ -465,7 +465,19 @@ const OccupancyForecast = ({ isModal = false, onClose }) => {
                           <button
                             type="button"
                             onClick={() =>
-                              isModal ? onClose?.() : navigate("/hotel/communication", { state: { bookingId: b.bookingId } })
+                              // HAG-38: "View" opens THAT booking's read-only
+                              // details in both modes. Page mode previously
+                              // navigated without a flag, so BookingFlow fell
+                              // through to the complete booking flow; modal
+                              // mode just closed the modal and opened nothing.
+                              // Now both navigate with autoView:"details" —
+                              // BookingFlow's autoView effect resolves the
+                              // booking and opens the details pane (the route
+                              // change unmounts the dashboard modal, which is
+                              // the intended "open the booking" behaviour).
+                              navigate("/hotel/communication", {
+                                state: { bookingId: b.bookingId, autoView: "details" },
+                              })
                             }
                             className="w-full xs:w-auto shrink-0 rounded-full bg-gradient-to-r from-blue-900 to-blue-600 px-3.5 py-2 xs:py-1.5 text-[12px] sm:text-[13px] font-bold text-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg"
                           >

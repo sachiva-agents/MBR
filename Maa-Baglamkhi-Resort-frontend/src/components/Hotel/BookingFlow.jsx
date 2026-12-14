@@ -2910,6 +2910,37 @@ const BookingFlow = () => {
     location.state?.guestName,
   ]);
 
+  // HAG-38: occupancy calendar "View" should open THAT booking's read-only
+  // details — not the complete booking flow (page mode: no autoManage flag
+  // meant the navigate landed on view "list"; modal mode: View just closed
+  // the modal). This is the opt-in sibling of the autoManage effect above:
+  // when location.state.autoView === "details" and a bookingId is present,
+  // resolve the booking from the loaded list (same match rules as autoManage)
+  // and open the read-only details pane. The autoManage path is left
+  // byte-for-byte unchanged, and openDetails/openManage bodies are untouched.
+  useEffect(() => {
+    if (location.state?.autoView !== "details") return;
+
+    const bookingId = location.state.bookingId || null;
+    if (!bookingId) return;
+
+    const matched = bookings.find(
+      (b) =>
+        String(b.bookingId) === String(bookingId) ||
+        String(b.booking_code) === String(bookingId) ||
+        String(b.bookingCode) === String(bookingId),
+    );
+    if (matched) {
+      openDetails(matched);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    bookings,
+    location.state?.autoView,
+    location.state?.bookingId,
+  ]);
+
   /* ---------- derived ---------- */
 
   const filteredBookings = useMemo(() => {
