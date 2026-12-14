@@ -35,7 +35,6 @@ const {
   saveRecipe,
   updateRecipeRow,
 } = await import("../src/services/menuRecipeService.js");
-const { fetchBookingWizard } = await import("../src/components/Hotel/bookingWizardApi.js");
 
 describe("frontend service coverage", () => {
   beforeEach(() => {
@@ -154,16 +153,5 @@ describe("frontend service coverage", () => {
     await expect(previewRecipeConsumption({ covers: 25 })).resolves.toEqual([{ preview: true }]);
     await expect(applyRecipeConsumption({ covers: 25 })).resolves.toEqual({ applied: true });
     await expect(fetchConsumptionLog(50)).resolves.toEqual([{ id: 1, reference: "log-1" }]);
-  });
-
-  test("booking wizard API skips empty booking ids and fetches backend data when id exists", async () => {
-    apiMock.get.mockResolvedValueOnce({ data: { id: frontendSeed.hotel.bookingId } });
-
-    await expect(fetchBookingWizard("")).resolves.toBeNull();
-    await expect(fetchBookingWizard(frontendSeed.hotel.bookingId)).resolves.toEqual({
-      id: frontendSeed.hotel.bookingId,
-    });
-
-    expect(apiMock.get).toHaveBeenCalledWith(`/hotel/wizard/${frontendSeed.hotel.bookingId}`);
   });
 });

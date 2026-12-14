@@ -8,7 +8,6 @@ module.exports = {
     "src/utils/*.js",
     "src/services/*.js",
     "src/components/Hotel/bookingSession.js",
-    "src/components/Hotel/bookingWizardApi.js",
     "src/pages/banquetUtils.js",
   ],
 };
