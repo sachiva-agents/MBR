@@ -25,6 +25,7 @@ import {
 
 import API from "../../api";
 import { expandBookings } from "../Dashboard/stayoverUtils";
+import { confirmedBookedRoomKeys } from "../../utils/roomAvailability";
 import BookingCancelAction from "./BookingCancelAction";
 import {
   getBookingDraft,
@@ -176,12 +177,20 @@ const Room = () => {
 
         const next = rows.filter((booking) => {
           const status = String(booking.bookingStatus || "").toLowerCase();
-          const isCurrent = bookingId &&
-            String(booking.bookingId) === String(bookingId);
-          const isClosed  = status.includes("check out")  ||
-                            status.includes("checked out") ||
-                            status.includes("cancel");
-          return !isCurrent && !isClosed;
+          // HAG-37 (A): the current booking is no longer excluded here. It was
+          // dropped unconditionally, so the room of a just-saved CONFIRMED
+          // booking (e.g. one with a 50% advance) read Available/empty on the
+          // cards + quick-pick. Keeping all open (non-closed) rows here and
+          // letting the shared confirmed basis (below) decide which ones mark
+          // a room Booked means a genuine in-progress draft (pending /
+          // inquiry) still leaves the room selectable, while a
+          // confirmed/checked-in/reserved booking — including the one this
+          // session just created — marks its room Booked.
+          const isClosed =
+            status.includes("check out") ||
+            status.includes("checked out") ||
+            status.includes("cancel");
+          return !isClosed;
         });
 
         if (!cancelled) setActiveBookings(next);
@@ -331,15 +340,26 @@ const Room = () => {
   }, [activeRoom, selectedRooms, roomOptions, inputValue, priceInputs, pickerValues, roomListPages, roomCatalog]);
 
   // ─── Derived sets ──────────────────────────────────────────────────────────────
-  // Set of rooms with active bookings (from room_tariff via getAllBookings)
+  // Set of rooms with an active booking.
+  //
+  // HAG-37 (A) + shared "confirmed" basis (HAG-35 BUG-O): a room reads
+  // Booked when ANY open booking on the confirmed basis
+  // (confirmed / checked_in / reserved — NOT closed, NOT a bare
+  // pending/inquiry draft) covers it, including the booking this session
+  // just confirmed. The set is built by the shared helper so Room.jsx and
+  // the BookingFlow room row (and the node scenario suite) all use ONE
+  // basis instead of each guessing at the status strings.
   const bookedRoomNumbers = useMemo(() => {
-    const locked = new Set();
-    activeBookings.forEach((booking) => {
-      if (booking.roomNumber) {
-        locked.add(String(booking.roomNumber).trim().toLowerCase());
-      }
-    });
-    return locked;
+    // The card's basis, applied through the shared helper: mark the room
+    // Booked only when a confirmed-basis booking (confirmed / checked_in /
+    // reserved) covers it. A genuine in-progress draft (inquiry / pending,
+    // no confirmed advance yet) does NOT lock the room — it was never a
+    // committed stay — and closed bookings (cancelled / checked out) are
+    // already filtered out of activeBookings above. This deliberately
+    // replaces the old "any open row" rule, which also marked inquiry
+    // rooms Booked and (with the isCurrent exclusion) dropped the very
+    // booking the user just confirmed.
+    return confirmedBookedRoomKeys(activeBookings);
   }, [activeBookings]);
 
   const selectedRoomCount = useMemo(
@@ -642,7 +662,14 @@ const Room = () => {
     [allRoomNumbers, getRoomState],
   );
   const blockedCount = useMemo(
-    () => allRoomNumbers.filter((rn) => ["blocked", "occupied"].includes(getRoomState(rn))).length,
+    // HAG-37 (A): "booked" (confirmed-basis rooms) is unavailable just like
+    // blocked/occupied, so it counts in the hero Unavailable figure too —
+    // otherwise a confirmed room is a Booked badge on the card but the
+    // header still claims it is free.
+    () =>
+      allRoomNumbers.filter((rn) =>
+        ["blocked", "occupied", "booked"].includes(getRoomState(rn)),
+      ).length,
     [allRoomNumbers, getRoomState],
   );
 

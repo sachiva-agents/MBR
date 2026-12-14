@@ -149,6 +149,10 @@ import {
 
 import API from "../../api";
 import { todayISO } from "../Dashboard/stayoverUtils";
+import {
+  confirmedBookedRoomKeys,
+  roomBlockedForStay,
+} from "../../utils/roomAvailability";
 import { setStoredBookingId, setStoredBookingCode } from "./bookingSession";
 import FolioView from "./FolioView";
 import GroupBooking from "./GroupBooking";
@@ -3315,14 +3319,49 @@ const BookingFlow = () => {
         .filter((rn) => rn && rn !== String(currentRoomNo || "").trim()),
     );
 
+    // HAG-37 (B): confirmed-basis booked overlay. Inventory rd.status only
+    // flips on check-in/out, so a just-confirmed booking would otherwise list
+    // its room plain "Available" and fully selectable. Overlay the shared
+    // confirmed basis (same helper Room.jsx uses): a room covered by a
+    // confirmed/checked_in/reserved booking shows "Booked" — and a hard
+    // block (unselectable option) only when that confirmed stay overlaps
+    // the form's new dates. The 409 duplicate guard on save is the final
+    // authority; this is presentation. When editing a booking, its OWN
+    // stays are excluded so re-saving / extending a stay on the same room
+    // is not blocked by itself.
+    const overlayRows = formData.bookingId
+      ? bookings.filter(
+          (b) => String(b.bookingId) !== String(formData.bookingId),
+        )
+      : bookings;
+    const overlayBooked = confirmedBookedRoomKeys(overlayRows);
+    const formIn = String(formData.checkIn || "").slice(0, 10);
+    const formOut = String(formData.checkOut || "").slice(0, 10);
+
     return (Array.isArray(cat.rooms) ? cat.rooms : [])
       .map((rn) => String(rn).trim())
       .filter(Boolean)
-      .map((rn) => ({
-        roomNo: rn,
-        status: statusByRoom.get(rn) || "Available",
-        alreadyPicked: roomsAlreadyPicked.has(rn),
-      }));
+      .map((rn) => {
+        const key = rn.toLowerCase();
+        const inventory = statusByRoom.get(rn) || "Available";
+        let status = inventory;
+        let hardBlocked = false;
+        if (overlayBooked.has(key)) {
+          // Confirmed stay on this room: mark it. A stay that overlaps the
+          // form's new dates is a hard block (option disabled); otherwise
+          // the room stays selectable — the 409 guard is the final
+          // authority — and the user sees "Booked" so they know the room
+          // has a confirmed booking on other dates.
+          hardBlocked = roomBlockedForStay(rn, overlayRows, formIn, formOut);
+          status = "Booked";
+        }
+        return {
+          roomNo: rn,
+          status,
+          alreadyPicked: roomsAlreadyPicked.has(rn),
+          hardBlocked,
+        };
+      });
   };
 
   const removeRoomRow = (id) => {
@@ -5804,7 +5843,7 @@ const BookingFlow = () => {
                               <option
                                 key={r.roomNo}
                                 value={r.roomNo}
-                                disabled={r.alreadyPicked}
+                                disabled={r.alreadyPicked || r.hardBlocked}
                               >
                                 {r.roomNo}
                                 {r.status &&

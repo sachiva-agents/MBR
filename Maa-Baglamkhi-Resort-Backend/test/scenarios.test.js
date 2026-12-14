@@ -637,6 +637,155 @@ async function journeyOccupancyAndPaymentScoping() {
 }
 
 // ---------------------------------------------------------------------------
+// S8 — confirmed-basis "booked room" overlay in the Add Room section (HAG-37)
+//
+// Both surfaces (components/Hotel/Room.jsx + BookingFlow.jsx
+// getRoomNumbersForCategory) read availability from /hotel/all-bookings and
+// derive the booked set with the SAME shared helper
+// (frontend/src/utils/roomAvailability.js). The backend endpoint itself is
+// fine (it returns the confirmed rows) — the defect was FE-only: Room.jsx
+// excluded the just-confirmed stored booking (isCurrent), so its room read
+// Available. This journey proves the shared basis end-to-end:
+//   1. create a confirmed 50%-paid booking for room X + a confirmed booking
+//      for room Y
+//   2. GET /hotel/all-bookings — the FE source carries X's confirmed row
+//   3. load the SHARED FE helper (ESM, dynamic import from this CJS script)
+//      and assert it marks X AND Y booked
+//   4. cancel Y -> room Y released; cancel X -> room X released
+// The helper is the one real file both UI surfaces import, so asserting it is
+// asserting the booked-set the cards + room row render from.
+// ---------------------------------------------------------------------------
+async function journeyConfirmedRoomOverlay() {
+  const s = createSuite("S8 confirmed-room overlay in Add Room (HAG-37)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+  const roomX = `S8X-${STAMP}`;
+  const roomY = `S8Y-${STAMP}`;
+  let T, bX, bY, ra, roomAvail;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomX, categoryId: catId }, T);
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomY, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomX}`, null, T).catch(() => {}));
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomY}`, null, T).catch(() => {}));
+
+    // Confirmed 50%-paid booking for room X (today..tomorrow).
+    const c1 = await api("POST", "/api/booking/guest", { guestName: `S8 Confirmed ${STAMP}`, phone: `91010${STAMP.slice(0, 5)}`, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: roomX, bookingStatus: "confirmed" }, T);
+    bX = c1.body?.bookingId;
+    s.check("S8.1 confirmed booking for room X created", Boolean(bX), `got ${c1.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bX}`, { reason: "S8 cleanup" }, T).catch(() => {}));
+    // 50% paid so it is unambiguously a confirmed, paid booking.
+    const tar = await api("POST", `/api/booking/room-tariff/${bX}`, { roomNumber: roomX, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+    await api("POST", `/api/booking/advance/${bX}`, { amount: 500, paymentMode: "Cash", remarks: "S8 50% confirmed" }, T);
+
+    // A second confirmed booking on room Y — its room must also be marked
+    // booked by the basis (S8.4b); it is cancelled later to prove release.
+    const c2 = await api("POST", "/api/booking/guest", { guestName: `S8 Cancel ${STAMP}`, phone: `91011${STAMP.slice(0, 5)}`, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: roomY, bookingStatus: "confirmed" }, T);
+    bY = c2.body?.bookingId;
+
+    // 2) The FE source carries the confirmed row.
+    ra = await api("GET", "/api/hotel/all-bookings", null, T);
+    const raRows = Array.isArray(ra.body) ? ra.body : [];
+    const rowX = raRows.find((r) => String(r.bookingId) === String(bX));
+    s.check(
+      "S8.2 all-bookings source carries X's confirmed row with rooms=roomX",
+      ra.status === 200 && rowX &&
+        String(rowX.booking_status || "").toLowerCase().includes("confirmed") &&
+        String(rowX.rooms || "").toLowerCase().includes(roomX.toLowerCase()),
+      `rowX=${rowX ? JSON.stringify({ st: rowX.booking_status, rooms: rowX.rooms }) : "missing"}`,
+    );
+
+    // 3) The SHARED FE helper marks X booked, leaves a cancelled room free —
+    //    this is the exact booked-set both UI surfaces render from. The
+    //    helper is ESM; load it from this CJS suite by absolute file URL.
+    const { pathToFileURL } = await import("url");
+    const { join } = await import("path");
+    const feHelperPath = join(
+      __dirname,
+      "..", "..", "Maa-Baglamkhi-Resort-frontend", "src", "utils", "roomAvailability.js",
+    );
+    let helperLoaded = false;
+    try {
+      roomAvail = await import(pathToFileURL(feHelperPath).href);
+      helperLoaded = Boolean(roomAvail.confirmedBookedRoomKeys);
+    } catch (e) {
+      s.check("S8.3 shared FE helper loads under the CJS suite", false, e.message);
+      return summarize(s);
+    }
+    s.check("S8.3 shared FE helper loads under the CJS suite", helperLoaded, "import failed");
+    const norm = (rows) => (Array.isArray(rows) ? rows : []).map((r) => ({
+      ...r,
+      // helper reads bookingStatus (camelCase) or booking_status — normalize
+      bookingStatus: r.booking_status || r.bookingStatus || "",
+      checkIn: r.check_in || r.checkIn || "",
+      checkOut: r.check_out || r.checkOut || "",
+    }));
+    if (helperLoaded) {
+      const bookedSet = roomAvail.confirmedBookedRoomKeys(norm(raRows));
+      s.check(
+        "S8.4 room X (confirmed 50%-paid) is marked BOOKED by the shared basis",
+        bookedSet.has(roomX.toLowerCase()),
+        `booked=${[...bookedSet].join(",")}`,
+      );
+      s.check(
+        "S8.4b room Y (confirmed) is also marked — the basis is per-confirmed-stay",
+        bookedSet.has(roomY.toLowerCase()),
+        `booked=${[...bookedSet].join(",")}`,
+      );
+
+      // Cancel Y, then re-read: Y must no longer be marked (cancelled basis).
+      await api("PUT", `/api/booking/cancel/${bY}`, { reason: "S8 release" }, T);
+      s.onCleanup(() => api("PUT", `/api/booking/cancel/${bY}`, { reason: "S8 cleanup" }, T).catch(() => {}));
+      const ra2 = await api("GET", "/api/hotel/all-bookings", null, T);
+      const rows2 = (Array.isArray(ra2.body) ? ra2.body : []).map((r) => ({
+        ...r,
+        bookingStatus: r.booking_status || r.bookingStatus || "",
+        checkIn: r.check_in || r.checkIn || "",
+        checkOut: r.check_out || r.checkOut || "",
+      }));
+      const bookedSet2 = roomAvail.confirmedBookedRoomKeys(rows2);
+      s.check(
+        "S8.5 cancelling Y releases room Y (no longer marked booked)",
+        !bookedSet2.has(roomY.toLowerCase()) && bookedSet2.has(roomX.toLowerCase()),
+        `booked=${[...bookedSet2].join(",")}`,
+      );
+
+      // 4) release X too — the basis drops it.
+      await api("PUT", `/api/booking/cancel/${bX}`, { reason: "S8 release" }, T);
+      const ra3 = await api("GET", "/api/hotel/all-bookings", null, T);
+      const rows3 = (Array.isArray(ra3.body) ? ra3.body : []).map((r) => ({
+        ...r,
+        bookingStatus: r.booking_status || r.bookingStatus || "",
+        checkIn: r.check_in || r.checkIn || "",
+        checkOut: r.check_out || r.checkOut || "",
+      }));
+      const bookedSet3 = roomAvail.confirmedBookedRoomKeys(rows3);
+      s.check(
+        "S8.6 cancelling X releases room X (delta back to free)",
+        !bookedSet3.has(roomX.toLowerCase()),
+        `booked=${[...bookedSet3].join(",")}`,
+      );
+    }
+  } catch (e) {
+    s.check("S8 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -659,6 +808,7 @@ async function main() {
     journeyCheckInOut,
     journeyEditPrefill,
     journeyOccupancyAndPaymentScoping,
+    journeyConfirmedRoomOverlay,
   ];
 
   const summaries = [];
