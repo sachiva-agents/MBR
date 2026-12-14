@@ -12,8 +12,11 @@ exports.listNotifications = async (req, res) => {
     if (isAdmin) {
       [rows] = await db.query(`SELECT * FROM notifications ORDER BY created_at DESC LIMIT 200`);
     } else {
+      // HAG-31 BUG-A: admin broadcasts store user_role='all' (user_id NULL).
+      // Without the 'all' term, the row matches no non-admin query and every
+      // non-admin role's bell stays empty.
       [rows] = await db.query(
-        `SELECT * FROM notifications WHERE user_id = ? OR user_role IN (?) ORDER BY created_at DESC LIMIT 200`,
+        `SELECT * FROM notifications WHERE user_id = ? OR user_role IN (?) OR user_role = 'all' ORDER BY created_at DESC LIMIT 200`,
         [userId, visibleRoles]
       );
     }
@@ -33,8 +36,9 @@ exports.markAsRead = async (req, res) => {
     if (isAdmin) {
       await db.query("UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ?", [req.params.id]);
     } else {
+      // HAG-31 BUG-A: 'all' broadcasts are markable by every non-admin role too.
       await db.query(
-        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND (user_id = ? OR user_role IN (?))",
+        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND (user_id = ? OR user_role IN (?) OR user_role = 'all')",
         [req.params.id, userId, visibleRoles]
       );
     }
@@ -54,8 +58,9 @@ exports.markAllAsRead = async (req, res) => {
     if (isAdmin) {
       await db.query("UPDATE notifications SET is_read = 1, read_at = NOW() WHERE is_read = 0");
     } else {
+      // HAG-31 BUG-A: 'all' broadcasts are markable by every non-admin role too.
       await db.query(
-        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE is_read = 0 AND (user_id = ? OR user_role IN (?))",
+        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE is_read = 0 AND (user_id = ? OR user_role IN (?) OR user_role = 'all')",
         [userId, visibleRoles]
       );
     }

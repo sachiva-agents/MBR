@@ -1273,6 +1273,57 @@ exports.getAllBookings = async (_req, res) => {
   }
 };
 
+// HAG-31 BUG-B: rich per-room lines (type + amount) that the booking-detail
+// endpoint used to omit. Mirrors the room-row query + nights/rowTotal math the
+// full-booking handler uses, so both views report the same numbers. Returns an
+// array of {roomNumber, roomId, roomType, tariff, gstPercent, quantity, nights, rowTotal}.
+const fetchBookingRoomsDetail = async (id, checkIn, checkOut) => {
+  const nights =
+    checkIn && checkOut
+      ? Math.max(
+          Math.round((new Date(checkOut) - new Date(checkIn)) / (1000 * 60 * 60 * 24)),
+          1,
+        )
+      : 1;
+
+  const rows = await query(
+    `
+      SELECT
+        COALESCE(r.room_number, br.guest_name, CONCAT('Room #', br.id)) AS roomNumber,
+        IFNULL(r.id, br.room_id) AS roomId,
+        rc.name AS roomType,
+        br.rate_per_night AS tariff,
+        COALESCE(NULLIF(br.gst_percent, 0), 5) AS gstPercent,
+        1 AS quantity
+      FROM booking_rooms br
+      LEFT JOIN rooms r            ON r.id = br.room_id
+      LEFT JOIN room_categories rc ON rc.id = br.category_id
+      WHERE br.booking_id = ?
+      ORDER BY r.room_number ASC, br.id ASC
+    `,
+    [id],
+  );
+
+  return (rows || []).map((row) => {
+    const tariff = Number(row.tariff || 0);
+    const qty = Number(row.quantity || 1);
+    const gst = Number(row.gstPercent || 0);
+    const perNightBase = tariff * qty;
+    const perNightGst = (perNightBase * gst) / 100;
+    const rowTotal = perNightBase * nights + perNightGst * nights;
+    return {
+      roomNumber: row.roomNumber,
+      roomId: row.roomId,
+      roomType: row.roomType || null,
+      tariff,
+      gstPercent: gst,
+      quantity: qty,
+      nights,
+      rowTotal,
+    };
+  });
+};
+
 exports.getBookingById = async (req, res) => {
   try {
     const result = await query(
@@ -1311,7 +1362,16 @@ exports.getBookingById = async (req, res) => {
       `,
       [req.params.id],
     );
-    res.json(result[0] || null);
+
+    const booking = result[0] || null;
+    if (!booking) {
+      return res.json(null);
+    }
+
+    // Additive: the existing `rooms` GROUP_CONCAT string is kept as-is; the
+    // rich per-room detail is exposed on a new `roomsDetail` field.
+    booking.roomsDetail = await fetchBookingRoomsDetail(booking.bookingId, booking.check_in, booking.check_out);
+    res.json(booking);
   } catch (error) {
     res.status(500).json(error);
   }
@@ -1666,48 +1726,61 @@ exports.updateFullBooking = async (req, res) => {
         methodId = fallback[0]?.id || null;
       }
       if (methodId) {
-        // M-F10 (HAG-30): re-saving a booking with the same paid amount used to
-        // INSERT a fresh completed row every time (phantom income on each save).
-        // Skip the insert when an identical completed payment already exists —
-        // either by client idempotency key or an amount+reference match within
-        // a 5-minute window (the retry horizon).
         const paidAmountNum = Number(paidAmount ?? 0);
         const idempotencyKey = req.body?.idempotencyKey ?? req.body?.idempotency_key ?? null;
-        let duplicate = false;
+
         if (idempotencyKey) {
+          // M-F10 (HAG-30) explicit-key path (unchanged): a client-supplied
+          // idempotency key dedupes re-submits of the same logical payment.
           const keyed = await query(
             `SELECT id FROM payments WHERE booking_id = ? AND payment_type = 'payment' AND reference_no = ? AND status = 'completed' ORDER BY id DESC LIMIT 1`,
             [id, `idem:${idempotencyKey}`],
           );
-          duplicate = Boolean(keyed[0]?.[0]);
-        }
-        if (!duplicate) {
-          const recent = await query(
-            `SELECT id FROM payments
-               WHERE booking_id = ? AND payment_type = 'payment' AND status = 'completed'
-                 AND amount = ?
-                 AND (? IS NULL AND reference_no IS NULL OR reference_no = ?)
-                 AND created_at > (NOW() - INTERVAL 5 MINUTE)
-               ORDER BY id DESC LIMIT 1`,
-            [id, paidAmountNum, paymentRemarks || null, paymentRemarks || null],
-          );
-          duplicate = Boolean(recent[0]?.[0]);
-        }
-        if (duplicate) {
-          // no-op: the payment already exists; the rollups below still refresh
+          if (!keyed[0]?.[0]) {
+            await query(
+              `INSERT INTO payments
+                 (booking_id, amount, payment_method_id, payment_type, reference_no, status, received_by)
+               VALUES (?, ?, ?, 'payment', ?, 'completed', ?)`,
+              [id, paidAmountNum, methodId, `idem:${idempotencyKey}`, req.user?.id || null],
+            );
+          }
         } else {
-          await query(
-            `INSERT INTO payments
-               (booking_id, amount, payment_method_id, payment_type, reference_no, status, received_by)
-             VALUES (?, ?, ?, 'payment', ?, 'completed', ?)`,
-            [
-              id,
-              paidAmountNum,
-              methodId,
-              idempotencyKey ? `idem:${idempotencyKey}` : (paymentRemarks || null),
-              req.user?.id || null,
-            ],
+          // HAG-31 BUG-C: the FE re-PUTs the CUMULATIVE paidAmount on every edit,
+          // so the old "insert the full amount on each save" re-recorded the whole
+          // sum every time. Record only the positive delta: what this booking has
+          // NOT already had recorded. `alreadyRecorded` uses the same dedup'd basis
+          // the summary reports paidAmount on (non-refund completed payments), so a
+          // later save that leaves paidAmount unchanged records nothing, and a save
+          // that truly increases the paid amount records only the increase.
+          const alreadyRows = await query(
+            `SELECT COALESCE(SUM(CASE WHEN p.payment_type = 'refund' THEN 0 ELSE p.amount END), 0) AS already
+               FROM (
+                 SELECT MAX(id) AS last_id FROM payments
+                   WHERE status = 'completed' AND booking_id = ? AND bill_id IS NOT NULL
+                   GROUP BY bill_id
+                 UNION ALL
+                 SELECT id FROM payments WHERE status = 'completed' AND booking_id = ? AND bill_id IS NULL
+               ) dedup
+               JOIN payments p ON p.id = dedup.last_id
+              WHERE p.booking_id = ?`,
+            [id, id, id],
           );
+          const alreadyRecorded = Number(alreadyRows[0]?.already || 0);
+          const delta = Math.round((paidAmountNum - alreadyRecorded) * 100) / 100;
+
+          if (delta > 0.005) {
+            const remark =
+              (paymentRemarks ? `${paymentRemarks} — ` : "") +
+              `payment on save, delta ${delta} of ${paidAmountNum}`;
+            await query(
+              `INSERT INTO payments
+                 (booking_id, amount, payment_method_id, payment_type, reference_no, status, received_by)
+               VALUES (?, ?, ?, 'payment', ?, 'completed', ?)`,
+              [id, delta, methodId, remark, req.user?.id || null],
+            );
+          }
+          // delta <= 0 (paid amount unchanged or decreased on re-save): record
+          // nothing — no new row, no phantom income.
         }
       }
     }
