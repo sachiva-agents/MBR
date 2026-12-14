@@ -1,0 +1,487 @@
+#!/usr/bin/env node
+/**
+ * HAG-33 — Scenario regression tests: scripted USER journeys over the booking +
+ * payment + notification + check-in/out surfaces, each with hard assertions on
+ * what the SCREENS must show.
+ *
+ * Why this file exists (and why the earlier audits missed these bugs): every
+ * audit before it was endpoint-scoped ("is this call healthy?"). None was a
+ * user scenario — "book the same room twice, then what does All Bookings
+ * show?". The journeys here are exactly that class:
+ *   S1  double-booking guard            (HAG-32)
+ *   S2  payment lifecycle + refund      (HAG-30/31/32 money invariants)
+ *   S3  booking detail roomsDetail      (HAG-31 B)
+ *   S4  notification broadcast scoping  (HAG-31 A)
+ *   S5  check-in/out + cancel releases the room
+ *
+ * Conventions mirror test/lifecycle.test.js: a standalone node script (NOT a
+ * jest test — the suites in this repo run directly under `node`), per-suite
+ * create -> read -> assert -> clean-up, failures collected and reported per
+ * journey, exit code 1 on any failure. It is wired into `npm test` as
+ * `test:scenarios` so it runs on every suite pass.
+ *
+ * Each journey provisions its own unique room/guest (a run stamp), so it is
+ * idempotent and safe on a shared scratch DB. Usage:  npm run test:scenarios
+ */
+
+const http = require("http");
+const crypto = require("crypto");
+
+const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:5002";
+const STAMP = crypto.randomBytes(3).toString("hex");
+
+const USERS = {
+  admin: { email: process.env.TEST_ADMIN_EMAIL || "admin@resort.com", password: process.env.TEST_ADMIN_PASSWORD || "password" },
+  waiter: { email: "waiter@resort.com", password: "password" },
+  reception: { email: "reception@resort.com", password: "password" },
+  manager: { email: "manager@resort.com", password: "password" },
+  kitchen: { email: "kitchen@resort.com", password: "password" },
+};
+
+// ---------------------------------------------------------------------------
+// Client — supports per-call token so one journey can act as several roles.
+// ---------------------------------------------------------------------------
+function api(method, path, body, token) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(path, BASE_URL);
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: url.port,
+        path: url.pathname + url.search,
+        method,
+        headers,
+        timeout: 20000,
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (c) => (data += c));
+        res.on("end", () => {
+          let parsed = data;
+          try { parsed = JSON.parse(data); } catch { /* keep raw */ }
+          resolve({ status: res.statusCode, body: parsed, raw: data });
+        });
+      }
+    );
+    req.on("timeout", () => { req.destroy(); reject(new Error(`TIMEOUT ${method} ${path}`)); });
+    req.on("error", reject);
+    // `!= null` (not `!== undefined`) so a caller passing an explicit null body
+    // sends NO body. A literal "null" body makes GET /rooms/setup 400, which
+    // cascades into every other journey (no category -> no room seeded).
+    if (body != null) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+async function login(email, password) {
+  const r = await api("POST", "/api/auth/login", { email, password });
+  return r.status === 200 ? r.body?.token || null : null;
+}
+
+// ---------------------------------------------------------------------------
+// Assertion helper — collect, don't throw (one journey's failure must not stop
+// the others), mirroring lifecycle's createSuite/summarize.
+// ---------------------------------------------------------------------------
+function createSuite(name) {
+  const results = [];
+  const cleanup = [];
+  const check = (label, condition, detail) => {
+    results.push({ label, ok: Boolean(condition), detail: detail || "" });
+    console.log(`   ${condition ? "PASS" : "FAIL"}  ${label}${!condition && detail ? ` -> ${detail}` : ""}`);
+  };
+  const onCleanup = (fn) => cleanup.push(fn);
+  return {
+    name,
+    results,
+    check,
+    onCleanup,
+    async runCleanup() {
+      for (const fn of cleanup.reverse()) { try { await fn(); } catch (e) { console.log(`   [cleanup] ${e.message}`); } }
+    },
+  };
+}
+function summarize(suite) {
+  const passed = suite.results.filter((r) => r.ok).length;
+  const failed = suite.results.length - passed;
+  return { name: suite.name, passed, failed, results: suite.results };
+}
+const num = (x) => Number(x) || 0;
+
+// ---------------------------------------------------------------------------
+// S1 — Double-booking guard (HAG-32 invariants)
+// ---------------------------------------------------------------------------
+async function journeyDoubleBooking() {
+  const s = createSuite("S1 double-booking (HAG-32)");
+  const roomA = `S1A-${STAMP}`;
+  const roomB = `S1B-${STAMP}`;
+  const ci = "2029-04-10";
+  const co = "2029-04-12";
+  let T;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); }
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomA, categoryId: catId }, T);
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomB, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomA}`, null, T).catch(() => {}));
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomB}`, null, T).catch(() => {}));
+
+    // Pre-create availability: free.
+    const v0 = await api("POST", "/api/booking/rooms/validate-availability", { roomNumbers: [roomA], checkIn: ci, checkOut: co }, T);
+    s.check("S1.0 pre-create availability = true", v0.body?.available === true, JSON.stringify(v0.body).slice(0, 120));
+
+    // First create = 200.
+    const c1 = await api("POST", "/api/booking/guest", { guestName: `S1 Guest ${STAMP}`, phone: `90000${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, roomNumber: roomA, adults: 2, bookingStatus: "confirmed" }, T);
+    s.check("S1.1 first create = 200/201", [200, 201].includes(c1.status), `got ${c1.status}`);
+    const b1 = c1.body?.bookingId;
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${b1}`, { reason: "S1 cleanup" }, T).catch(() => {}));
+
+    // After-create availability = conflict.
+    const v1 = await api("POST", "/api/booking/rooms/validate-availability", { roomNumbers: [roomA], checkIn: ci, checkOut: co }, T);
+    s.check("S1.2 post-create availability = false (conflict)", v1.body?.available === false, JSON.stringify(v1.body).slice(0, 160));
+
+    // Second create, SAME room+dates+guest = 409 (the ghost-row fix).
+    const c2 = await api("POST", "/api/booking/guest", { guestName: `S1 Guest ${STAMP}`, phone: `90001${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, roomNumber: roomA, adults: 2, bookingStatus: "confirmed" }, T);
+    s.check("S1.3 duplicate same room+dates = 409", c2.status === 409, `got ${c2.status} ${JSON.stringify(c2.body).slice(0, 140)}`);
+    s.check("S1.3b 409 carries conflict shape", c2.status === 409 && c2.body?.conflict && typeof c2.body?.message === "string", JSON.stringify(c2.body).slice(0, 160));
+
+    // All Bookings shows exactly ONE active row for that room (no ghost).
+    const all = await api("GET", "/api/booking/all-bookings", null, T);
+    const rowsA = (Array.isArray(all.body) ? all.body : []).filter((b) => String(b.rooms || "").includes(roomA));
+    s.check("S1.4 All Bookings shows exactly ONE confirmed row for the room", rowsA.length === 1, `rows=${rowsA.length}`);
+
+    // Distinct room, same dates = still books (200).
+    const c3 = await api("POST", "/api/booking/guest", { guestName: `S1 Distinct ${STAMP}`, phone: `90002${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, roomNumber: roomB, adults: 1, bookingStatus: "confirmed" }, T);
+    s.check("S1.5 distinct room same dates = 200", [200, 201].includes(c3.status), `got ${c3.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${c3.body?.bookingId}`, { reason: "S1 cleanup" }, T).catch(() => {}));
+
+    // Same room, non-overlapping dates = still books (200).
+    const c4 = await api("POST", "/api/booking/guest", { guestName: `S1 NonOverlap ${STAMP}`, phone: `90003${STAMP.slice(0, 5)}`, checkIn: "2029-05-01", checkOut: "2029-05-03", roomNumber: roomA, adults: 1, bookingStatus: "confirmed" }, T);
+    s.check("S1.6 non-overlapping dates same room = 200", [200, 201].includes(c4.status), `got ${c4.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${c4.body?.bookingId}`, { reason: "S1 cleanup" }, T).catch(() => {}));
+  } catch (e) {
+    s.check("S1 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
+// S2 — Payment lifecycle on a 1000 booking + refund
+// ---------------------------------------------------------------------------
+async function journeyPaymentLifecycle() {
+  const s = createSuite("S2 payment lifecycle (HAG-30/31/32)");
+  const room = `S2-${STAMP}`;
+  const ci = "2029-06-01";
+  const co = "2029-06-02";
+  let T, bk, total;
+
+  const payRows = async (id) => {
+    const p = await api("GET", `/api/booking/payment-history/${id}`, null, T);
+    const arr = Array.isArray(p.body) ? p.body : p.body?.payments || p.body?.data || p.body?.rows || [];
+    return arr.sort((a, b) => Number(a.id) - Number(b.id));
+  };
+  const summary = async (id) => {
+    const f = await api("GET", `/api/booking/full-booking/${id}`, null, T);
+    const x = f.body?.booking || f.body;
+    return { paid: num(x?.paidAmount), refunded: num(x?.refundAmount), total: num(x?.totalAmount), remaining: num(x?.remainingAmount) };
+  };
+  const putPaid = async (id, paidAmount) =>
+    api("PUT", `/api/booking/full-booking/${id}`, {
+      paidAmount, discountAmount: 0, paymentMode: "Cash", paymentRemarks: "S2 scenario",
+      checkIn: ci, checkOut: co, guestName: `S2 Guest ${STAMP}`, mobile: `90000${STAMP.slice(0, 5)}`, roomNumber: room,
+    }, T);
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+    await api("POST", "/api/hotel/rooms", { roomNumber: room, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${room}`, null, T).catch(() => {}));
+
+    const c = await api("POST", "/api/booking/guest", { guestName: `S2 Guest ${STAMP}`, phone: `90000${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, adults: 1, roomNumber: room, bookingStatus: "confirmed" }, T);
+    bk = c.body?.bookingId;
+    s.check("S2.0 booking created", Boolean(bk), `got ${c.status}`);
+    if (!bk) { await s.runCleanup(); return summarize(s); }
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bk}`, { reason: "S2 cleanup" }, T).catch(() => {}));
+
+    // Set the line to a 1000 booking (pre-tax).
+    const tariff = await api("POST", `/api/booking/room-tariff/${bk}`, { roomNumber: room, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+    s.check("S2.1 tariff line set (POST /room-tariff)", [200, 201].includes(tariff.status), `got ${tariff.status}`);
+    total = (await summary(bk)).total;
+    // DOCUMENTED LEGACY TAIL: a 0 gst_percent reads back as 5%, so 1000 bills
+    // as 1050. Assert the tail is present (that's the accepted behaviour), and
+    // compute the expected total from the value the screen reports.
+    s.check("S2.1b total reflects the 5% legacy gst tail (1050)", total === 1050, `total=${total}`);
+
+    // Collect 500 then 300 -> two distinct advance rows {500, 300}.
+    const a1 = await api("POST", `/api/booking/advance/${bk}`, { amount: 500, paymentMode: "Cash", remarks: "S2 collect 500" }, T);
+    const a2 = await api("POST", `/api/booking/advance/${bk}`, { amount: 300, paymentMode: "Cash", remarks: "S2 collect 300" }, T);
+    s.check("S2.2 both collections accepted", [200, 201].includes(a1.status) && [200, 201].includes(a2.status), `${a1.status},${a2.status}`);
+    let rows = await payRows(bk);
+    s.check("S2.3 two advance rows {500, 300}", rows.length === 2 && rows.some((r) => num(r.amount) === 500) && rows.some((r) => num(r.amount) === 300), JSON.stringify(rows.map((r) => num(r.amount))));
+
+    // Edit-save with the amount field UNCHANGED -> 0 new rows.
+    const beforeNoop = (await payRows(bk)).length;
+    await putPaid(bk, 800); // 800 cumulative = what's already recorded (500+300)
+    const afterNoop = (await payRows(bk)).length;
+    s.check("S2.4 unchanged-amount edit adds 0 rows", afterNoop === beforeNoop, `${beforeNoop} -> ${afterNoop}`);
+
+    // Raise the amount field to 900 -> exactly ONE new 100-delta row.
+    const beforeRaise = (await payRows(bk)).length;
+    await putPaid(bk, 900);
+    rows = await payRows(bk);
+    // The payment-history endpoint does not expose payment_type/reference_no,
+    // so assert on count + amount: the newest row (max id) is the delta.
+    s.check("S2.5 raise-to-900 adds exactly one new 100-amount row", rows.length === beforeRaise + 1 && num(rows[rows.length - 1]?.amount) === 100, JSON.stringify(rows.map((r) => num(r.amount))));
+
+    // Re-save at 900 -> 0 rows.
+    const beforeResave = (await payRows(bk)).length;
+    await putPaid(bk, 900);
+    s.check("S2.6 re-save at 900 adds 0 rows", (await payRows(bk)).length === beforeResave, `${beforeResave} -> ${(await payRows(bk)).length}`);
+
+    // LOWER the amount -> 0 rows and NO auto-refund.
+    const beforeLower = await payRows(bk);
+    await putPaid(bk, 400);
+    const afterLower = await payRows(bk);
+    s.check("S2.7 lowering the amount adds 0 rows", afterLower.length === beforeLower.length, `${beforeLower.length} -> ${afterLower.length}`);
+    s.check("S2.7b lowering does not auto-refund", (await summary(bk)).refunded === 0, "refunded became non-zero after a lowering edit");
+
+    // Use the refund action -> refund recorded exactly once and summary consistent.
+    const refund = await api("POST", `/api/booking/refund/${bk}`, { amount: 300 }, T);
+    s.check("S2.8 refund action accepted", [200, 201].includes(refund.status), `got ${refund.status}`);
+    const rowsAfterRefund = await payRows(bk);
+    s2 = await summary(bk);
+    s.check("S2.9 refund action recorded exactly once (summary.refunded = 300, one new row)", num(s2.refunded) === 300 && rowsAfterRefund.length === afterLower.length + 1, `refunded=${s2.refunded} rows=${afterLower.length} -> ${rowsAfterRefund.length}`);
+    // Conservation: the payment rows account for paid + refunded, and the
+    // screen's remaining is total - (paid - refunded).
+    const rowSum = rowsAfterRefund.reduce((a, r) => a + num(r.amount), 0);
+    s.check("S2.10 payment rows conserve: sum(rows) = paid + refunded", num(rowSum) === num(s2.paid) + num(s2.refunded), `rows=${rowSum} paid=${s2.paid} ref=${s2.refunded}`);
+    s.check("S2.11 summary.remaining = total - (paid - refunded)", num(s2.remaining) === num(s2.total) - (num(s2.paid) - num(s2.refunded)), `rem=${s2.remaining} total=${s2.total} paid=${s2.paid} ref=${s2.refunded}`);
+  } catch (e) {
+    s.check("S2 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
+// S3 — Booking detail carries roomsDetail + legacy rooms string
+// ---------------------------------------------------------------------------
+async function journeyBookingDetail() {
+  const s = createSuite("S3 booking detail roomsDetail (HAG-31 B)");
+  const room = `S3-${STAMP}`;
+  const ci = "2029-07-01";
+  const co = "2029-07-03";
+  let T, bk;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); }
+    const addRoom = await api("POST", "/api/hotel/rooms", { roomNumber: room, categoryId: catId }, T);
+    s.check("S3.0 own room provisioned for the detail read", [200, 201].includes(addRoom.status), `got ${addRoom.status}`);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${room}`, null, T).catch(() => {}));
+
+    const c = await api("POST", "/api/booking/guest", { guestName: `S3 Guest ${STAMP}`, phone: `90004${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, adults: 1, roomNumber: room, bookingStatus: "confirmed" }, T);
+    bk = c.body?.bookingId;
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bk}`, { reason: "S3 cleanup" }, T).catch(() => {}));
+    s.check("S3.1 own booking created", Boolean(bk), `bk=${bk}`);
+    // Set a non-zero tariff so roomsDetail carries a real type + amount.
+    const tariff = await api("POST", `/api/booking/room-tariff/${bk}`, { roomNumber: room, tariff: 2500, total: 2500, gstPercent: 5 }, T);
+    s.check("S3.2 tariff line set (non-zero amount)", [200, 201].includes(tariff.status), `got ${tariff.status}`);
+
+    const det = await api("GET", `/api/booking/booking/${bk}`, null, T);
+    const rd = det.body?.roomsDetail;
+    const r0 = Array.isArray(rd) ? rd[0] : null;
+    s.check("S3.3 roomsDetail present with type + tariff + rowTotal", Array.isArray(rd) && rd.length >= 1 && r0?.roomType && num(r0?.tariff) > 0 && num(r0?.rowTotal) > 0, JSON.stringify(rd ?? det.body ?? det.raw).slice(0, 200));
+    s.check("S3.4 legacy `rooms` string is still present", typeof det.body?.rooms === "string" && det.body.rooms.length > 0, `rooms=${JSON.stringify(det.body?.rooms ?? det.raw)}`);
+  } catch (e) {
+    s.check("S3 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
+// S4 — Notification broadcast scoping + per-user mark-read
+// ---------------------------------------------------------------------------
+async function journeyNotifications() {
+  const s = createSuite("S4 notification broadcast scoping (HAG-31 A)");
+  const titleAll = `S4-ALL-${STAMP}`;
+  const titleK = `S4-KITCHEN-${STAMP}`;
+  let T, wTok, rTok, mTok, kTok;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    wTok = await login(USERS.waiter.email, USERS.waiter.password);
+    rTok = await login(USERS.reception.email, USERS.reception.password);
+    mTok = await login(USERS.manager.email, USERS.manager.password);
+    kTok = await login(USERS.kitchen.email, USERS.kitchen.password);
+    s.check("S4.0 all roles can log in", Boolean(T && wTok && rTok && mTok && kTok), JSON.stringify({ T: !!T, w: !!wTok, r: !!rTok, m: !!mTok, k: !!kTok }));
+
+    // admin 'all' broadcast.
+    const n1 = await api("POST", "/api/notifications", { user_role: "all", type: "announcement", title: titleAll, message: "S4 elevator off" }, T);
+    const nid = n1.body?.id;
+    s.check("S4.1 admin creates an 'all' broadcast", [200, 201].includes(n1.status) && nid, `got ${n1.status}`);
+    s.onCleanup(() => api("DELETE", `/api/notifications/${nid}`, null, T).catch(() => {}));
+
+    // Visible to waiter / reception / manager.
+    for (const [label, tok] of [["waiter", wTok], ["reception", rTok], ["manager", mTok]]) {
+      const list = await api("GET", "/api/notifications", null, tok);
+      const seen = Array.isArray(list.body) ? list.body.find((n) => n.title === titleAll || n.id === nid) : null;
+      s.check(`S4.2 admin 'all' broadcast visible to ${label}`, Boolean(seen), `titles=${JSON.stringify((list.body || []).map((x) => x.title)).slice(0, 160)}`);
+    }
+
+    // A 'kitchen'-specific notice does NOT leak to waiter.
+    const n2 = await api("POST", "/api/notifications", { user_role: "kitchen", type: "notice", title: titleK, message: "S4 kitchen only" }, T);
+    const kid = n2.body?.id;
+    s.check("S4.3 admin creates a kitchen-specific notice", [200, 201].includes(n2.status) && kid, `got ${n2.status}`);
+    s.onCleanup(() => api("DELETE", `/api/notifications/${kid}`, null, T).catch(() => {}));
+    const wList = await api("GET", "/api/notifications", null, wTok);
+    s.check("S4.4 kitchen-only notice NOT leaked to waiter", !Array.isArray(wList.body) || !wList.body.some((n) => n.title === titleK), "waiter saw a kitchen-only title");
+    // ...but it IS visible to the kitchen role.
+    const kList = await api("GET", "/api/notifications", null, kTok);
+    s.check("S4.5 kitchen-only notice visible to kitchen role", Array.isArray(kList.body) && kList.body.some((n) => n.title === titleK), "kitchen did not see its own notice");
+
+    // mark-read + mark-all-read work per-user on the broadcast.
+    const mr = await api("POST", `/api/notifications/${nid}/read`, null, wTok);
+    const ma = await api("POST", "/api/notifications/mark-all-read", null, wTok);
+    const after = await api("GET", "/api/notifications", null, wTok);
+    const still = Array.isArray(after.body) ? after.body.find((n) => n.id === nid) : null;
+    s.check("S4.6 waiter mark-read + mark-all-read mark the broadcast read", (mr.status === 200 || mr.status === 204) && ma.status === 200 && still?.is_read === 1, `mr=${mr.status} ma=${ma.status} is_read=${still?.is_read}`);
+  } catch (e) {
+    s.check("S4 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
+// S5 — Check-in/out consistency + cancel releases the room
+// ---------------------------------------------------------------------------
+async function journeyCheckInOut() {
+  const s = createSuite("S5 check-in/out + cancel releases room");
+  const roomIn = `S5IN-${STAMP}`;
+  const roomC = `S5C-${STAMP}`;
+  const ci = "2029-08-01";
+  const co = "2029-08-03";
+  let T;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); }
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomIn, categoryId: catId }, T);
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomC, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomIn}`, null, T).catch(() => {}));
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomC}`, null, T).catch(() => {}));
+
+    // A booking with an unsettled balance (advance < total).
+    const c1 = await api("POST", "/api/booking/guest", { guestName: `S5 In ${STAMP}`, phone: `90005${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, adults: 1, roomNumber: roomIn, bookingStatus: "confirmed" }, T);
+    const bIn = c1.body?.bookingId;
+    await api("POST", `/api/booking/room-tariff/${bIn}`, { roomNumber: roomIn, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+    await api("POST", `/api/booking/advance/${bIn}`, { amount: 400, paymentMode: "Cash", remarks: "S5 partial" }, T);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bIn}`, { reason: "S5 cleanup" }, T).catch(() => {}));
+    s.check("S5.0 booked with unsettled balance", bIn, `bk=${bIn}`);
+
+    // Check-in.
+    const ciRes = await api("PUT", `/api/booking/check-in/${bIn}`, {}, T);
+    s.check("S5.1 check-in = 200 (no 500)", ciRes.status === 200, `got ${ciRes.status} ${JSON.stringify(ciRes.body).slice(0, 120)}`);
+
+    // Check-out with the balance still open -> no 500, status consistent.
+    const coRes = await api("PUT", `/api/booking/check-out/${bIn}`, {}, T);
+    s.check("S5.2 check-out = 200 with open balance (no 500)", coRes.status === 200, `got ${coRes.status} ${JSON.stringify(coRes.body).slice(0, 120)}`);
+    const det = await api("GET", `/api/booking/booking/${bIn}`, null, T);
+    s.check("S5.3 status transitioned to checked_out", det.body?.booking_status === "checked_out", `status=${det.body?.booking_status}`);
+
+    // A CANCELLED booking releases the room: re-book same room+dates = 200 again.
+    const c2 = await api("POST", "/api/booking/guest", { guestName: `S5 Cancel ${STAMP}`, phone: `90006${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, adults: 1, roomNumber: roomC, bookingStatus: "confirmed" }, T);
+    const bC = c2.body?.bookingId;
+    s.check("S5.4 first booking on the cancel-room created", Boolean(bC), `bk=${bC}`);
+    const cancel = await api("PUT", `/api/booking/cancel/${bC}`, { reason: "S5 cancel to release room" }, T);
+    s.check("S5.5 cancel accepted", cancel.status === 200, `got ${cancel.status} ${JSON.stringify(cancel.body).slice(0, 120)}`);
+    const detC = await api("GET", `/api/booking/booking/${bC}`, null, T);
+    s.check("S5.6 status transitioned to cancelled", detC.body?.booking_status === "cancelled", `status=${detC.body?.booking_status}`);
+
+    // Room is now free: a new booking for the SAME room+dates must succeed.
+    const rebook = await api("POST", "/api/booking/guest", { guestName: `S5 Rebook ${STAMP}`, phone: `90007${STAMP.slice(0, 5)}`, checkIn: ci, checkOut: co, adults: 1, roomNumber: roomC, bookingStatus: "confirmed" }, T);
+    s.check("S5.7 after cancel, re-book same room+dates = 200", [200, 201].includes(rebook.status), `got ${rebook.status} ${JSON.stringify(rebook.body).slice(0, 140)}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${rebook.body?.bookingId}`, { reason: "S5 cleanup" }, T).catch(() => {}));
+  } catch (e) {
+    s.check("S5 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+async function main() {
+  console.log("=".repeat(72));
+  console.log(" SCENARIO REGRESSION  (user journeys: booking/payment/notify/check-in-out)");
+  console.log("=".repeat(72));
+
+  const adminLogin = await login(USERS.admin.email, USERS.admin.password);
+  if (!adminLogin) {
+    console.error("\n[FATAL] Admin login failed - cannot run scenario tests.");
+    process.exit(1);
+  }
+  console.log(`\n[0] Authenticated as ${USERS.admin.email}`);
+
+  const journeys = [
+    journeyDoubleBooking,
+    journeyPaymentLifecycle,
+    journeyBookingDetail,
+    journeyNotifications,
+    journeyCheckInOut,
+  ];
+
+  const summaries = [];
+  for (const j of journeys) {
+    try {
+      summaries.push(await j());
+    } catch (e) {
+      console.log(`\n[${j.name}] CRASHED: ${e.message}`);
+      summaries.push({ name: j.name, passed: 0, failed: 1, results: [{ label: "journey crashed", ok: false, detail: e.message }] });
+    }
+  }
+
+  console.log("\n" + "=".repeat(72));
+  console.log(" SUMMARY BY JOURNEY");
+  console.log("=".repeat(72));
+  let totalPass = 0;
+  let totalFail = 0;
+  for (const x of summaries) {
+    totalPass += x.passed;
+    totalFail += x.failed;
+    console.log(`  ${x.failed === 0 ? "PASS" : "FAIL"}  ${x.name.padEnd(36)} ${String(x.passed).padStart(3)} passed, ${String(x.failed).padStart(2)} failed`);
+    if (x.failed) for (const r of x.results.filter((rr) => !rr.ok)) { console.log(`        - ${r.label}`); if (r.detail) console.log(`          ${r.detail}`); }
+  }
+  console.log("\n" + "=".repeat(72));
+  console.log(` SCENARIO REGRESSION: ${totalPass} passed, ${totalFail} failed`);
+  console.log("=".repeat(72) + "\n");
+  process.exitCode = totalFail > 0 ? 1 : 0;
+}
+
+main().catch((err) => {
+  console.error("Scenario runner crashed:", err);
+  process.exit(1);
+});

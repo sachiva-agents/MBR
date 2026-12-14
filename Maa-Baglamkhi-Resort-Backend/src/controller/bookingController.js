@@ -2297,6 +2297,23 @@ exports.cancelBooking = async (req, res) => {
       .map((item) => item.trim())
       .filter(Boolean);
 
+    // Best-effort housekeeping sync. The `housekeeping` table is created
+    // lazily by the /api/housekeeping route, not at boot (schema-v4.sql ships
+    // only the housekeeping_* child tables), so it is absent on a fresh
+    // install where housekeeping has never been touched. Without this guard
+    // the UPDATE below throws ER_NO_SUCH_TABLE *after* the status has already
+    // flipped to 'cancelled' and the room is already released — turning a
+    // successful cancel into a 500. Check the table once; when it is absent
+    // there is nothing to sync, so the per-room update is a true no-op.
+    let housekeepingReady = true;
+    try {
+      await query("SELECT roomNo FROM housekeeping LIMIT 0");
+    } catch (e) {
+      // Only an absent table is tolerated; any other error still syncs per
+      // room below exactly as before (it will surface there, as it used to).
+      housekeepingReady = e && e.code !== "ER_NO_SUCH_TABLE";
+    }
+
     await Promise.all(
       roomNumbers.map(async (roomNumber) => {
         await roomInventoryModel.updateRoomOperationalState({
@@ -2307,10 +2324,12 @@ exports.cancelBooking = async (req, res) => {
           checkOut: null,
         });
 
-        await query(
-          "UPDATE housekeeping SET status = ? WHERE CAST(roomNo AS CHAR) = CAST(? AS CHAR)",
-          ["Vacant Clean", roomNumber],
-        );
+        if (housekeepingReady) {
+          await query(
+            "UPDATE housekeeping SET status = ? WHERE CAST(roomNo AS CHAR) = CAST(? AS CHAR)",
+            ["Vacant Clean", roomNumber],
+          );
+        }
       }),
     );
 

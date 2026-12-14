@@ -11,10 +11,11 @@
     "repair:payments": "node repair-payments.js",
     "reset": "node src/tools/reset-data.js",
     "reset:dry": "node src/tools/reset-data.js --dry-run",
-    "test": "npm run test:routes && npm run test:lifecycle && npm run test:writeprobe",
+    "test": "npm run test:routes && npm run test:lifecycle && npm run test:writeprobe && npm run test:scenarios",
     "test:routes": "node test/api-routes.test.js",
     "test:lifecycle": "node test/lifecycle.test.js",
     "test:writeprobe": "node test/write-probe.test.js",
+    "test:scenarios": "node test/scenarios.test.js",
     "test:jest": "jest --runInBand --watchman=false"
   },
   "keywords": [],
