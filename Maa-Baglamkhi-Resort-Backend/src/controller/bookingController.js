@@ -575,6 +575,32 @@ exports.createGuest = async (req, res) => {
     const status =
       statusMap[String(body.bookingStatus || "").trim().toLowerCase()] || "confirmed";
 
+    // HAG-32: the create path had no room-overlap guard — only the edit paths
+    // (updateTariff / updateFullBooking) checked validateRoomAvailability, so
+    // a force-save, retry, second tab or a room that fills up between page-
+    // open and save slipped a second confirmed row into All Bookings.
+    // Mirror updateTariff's 409 shape so the FE's existing conflict handling
+    // already covers it. Occupancy basis is the model's (status NOT IN
+    // 'checked_out','cancelled'); distinct rooms / dates are unaffected.
+    const guardRoom = String(body.roomNumber || "").trim();
+    const guardCheckIn = body.checkIn || body.check_in || null;
+    const guardCheckOut = body.checkOut || body.check_out || null;
+    if (guardRoom && guardCheckIn && guardCheckOut) {
+      const roomInventoryModel = require("../models/hotelRoomInventoryModel");
+      const overlap = await roomInventoryModel.validateRoomAvailability({
+        roomNumbers: [guardRoom],
+        checkIn: toDateOnly(guardCheckIn),
+        checkOut: toDateOnly(guardCheckOut),
+      });
+      if (!overlap.available && overlap.conflicts.length) {
+        const conflict = overlap.conflicts[0];
+        return res.status(409).json({
+          message: `Room ${conflict.roomNumber} is already occupied from ${toDateOnly(conflict.check_in)} to ${toDateOnly(conflict.check_out)} by ${conflict.guest_name || "another guest"}. This room is not available for the selected dates.`,
+          conflict: conflict,
+        });
+      }
+    }
+
     const bookingCode = `BK-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto
       .randomBytes(2)
       .toString("hex")
