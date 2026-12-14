@@ -15,6 +15,7 @@ import {
 import { getDashboardNotifications } from "../Dashboard/dashboardNotifications";
 import { getDashboardSearchResults } from "../../utils/dashboardSearch";
 import NotificationBell from "../Dashboard/NotificationBell";
+import { shouldCloseHeaderMenus } from "./portalMenuContainment";
 
 const Header = ({
   setIsAuthenticated,
@@ -25,6 +26,13 @@ const Header = ({
 }) => {
   const navigate = useNavigate();
   const headerActionsRef = useRef(null);
+  // HAG-36: refs to the two createPortal menu containers. They land on
+  // document.body (outside headerActionsRef), so the outside-click detector
+  // must treat them as safe zones or a press on any menu item unmounts the
+  // menu before the click completes (the "dead View Profile/Settings/Logout"
+  // bug).
+  const profileMenuRef = useRef(null);
+  const notificationMenuRef = useRef(null);
   const [notifications, setNotifications] = useState([]);
   const [notificationMenuOpen, setNotificationMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -67,7 +75,22 @@ const Header = ({
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (headerActionsRef.current && !headerActionsRef.current.contains(event.target)) {
+      // HAG-36: close only when the target is outside ALL three safe zones —
+      // the header actions bar AND both portal menus. The portals live on
+      // document.body, so a mousedown ON a menu item must NOT close its own
+      // menu (previously it did, and the item's click never landed). Reads
+      // ref.current at event time; the refs are stable objects so the empty
+      // dep array is safe.
+      if (
+        shouldCloseHeaderMenus(
+          event.target,
+          [
+            headerActionsRef.current,
+            profileMenuRef.current,
+            notificationMenuRef.current,
+          ],
+        )
+      ) {
         setNotificationMenuOpen(false);
         setProfileMenuOpen(false);
       }
@@ -251,6 +274,7 @@ const Header = ({
 
             {notificationMenuOpen && renderPortal(
               <div
+                ref={notificationMenuRef}
                 className="fixed left-1/2 top-[90px] z-[99999] w-[min(94vw,360px)] -translate-x-1/2 overflow-hidden rounded-[22px] border border-white/75 bg-[linear-gradient(180deg,rgba(255,255,255,0.96)_0%,rgba(249,247,255,0.94)_100%)] p-3 shadow-[0_24px_58px_rgba(15,23,42,0.14)] backdrop-blur-xl sm:left-auto sm:right-4 sm:top-[92px] sm:w-[min(94vw,420px)] sm:-translate-x-0 sm:rounded-[26px] sm:p-4 md:w-[min(94vw,520px)] md:rounded-[30px]"
                 onClick={(e) => e.stopPropagation()}
               >
@@ -346,6 +370,7 @@ const Header = ({
 
             {profileMenuOpen && renderPortal(
               <div
+                ref={profileMenuRef}
                 className="fixed left-1/2 top-[90px] z-[99999] w-[min(88vw,15rem)] -translate-x-1/2 overflow-hidden rounded-[20px] border border-slate-200/80 bg-white/98 p-2 shadow-[0_22px_55px_rgba(15,23,42,0.16)] backdrop-blur-xl sm:left-auto sm:right-4 sm:top-[92px] sm:-translate-x-0 sm:rounded-[24px]"
                 onClick={(e) => e.stopPropagation()}
               >
