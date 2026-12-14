@@ -117,12 +117,65 @@ const getOccupiedRooms = async () => {
   const sourceTable = await resolveRoomSource();
   if (!sourceTable) return 0;
 
-  const [rows] = await db.query(`SELECT COALESCE(status, 'Available') AS status FROM ${sourceTable}`);
+  const [rows] = await db.query(
+    `SELECT COALESCE(status, 'Available') AS status, room_number FROM ${sourceTable}`
+  );
+  const inHouse = await getInHouseRoomNumbers();
   return rows.reduce(
-    (count, row) => count + (classifyRoomStatus(row.status) === "Occupied" ? 1 : 0),
+    (count, row) =>
+      count +
+      (isRoomOccupied(row.status, row.room_number, inHouse) ? 1 : 0),
     0,
   );
 };
+
+// HAG-35 BUG-O: "occupied" used to mean "guest physically checked in" —
+// rooms.status only flips on check-in/check-out, so a freshly CONFIRMED
+// booking (the common case) counted as 0 occupied and the overview looked
+// disconnected from the bookings a user was actually making. In-house
+// basis instead: a room covered by a booking with status
+// (confirmed / checked_in / reserved) whose stay spans TODAY
+// (check_in <= today < check_out; the guest leaves on check_out day, so
+// it is exclusive). Response shapes are unchanged — this only feeds the
+// Occupied count.
+const getInHouseRoomNumbers = async () => {
+  if (!(await tableExists("bookings")) || !(await tableExists("booking_rooms"))) {
+    return new Set();
+  }
+  let rows = [];
+  try {
+    [rows] = await db.query(
+      `SELECT DISTINCT r.room_number
+         FROM bookings b
+         JOIN booking_rooms br ON br.booking_id = b.id
+         JOIN rooms r ON r.id = br.room_id
+         WHERE b.status IN ('confirmed', 'checked_in', 'reserved')
+           AND b.check_in <= CURDATE()
+           AND b.check_out > CURDATE()`
+    );
+  } catch (err) {
+    rows = [];
+  }
+  const set = new Set();
+  (Array.isArray(rows) ? rows : []).forEach((row) => {
+    if (row && row.room_number) set.add(String(row.room_number).trim().toLowerCase());
+  });
+  return set;
+};
+
+// A room is occupied when it is in-house booked OR its stored status already
+// says so. Out-of-service wins: a room whose status is Cleaning/Maintenance
+// (a block the housekeeping team put on it) stays in its own bucket even if a
+// stale in-house booking still references it — the card asks that the
+// Cleaning/Maintenance buckets keep reading off rooms.status as before. Each
+// room is de-duplicated (counted once) even when both signals would fire.
+const isRoomOccupied = (status, roomNumber, inHouse) => {
+  const base = classifyRoomStatus(status);
+  if (base === "Cleaning" || base === "Maintenance") return false;
+  if (inHouse.has(String(roomNumber || "").trim().toLowerCase())) return true;
+  return base === "Occupied";
+};
+
 
 const getTodayRevenue = async () => {
   let total = 0;
@@ -614,8 +667,23 @@ const getRoomOccupancyChart = async () => {
   const sourceTable = await resolveRoomSource();
   if (!sourceTable) return base;
 
-  const [rows] = await db.query(`SELECT COALESCE(status, 'Available') AS status FROM ${sourceTable}`);
+  // HAG-35 BUG-O: same in-house basis as getOccupiedRooms — a room with a
+  // confirmed/reserved/checked-in booking spanning today buckets as
+  // Occupied even though rooms.status still says "available" (it only
+  // flips on check-in/check-out). The Cleaning/Maintenance buckets keep
+  // bucketing off rooms.status exactly as before; the de-dupe is that a
+  // room covered by BOTH an in-house booking and a status is counted once,
+  // in Occupied (the guest physically has the room). The 4-bucket array
+  // shape is unchanged.
+  const [rows] = await db.query(
+    `SELECT COALESCE(status, 'Available') AS status, room_number FROM ${sourceTable}`
+  );
+  const inHouse = await getInHouseRoomNumbers();
   rows.forEach((row) => {
+    if (isRoomOccupied(row.status, row.room_number, inHouse)) {
+      bucketMap.get("Occupied").value += 1;
+      return;
+    }
     const bucket = classifyRoomStatus(row.status);
     bucketMap.get(bucket).value += 1;
   });

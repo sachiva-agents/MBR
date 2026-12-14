@@ -144,6 +144,7 @@ import {
   FaMapMarkerAlt,
   FaCreditCard,
   FaKey,
+  FaGlobe,
 } from "react-icons/fa";
 
 import API from "../../api";
@@ -2606,6 +2607,12 @@ const BookingFlow = () => {
 
   const [allPayments, setAllPayments] = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
+  // HAG-35 BUG-P: the full-page Payment History view flattened payments from
+  // the 8 NEWEST bookings into one list under a bare "Payment History"
+  // heading, so opening it for ONE booking showed other bookings' payments
+  // underneath. The view now carries a scope: "all" (labeled, opt-in) or a
+  // specific bookingId, and renders only that booking's rows when scoped.
+  const [paymentsScope, setPaymentsScope] = useState("all");
 
   const showToast = (type, title, message) =>
     setToast({ open: true, type, title, message });
@@ -3162,6 +3169,11 @@ const BookingFlow = () => {
 
     if (stepView === "payments") {
       setView("payments");
+      // HAG-35 BUG-P: opening the status-bar step from a booking context
+      // scopes the view to THAT booking instead of flattening the 8 newest
+      // bookings' payments under one heading. From the plain list (no
+      // selectedBooking) it stays the labeled global "All bookings — recent".
+      setPaymentsScope(selectedBooking?.bookingId ? String(selectedBooking.bookingId) : "all");
       fetchAllPayments();
       return;
     }
@@ -7007,23 +7019,56 @@ const BookingFlow = () => {
   /* correctly, filling allPayments / paymentsLoading, but the tab had         */
   /* nothing to display. This restores that screen.                           */
 
-  const renderPayments = () => (
+  const renderPayments = () => {
+    // HAG-35 BUG-P: when scoped to a single booking, show ONLY that
+    // booking's rows (the per-booking panels elsewhere are already scoped);
+    // the "all" scope is a deliberately-labeled global recent list.
+    const scopeBooking =
+      paymentsScope !== "all"
+        ? bookings.find((b) => String(b.bookingId) === String(paymentsScope))
+        : null;
+    const visiblePayments =
+      paymentsScope !== "all"
+        ? allPayments.filter((p) => String(p.bookingId) === String(paymentsScope))
+        : allPayments;
+
+    return (
     <div className={panelCls}>
       <div className="mb-5 sm:mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 sm:pb-5">
         <div>
-          <h2 className={cardTitleCls}>Payment History</h2>
+          <h2 className={cardTitleCls}>
+            {scopeBooking
+              ? `Payment History — ${scopeBooking.bookingCode || `BK-${scopeBooking.bookingId}`}`
+              : "Payment History"}
+          </h2>
           <p className="mt-1 text-[17px] text-slate-500">
-            Recent payment transactions across bookings
+            {scopeBooking
+              ? "Payment transactions for this booking"
+              : "All bookings — recent payment transactions (latest 8 bookings)"}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={fetchAllPayments}
-          disabled={paymentsLoading}
-          className={ghostBtn}
-        >
-          <FaSync className={paymentsLoading ? "animate-spin" : ""} /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          {scopeBooking ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentsScope("all");
+                fetchAllPayments();
+              }}
+              className={ghostBtn}
+            >
+              <FaGlobe className="text-sm" /> All bookings
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={fetchAllPayments}
+            disabled={paymentsLoading}
+            className={ghostBtn}
+          >
+            <FaSync className={paymentsLoading ? "animate-spin" : ""} /> Refresh
+          </button>
+        </div>
       </div>
 
       <div className="max-w-full overflow-x-auto rounded-xl border border-slate-100">
@@ -7050,17 +7095,19 @@ const BookingFlow = () => {
                   Loading payments...
                 </td>
               </tr>
-            ) : allPayments.length === 0 ? (
+            ) : visiblePayments.length === 0 ? (
               <tr>
                 <td
                   colSpan={8}
                   className="px-4 py-10 text-center text-slate-400"
                 >
-                  No payment transactions found.
+                  {scopeBooking
+                    ? "No payment transactions for this booking yet."
+                    : "No payment transactions found."}
                 </td>
               </tr>
             ) : (
-              allPayments.map((p) => (
+              visiblePayments.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/70">
                   <td className="px-4 sm:px-5 py-3 sm:py-4 font-bold text-slate-800">
                     {p.bookingCode}
@@ -7102,7 +7149,8 @@ const BookingFlow = () => {
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   /* ─────────────────────────── page shell ─────────────────────────── */
 

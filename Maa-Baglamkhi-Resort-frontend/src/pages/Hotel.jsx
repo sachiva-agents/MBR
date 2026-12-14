@@ -434,26 +434,43 @@ const HotelDashboardHome = () => {
     return set.size;
   }, [roomBlocks]);
 
+  // HAG-35 BUG-O: occupied used to count ONLY "checked in" bookings, so a
+  // freshly CONFIRMED booking (the common case) kept the overview at 0
+  // occupied even with the room reserved. In-house basis instead: a
+  // confirmed/reserved/checked-in booking whose stay spans TODAY
+  // (check_in <= today < check_out — the guest leaves on check-out day, so
+  // it is exclusive). Same de-dupe as before: unique room numbers, capped by
+  // total rooms minus out-of-service.
+  // (declared here, before occupiedCount, so the memo below can read it
+  // without a temporal-dead-zone crash; also used by checkIn/OutToday)
+  const today = todayISO();
   const occupiedCount = useMemo(() => {
     const set = new Set();
     bookings.forEach((b) => {
-      if (String(b.booking_status || "").toLowerCase().includes("checked in")) {
-        String(b.rooms || "")
-          .split(",")
-          .map((r) => r.trim().toLowerCase())
-          .filter(Boolean)
-          .forEach((r) => set.add(r));
-      }
+      const status = String(b.booking_status || b.status || "").toLowerCase();
+      const inHouseStatus =
+        status.includes("checked in") ||
+        status.includes("confirmed") ||
+        status.includes("reserved");
+      if (!inHouseStatus) return;
+      const ci = String(b.check_in || "").slice(0, 10);
+      const co = String(b.check_out || "").slice(0, 10);
+      const spansToday = ci && co ? ci <= today && today < co : false;
+      if (!spansToday) return;
+      String(b.rooms || "")
+        .split(",")
+        .map((r) => r.trim().toLowerCase())
+        .filter(Boolean)
+        .forEach((r) => set.add(r));
     });
     return Math.min(set.size, Math.max(totalRooms - outOfServiceCount, 0));
-  }, [bookings, totalRooms, outOfServiceCount]);
+  }, [bookings, totalRooms, outOfServiceCount, today]);
 
   const availableCount = Math.max(totalRooms - occupiedCount - outOfServiceCount, 0);
   const occupiedPct = totalRooms ? Math.round((occupiedCount / totalRooms) * 100) : 0;
   const availablePct = totalRooms ? Math.round((availableCount / totalRooms) * 100) : 0;
   const outOfServicePct = totalRooms ? Math.max(0, 100 - occupiedPct - availablePct) : 0;
 
-  const today = todayISO();
   const checkInToday = useMemo(
     () => bookings.filter((b) => String(b.check_in || "").slice(0, 10) === today).length,
     [bookings, today],
@@ -891,7 +908,12 @@ const HotelDashboardHome = () => {
 
         {/* Payment History */}
         <div className="w-full rounded-[24px] border border-blue-100/50 bg-white p-6 sm:p-7 md:p-8 shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
-          <SectionHeader icon={FaWallet} title="Payment History" onViewAll={onViewPaymentHistory} />
+          <SectionHeader
+            icon={FaWallet}
+            title="Payment History"
+            subtitle="All bookings — recent transactions (latest bookings only; open a booking's Payment History for its full timeline)"
+            onViewAll={onViewPaymentHistory}
+          />
           {paymentsLoading ? (
             <div className="py-8 text-center text-slate-400">Loading payments…</div>
           ) : payments.length === 0 ? (

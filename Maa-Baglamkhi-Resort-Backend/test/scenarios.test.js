@@ -14,6 +14,7 @@
  *   S4  notification broadcast scoping  (HAG-31 A)
  *   S5  check-in/out + cancel releases the room
  *   S6  open-edit prefill contract      (HAG-34 E1/E2/E3/E4)
+ *   S7  occupancy overview + payment scoping (HAG-35 BUG-O / BUG-P)
  *
  * Conventions mirror test/lifecycle.test.js: a standalone node script (NOT a
  * jest test — the suites in this repo run directly under `node`), per-suite
@@ -543,6 +544,99 @@ async function journeyEditPrefill() {
 }
 
 // ---------------------------------------------------------------------------
+// S7 — occupancy overview in-house basis + payment-history scoping (HAG-35)
+//
+// BUG-O: the dashboard's Occupied bucket only flipped on check-in/check-out
+// (rooms.status), so a freshly CONFIRMED booking showed 0 occupied. After the
+// fix the basis is in-house: status in (confirmed, checked_in, reserved) with
+// a stay spanning TODAY (check_in <= today < check_out). This journey proves
+// the room-specific consequences as dashboard deltas:
+//   today booking        -> Occupied +1
+//   TOMORROW booking     -> Occupied unchanged (not in-house yet)
+//   cancel the today one -> released again
+// BUG-P: the per-booking panels are fed by GET /payment-history/:id, which is
+// booking-scoped on the backend — the leak was the FE view flattening 8
+// bookings. The testable contract here is that each panel's data source
+// carries ONLY its own booking's rows.
+// ---------------------------------------------------------------------------
+async function journeyOccupancyAndPaymentScoping() {
+  const s = createSuite("S7 occupancy + payment scoping (HAG-35)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+  const dayAfter = dayKey(2);
+  const roomToday = `S7T-${STAMP}`;
+  const roomTomorrow = `S7N-${STAMP}`;
+  let T, bToday, bTomorrow, occBefore;
+
+  const occupiedValue = async () => {
+    const ch = await api("GET", "/api/dashboard/charts", null, T);
+    const arr = Array.isArray(ch.body?.roomOccupancy) ? ch.body.roomOccupancy : [];
+    const occ = arr.find((b) => b.name === "Occupied");
+    return { status: ch.status, occ: occ ? Number(occ.value) : 0, buckets: arr.length };
+  };
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    const catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("seed: a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomToday, categoryId: catId }, T);
+    await api("POST", "/api/hotel/rooms", { roomNumber: roomTomorrow, categoryId: catId }, T);
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomToday}`, null, T).catch(() => {}));
+    s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${roomTomorrow}`, null, T).catch(() => {}));
+
+    // Baseline dashboard shape: the 4-bucket array is unchanged.
+    occBefore = await occupiedValue();
+    s.check("S7.0 dashboard/charts 4-bucket roomOccupancy shape intact", occBefore.status === 200 && occBefore.buckets === 4, `status=${occBefore.status} buckets=${occBefore.buckets}`);
+
+    // A CONFIRMED booking spanning today..tomorrow -> the room is in-house.
+    const c1 = await api("POST", "/api/booking/guest", { guestName: `S7 Today ${STAMP}`, phone: `90010${STAMP.slice(0, 5)}`, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: roomToday, bookingStatus: "confirmed" }, T);
+    bToday = c1.body?.bookingId;
+    s.check("S7.1 today-spanning CONFIRMED booking created", Boolean(bToday), `got ${c1.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bToday}`, { reason: "S7 cleanup" }, T).catch(() => {}));
+    const occAfterToday = await occupiedValue();
+    s.check(`S7.2 today booking (in-house) moves Occupied +1 (${roomToday})`, occAfterToday.occ === occBefore.occ + 1, `before=${occBefore.occ} after=${occAfterToday.occ}`);
+
+    // A CONFIRMED booking starting TOMORROW must NOT count as in-house.
+    const c2 = await api("POST", "/api/booking/guest", { guestName: `S7 Tomorrow ${STAMP}`, phone: `90011${STAMP.slice(0, 5)}`, checkIn: tomorrow, checkOut: dayAfter, adults: 1, roomNumber: roomTomorrow, bookingStatus: "confirmed" }, T);
+    bTomorrow = c2.body?.bookingId;
+    s.check("S7.3 tomorrow-start booking created", Boolean(bTomorrow), `got ${c2.status}`);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bTomorrow}`, { reason: "S7 cleanup" }, T).catch(() => {}));
+    const occAfterTomorrow = await occupiedValue();
+    s.check("S7.4 tomorrow-start booking does NOT count as occupied (delta stays +1)", occAfterTomorrow.occ === occBefore.occ + 1, `before=${occBefore.occ} afterTomorrowBooking=${occAfterTomorrow.occ}`);
+
+    // BUG-P contract: each per-booking panel's data source is scoped to its
+    // booking — while both bookings are live, booking A's history carries
+    // ONLY its own advance row and booking B's is empty (no cross-booking
+    // leakage in the API the FE panels read from).
+    await api("POST", `/api/booking/advance/${bToday}`, { amount: 250, paymentMode: "Cash", remarks: "S7 scoped advance" }, T);
+    const hA = await api("GET", `/api/booking/payment-history/${bToday}`, null, T);
+    const hB = await api("GET", `/api/booking/payment-history/${bTomorrow}`, null, T);
+    const rowsA = Array.isArray(hA.body) ? hA.body : [];
+    const rowsB = Array.isArray(hB.body) ? hB.body : [];
+    s.check("S7.5 booking A's payment-history carries exactly its own advance row", rowsA.length === 1 && num(rowsA[0]?.amount) === 250, JSON.stringify(rowsA.map((r) => num(r.amount))));
+    s.check("S7.6 booking B's payment-history has no leaked rows from A", rowsB.length === 0, `rows=${rowsB.length}`);
+
+    // Releasing the in-house booking drops it out of Occupied again.
+    await api("PUT", `/api/booking/cancel/${bToday}`, { reason: "S7 release" }, T);
+    const occAfterRelease = await occupiedValue();
+    s.check("S7.7 after cancelling the today booking the room is released (delta back to 0)", occAfterRelease.occ === occBefore.occ, `before=${occBefore.occ} afterRelease=${occAfterRelease.occ}`);
+  } catch (e) {
+    s.check("S7 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -564,6 +658,7 @@ async function main() {
     journeyNotifications,
     journeyCheckInOut,
     journeyEditPrefill,
+    journeyOccupancyAndPaymentScoping,
   ];
 
   const summaries = [];
