@@ -737,7 +737,7 @@
     "testPath": "/api/audit-logs",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":62,\"user_id\":1,\"user_name\":null,\"user_role\":null,\"action\":\"read\",\"module\":\"unknown\",\"endpoint\":\"/api/attendance/me/salary\",\"http_method\":\"GET\",\"request_data\":\"{\\\"params\\\":{},\\\"query\\\":{},\\\"body"
+    "body": "[{\"id\":74,\"user_id\":1,\"user_name\":null,\"user_role\":null,\"action\":\"delete\",\"module\":\"unknown\",\"endpoint\":\"/api/attendance/999999999\",\"http_method\":\"DELETE\",\"request_data\":\"{\\\"params\\\":{\\\"id\\\":\\\"9999999"
   },
   {
     "method": "POST",
@@ -804,7 +804,7 @@
     "testPath": "/api/backups/list",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"destDir\":\"/tmp/mbr-backups\",\"files\":[{\"name\":\"mbb_backup_20261102075810\",\"sizeBytes\":0,\"mtimeISO\":\"2026-12-15T06:18:56.161Z\",\"inDbClone\":true}]}"
+    "body": "{\"destDir\":\"/tmp/mbr-backups\",\"files\":[{\"name\":\"mbb_backup_20261102075810\",\"sizeBytes\":0,\"mtimeISO\":\"2026-12-15T06:29:42.062Z\",\"inDbClone\":true}]}"
   },
   {
     "method": "POST",
@@ -3402,7 +3402,7 @@
     "testPath": "/api/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:19:02.000Z\",\"updated_at\":\"2026-12-15T06:19:02.000Z\""
+    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:29:59.000Z\",\"updated_at\":\"2026-12-15T06:29:59.000Z\""
   },
   {
     "method": "GET",
@@ -3412,7 +3412,7 @@
     "testPath": "/api/notification",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:19:02.000Z\",\"updated_at\":\"2026-12-15T06:19:02.000Z\""
+    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:29:59.000Z\",\"updated_at\":\"2026-12-15T06:29:59.000Z\""
   },
   {
     "method": "POST",
@@ -4393,7 +4393,7 @@
     "testPath": "/api/roles",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"admin\",\"display_name\":\"Administrator\",\"description\":null,\"is_system\":0,\"created_at\":\"2026-12-15T06:18:34.000Z\",\"permission_count\":0},{\"id\":2,\"name\":\"manager\",\"display_name\":\"Manager\","
+    "body": "[{\"id\":1,\"name\":\"admin\",\"display_name\":\"Administrator\",\"description\":null,\"is_system\":0,\"created_at\":\"2026-12-15T06:29:15.000Z\",\"permission_count\":0},{\"id\":2,\"name\":\"manager\",\"display_name\":\"Manager\","
   },
   {
     "method": "POST",
@@ -5003,7 +5003,7 @@
     "testPath": "/api/users",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"Admin User\",\"email\":\"admin@resort.com\",\"phone\":\"\",\"avatar_url\":null,\"status\":\"active\",\"last_login_at\":null,\"created_at\":\"2026-12-15T06:18:41.000Z\",\"updated_at\":\"2026-12-15T06:18:41.00"
+    "body": "[{\"id\":1,\"name\":\"Admin User\",\"email\":\"admin@resort.com\",\"phone\":\"\",\"avatar_url\":null,\"status\":\"active\",\"last_login_at\":null,\"created_at\":\"2026-12-15T06:29:21.000Z\",\"updated_at\":\"2026-12-15T06:29:21.00"
   },
   {
     "method": "GET",
@@ -5242,7 +5242,7 @@
     "method": "POST",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"file\":\"backup_20261215_114910.sql\",\"sizeBytes\":388484}",
+    "body": "{\"file\":\"backup_20261215_120012.sql\",\"sizeBytes\":386988}",
     "section": "backup"
   },
   {
@@ -5252,7 +5252,7 @@
     "method": "GET",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261215_114910.sql\",\"sizeBytes\":388484,\"mtimeISO\":\"2026-12-15T06:19:11.705Z\"},{\"name\":\"mbb_backup_202611",
+    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261215_120012.sql\",\"sizeBytes\":386988,\"mtimeISO\":\"2026-12-15T06:30:14.341Z\"},{\"name\":\"mbb_backup_202611",
     "section": "backup"
   },
   {

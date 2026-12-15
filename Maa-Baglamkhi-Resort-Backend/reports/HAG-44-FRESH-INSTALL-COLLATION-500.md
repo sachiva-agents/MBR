@@ -32,8 +32,12 @@ Variant shapes, all mechanical transforms of the closer line only:
 - `) ENGINE=InnoDB` closers (`inventoryMastersController`): full clause
   inserted before `ENGINE=InnoDB`;
 - bare-`CHARSET` closers (`reportsSuiteRoutes.js` `night_audit_snapshots`,
-  `restaurantController`, `NotificationModel`): COLLATE-only
-  ` COLLATE utf8mb4_unicode_ci` appended.
+  `restaurantController`, `NotificationModel`): these needed the
+  collation clause added on top of the pre-existing `DEFAULT
+  CHARSET=utf8mb4`. The first pass did that as a COLLATE-only insert
+  right after `)` — which is the **broken option order** (see the
+  fourth-bug section); it is corrected in this commit to the canonical
+  `DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci` ordering.
 The remaining closer lines already carried the clause and were left
 byte-identical. `CREATE TABLE IF NOT EXISTS … LIKE …` mirrors and comment
 copies of the phrase are not DDL blocks and are untouched.
@@ -82,35 +86,78 @@ committed to the repo.
    `{"error":"Illegal mix of collations (utf8mb4_general_ci,IMPLICIT) and
    (utf8mb4_unicode_ci,IMPLICIT)…"}` (also 500 on the routes sweep:
    514/1/14).
-2. **After (this commit)**: `DROP DATABASE` + re-`initialize.js` to the
-   full 110-table floor → **110/110 tables `utf8mb4_unicode_ci`,
-   0 general_ci** → authed `GET /api/housekeeping/checkout-report`
-   **200** `[]`.
+2. **After (this commit)**: `DROP DATABASE` + `initialize.js` (init floor
+   **110/110 `utf8mb4_unicode_ci`, 0 general_ci**) + boot + full chain,
+   which materializes the 17 route-lazy tables to the complete
+   **127-table** shape → INFORMATION_SCHEMA shows **127/127 tables
+   `utf8mb4_unicode_ci`, 0 general_ci, 0 other** — including
+   `hk_completed_cleaning_logs` and `night_audit_snapshots` (both
+   route-lazy; **neither is in schema-v4.sql** — that part of the
+   earlier "residual" note below was wrong, see the fourth-bug
+   correction). Authed `GET /api/housekeeping/checkout-report`
+   **200** `[]`; `GET /api/reports-suite/night-audit` **200** (proves
+   the fixed `night_audit_snapshots` closer).
 3. **Full 0-fail chain on the initialized floor** (exit 0):
    routes **515 pass / 0 fail / 14 skip** (checkout-report = PASS; the 14
    skips are the pre-existing SKIP-set) · lifecycle **120/0** ·
    write-probe **55/0** · scenarios **124/0** (S1–S12 all green — S11/S12
    income journeys re-proven on the uniform floor).
-4. DDL-only scope check: `git diff` = **117 closer-line pairs in 44 `.js`
-   files** (+ the regenerated `test/reports/api-routes.json` from the
-   0-fail run). No query text, no API contract, no schema-v4.sql changes.
+4. DDL-only scope check: `git diff` vs pre-card main (e139565, HEAD of
+   HAG-43) = **117 closer-line pairs in 44 `.js` files** (the net diff
+   already absorbs the 3 canonical-order corrections from the fourth bug
+   below — the 117-pass intermediate state had 3 closers in broken order;
+   the same lines are now in canonical order, so per file:
+   `restaurantController.js` 2 pairs, `NotificationModel.js` 1,
+   `reportsSuiteRoutes.js` 1, all closer lines) + the regenerated
+   `test/reports/api-routes.json` (112/112 lines — the checkout-report
+   500→200 shift + current floor state). No query text, no API
+   contract, no schema-v4.sql changes.
 
-## Residual, flagged not fixed (out of form-(a) scope)
+## The fourth scanner bug: MariaDB option order resets the collation
 
-On the full **127-table** shape, app-boot additionally creates 17
-schema-v4 lazy tables: **125/127 unicode_ci**, but
-`hk_completed_cleaning_logs` and `night_audit_snapshots` land
-`general_ci` — the clause is missing in the LAZY section of
-`schema-v4.sql` itself (a tenant-schema-source defect, not model-layer
-DDL; `night_audit_snapshots` even has TWO creation paths — the schema-v4
-lazy one and a fixed model-layer one in `reportsSuiteRoutes.js` — and
-whichever runs first wins). The card's defect class is fully closed for
-model-layer DDL; the schema-v4.sql lazy-section gap is a separate fix for
-god to card (add the clause to those two lazy DDLs, or make
-`initialize.js`/`schema-v4.sql` the single source).
+The first pass inserted its "COLLATE-only" clause right after `)` on the
+3 closers that already carried a bare `DEFAULT CHARSET=utf8mb4`
+(`restaurantController.js`, `NotificationModel.js`,
+`reportsSuiteRoutes.js` `night_audit_snapshots`) — i.e. the shape
+`) COLLATE utf8mb4_unicode_ci ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+with the charset clause **after** the collation clause. That ordering
+is actively wrong on MariaDB: a `DEFAULT CHARSET=utf8mb4` placed after
+`COLLATE utf8mb4_unicode_ci` re-derives the collation from the charset
+and lands `utf8mb4_general_ci`. A live `CREATE TABLE` probe per closer
+shape on this server confirms it (COLLATE-before-CHARSET →
+`general_ci`; canonical order → `unicode_ci`). It stayed invisible to
+every earlier verify because (a) the repro path (`checkout-report`)
+never joins `night_audit_snapshots`, and (b) the init-only 110-table
+floor check doesn't include the 3 route-lazy tables those closers
+create — and `CREATE TABLE IF NOT EXISTS` is a no-op on a table that
+already exists, so only a **fresh 127-table post-boot/chain floor**
+(god's "INFORMATION_SCHEMA showing a uniform collation" bar, taken to
+its full lazy-table shape) exposed it. All 3 closers are corrected in
+this commit to the canonical `) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+COLLATE utf8mb4_unicode_ci`; 0 broken-order closers remain in `src/`
+or `schema-v4.sql`.
+
+## No residual remains (uniform on the full 127-table shape)
+
+On the complete post-boot + post-chain **127-table** floor, INFORMATION
+SCHEMA shows **127/127 `utf8mb4_unicode_ci`, 0 general_ci, 0 other**.
+The two tables that had looked like an out-of-scope "residual"
+(`hk_completed_cleaning_logs`, `night_audit_snapshots`) were actually
+created by model-layer DDL — `CompletedCleaningLogModel.js` and
+`reportsSuiteRoutes.js` `night_audit_snapshots` — the latter via the
+broken option order that the fourth bug (above) corrected. Neither is in
+`schema-v4.sql`, so the whole card is closed within form (a); there is
+no separate schema-v4.sql lazy-section gap to card.
 
 ## Pitfalls worth keeping
 
+- **MariaDB table-option ORDER is not just style**: when a `DEFAULT
+  CHARSET=utf8mb4` clause appears AFTER a `COLLATE utf8mb4_unicode_ci`
+  clause, the charset clause resets the collation back to the charset
+  default (`utf8mb4_general_ci`). The canonical closer is `)
+  ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`
+  (charset before collation) — every closer in `src/` now matches it and
+  the probe confirms both shapes.
 - Fresh-install-only defects need the FULL floor: `initialize.js`
   (schema-v4 → 110 tables) before running any suite — a bare app-boot
   scratch (6-table lazy shape) can never reach the JOIN that exposes this
@@ -125,6 +172,13 @@ god to card (add the clause to those two lazy DDLs, or make
   blocks; a `/…/'…/ ` regex literal also defeats naive string scanners.
   Audit a mechanical transform by diffing every added line against the
   shapes it is allowed to touch before applying.
+- **Verify against the ACTUAL live floor, not just the init'd subset**:
+  the repro `checkout-report` never touches `night_audit_snapshots`, and
+  the 110-table init floor doesn't include the 17 route-lazy tables, so a
+  green repro + green init floor does NOT prove the lazy-table DDL is
+  uniform. The `COLLATE`/`CHARSET` order bug survived both checks; only
+  the full 127-table post-boot floor (all route-lazy tables materialized)
+  surfaced it.
 - MariaDB `information_schema.TABLES` uses `TABLE_COLLATION` (not
   `COLLATION_NAME`) and `TABLE_TYPE`/`BASE TABLE` need quoting in
   `mysql2` param queries.
