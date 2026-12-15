@@ -42,6 +42,17 @@ async function countRows(table, where = "", params = []) {
   return rows[0] ? Number(rows[0].c || 0) : 0;
 }
 
+// Does table.col exist on THIS deployment? information_schema, mirroring the
+// tableExists idiom. A cancelled-row guard is only appended when the status
+// column is actually present, so a lean install that lacks it still sums.
+async function columnExists(table, column) {
+  const rows = await queryOrEmpty(
+    "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? LIMIT 1",
+    [table, column],
+  );
+  return rows.length > 0;
+}
+
 // ── 1. MIS report — money across every department for the period ─────────
 
 router.get("/mis", async (req, res) => {
@@ -206,20 +217,31 @@ router.get("/invoice-register", async (req, res) => {
 
 router.get("/service-wise", async (req, res) => {
   const { from, to } = dateRange(req);
+  // Per-service status-column map (not a blanket where-append): a cancelled
+  // hotel stay / banquet / bill / order is not earned income, so each service
+  // names the status column that marks its cancelled rows, or null when the
+  // table has none. The cancelled exclusion is appended per service and only
+  // when that column actually exists on this deployment (drift-guard), so a
+  // lean install still sums instead of 500ing.
   const services = [
-    ["Hotel Rooms", "bookings", "check_in", "total_amount"],
-    ["Restaurant", "bills", "DATE(created_at)", "total"],
-    ["Banquet", "banquet_bookings", "DATE(event_date)", "total_amount"],
-    ["Room Service", "orders", "DATE(created_at)", "total_amount"],
-    ["Banquet Add-ons", "banquet_booking_addons", "DATE(created_at)", "amount"],
+    ["Hotel Rooms", "bookings", "check_in", "total_amount", "status"],
+    ["Restaurant", "bills", "DATE(created_at)", "total", "payment_status"],
+    ["Banquet", "banquet_bookings", "DATE(event_date)", "total_amount", "status"],
+    ["Room Service", "orders", "DATE(created_at)", "total_amount", "status"],
+    ["Banquet Add-ons", "banquet_booking_addons", "DATE(created_at)", "amount", null],
   ];
   const rows = await Promise.all(
-    services.map(async ([label, table, dateCol, moneyCol]) => {
+    services.map(async ([label, table, dateCol, moneyCol, statusCol]) => {
       const exists = await tableExists(table);
       if (!exists)
         return { service: label, count: 0, total: 0, note: "table not present" };
-      const total = await sumColumn(table, moneyCol, `${dateCol} >= ? AND ${dateCol} <= ?`, [from, to]);
-      const count = await countRows(table, `${dateCol} >= ? AND ${dateCol} <= ?`, [from, to]);
+      const hasStatus = statusCol ? await columnExists(table, statusCol) : false;
+      const cancelled = hasStatus
+        ? ` AND LOWER(IFNULL(${statusCol}, 'confirmed')) <> 'cancelled'`
+        : "";
+      const where = `${dateCol} >= ? AND ${dateCol} <= ?${cancelled}`;
+      const total = await sumColumn(table, moneyCol, where, [from, to]);
+      const count = await countRows(table, where, [from, to]);
       return { service: label, count, total, note: "" };
     }),
   );

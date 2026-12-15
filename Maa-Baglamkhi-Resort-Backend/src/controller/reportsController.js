@@ -95,6 +95,25 @@ const getBanquetBookingDateColumn = async () => {
   return banquetBookingDateColumnPromise;
 };
 
+// The banquet booking head-count column. Fresh v4 installs ship `guest_count`;
+// the legacy `guests` column is added only by the never-called
+// BanquetModel.ensureSchema (BanquetModel.js:138), so the tenant has it but a
+// fresh DB does not. Prefer `guests` when present (tenant reads stay
+// byte-identical), fall back to `guest_count`, and degrade to NULL so a
+// schema with neither still lists the row instead of throwing.
+let banquetGuestsColumnPromise = null;
+const getBanquetGuestsColumn = async () => {
+  if (!banquetGuestsColumnPromise) {
+    banquetGuestsColumnPromise = (async () => {
+      if (await columnExists("banquet_bookings", "guests")) return "guests";
+      if (await columnExists("banquet_bookings", "guest_count")) return "guest_count";
+      return null;
+    })();
+  }
+
+  return banquetGuestsColumnPromise;
+};
+
 let restaurantBillsColumnMapPromise = null;
 const getRestaurantBillsColumnMap = async () => {
   if (!restaurantBillsColumnMapPromise) {
@@ -448,7 +467,15 @@ exports.getReportData = async (req, res) => {
       const banquetRateExpr = banquetHallRateColumn
         ? `COALESCE(h.${banquetHallRateColumn}, 0)`
         : "0";
-      sql = `SELECT b.id, DATE(b.date) as date, COALESCE(h.name, CONCAT('Hall #', b.hall_id)) as hall, b.status, b.event_type as eventType, b.guests,
+      // Drift-aware columns: fresh v4 installs have `event_date` (not `date`)
+      // and `guest_count` (not `guests`), so the hardcoded forms 500'd the
+      // whole listing on a fresh DB. Reuse the all-bills date helper and a
+      // guest-count helper; both degrade to NULL rather than throwing.
+      const banquetDateColumn = await getBanquetBookingDateColumn();
+      const banquetDateExpr = banquetDateColumn ? `DATE(b.${banquetDateColumn})` : "NULL";
+      const banquetGuestsColumn = await getBanquetGuestsColumn();
+      const banquetGuestsExpr = banquetGuestsColumn ? `b.${banquetGuestsColumn}` : "NULL";
+      sql = `SELECT b.id, ${banquetDateExpr} as date, COALESCE(h.name, CONCAT('Hall #', b.hall_id)) as hall, b.status, b.event_type as eventType, ${banquetGuestsExpr} as guests,
         COALESCE(
           ((${banquetRateExpr}) * GREATEST(1, CEIL(TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time) / 60)))
           + COALESCE(b.decoration_fee, 0),
@@ -458,8 +485,15 @@ exports.getReportData = async (req, res) => {
         FROM banquet_bookings b
         LEFT JOIN banquet_halls h ON h.id = b.hall_id
         WHERE 1=1`;
-      addDateFilter("date");
-      if (status && status !== "All") { sql += " AND status = ?"; params.push(status); }
+      // Filter on the real column (b.date tenant / b.event_date fresh), not
+      // the `date` SELECT alias — a fresh install has no `date` column, so
+      // alias-based filters would 500 when dateFrom/dateTo are passed. No
+      // column at all → skip the date filter (rows still list).
+      if (banquetDateColumn) addDateFilter(`b.${banquetDateColumn}`);
+      // b.status, not bare `status`: banquet_halls (LEFT JOINed) has its own
+      // status column, so the unqualified form is ambiguous and 500s the
+      // whole listing the moment a status filter is passed (fresh AND tenant).
+      if (status && status !== "All") { sql += " AND b.status = ?"; params.push(status); }
       if (hall && hall !== "All") { sql += " AND h.name = ?"; params.push(hall); }
       if (paymentMode && paymentMode !== "All") { sql += " AND 1=0"; }
       sql += " ORDER BY b.id DESC";

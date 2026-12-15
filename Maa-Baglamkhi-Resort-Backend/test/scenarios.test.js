@@ -16,6 +16,7 @@
  *   S6  open-edit prefill contract      (HAG-34 E1/E2/E3/E4)
  *   S7  occupancy overview + payment scoping (HAG-35 BUG-O / BUG-P)
  *   S11 cancelled stays drop out of income (HAG-42 all-bills / banquet / dashboard)
+ *   S12 income second wave: service-wise + dashboard §3 + banquet listing (HAG-43)
  *
  * Conventions mirror test/lifecycle.test.js: a standalone node script (NOT a
  * jest test — the suites in this repo run directly under `node`), per-suite
@@ -1096,6 +1097,152 @@ async function journeyIncomeCancelledDrop() {
   return summarize(s);
 }
 
+// S12 — income second wave (HAG-43): the status-blind sites beyond the
+// two-line boundary — /service-wise per-service cancelled map, dashboard
+// getTodayRevenue §3 banquet leg, and the banquet LISTING's fresh-install
+// 500 (b.date / b.guests drift). The listing stays a listing (it exposes
+// per-row status + an explicit status filter param); the cancelled exclusion
+// lands on the AGGREGATE surfaces (service-wise, §3 KPI), mirroring S11's
+// all-bills cancel→row-disappears shape.
+async function journeyIncomeSecondWave() {
+  const s = createSuite("S12 income second wave: service-wise + dashboard §3 + banquet listing (HAG-43)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+
+  const phonePrefix = `94100${STAMP.replace(/[^0-9a-f]/gi, "").slice(0, 5)}`;
+  let T, catId;
+  let bCancel, bControl, bBanquet, hallId;
+  const rooms = [];
+
+  const serviceWise = async () => {
+    const r = await api("GET", "/api/reports-suite/service-wise", null, T);
+    const rows = Array.isArray(r.body?.rows) ? r.body.rows : [];
+    return { status: r.status, rows, byService: Object.fromEntries(rows.map((x) => [x.service, x])) };
+  };
+  const metrics = async () => {
+    const r = await api("GET", "/api/dashboard/metrics", null, T);
+    return { status: r.status, todayRevenue: Number(r.body?.todayRevenue || 0) };
+  };
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S12.0 admin login", false, "no token"); return summarize(s); }
+
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("S12.0 a room category exists", false, JSON.stringify(setup.body).slice(0, 120)); return summarize(s); }
+
+    const addRoom = async (rn) => {
+      await api("POST", "/api/hotel/rooms", { roomNumber: rn, categoryId: catId }, T);
+      rooms.push(rn);
+      s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${rn}`, null, T).catch(() => {}));
+    };
+    // A fully-priced confirmed stay (check_in = today): the room-tariff write
+    // recomputes bookings.total_amount, which is the money column the
+    // /service-wise hotel row sums.
+    const pricedBooking = async (tag, room, phone) => {
+      await addRoom(room);
+      const c = await api("POST", "/api/booking/guest", { guestName: `S12 ${tag} ${STAMP}`, phone, checkIn: today, checkOut: tomorrow, adults: 1, roomNumber: room, bookingStatus: "confirmed" }, T);
+      const id = c.body?.bookingId;
+      await api("POST", `/api/booking/room-tariff/${id}`, { roomNumber: room, tariff: 1000, total: 1000, gstPercent: 0 }, T);
+      await api("POST", `/api/booking/advance/${id}`, { amount: 500, paymentMode: "Cash", remarks: `S12 ${tag} advance` }, T);
+      s.onCleanup(() => api("PUT", `/api/booking/cancel/${id}`, { reason: "S12 cleanup" }, T).catch(() => {}));
+      return id;
+    };
+
+    bCancel = await pricedBooking("Cancel", "S12C-" + STAMP, phonePrefix + "C");
+    s.check("S12.1 service-wise target booking created (tariff + advance)", Boolean(bCancel), "no bookingId");
+    bControl = await pricedBooking("Control", "S12K-" + STAMP, phonePrefix + "K");
+    s.check("S12.2 service-wise control booking created (tariff + advance)", Boolean(bControl), "no bookingId");
+
+    // ---- /service-wise: per-service cancelled map (bookings→status) ----
+    const pre = await serviceWise();
+    s.check("S12.3 /service-wise 200 with a Hotel Rooms row", pre.status === 200 && pre.byService["Hotel Rooms"], pre.status === 200 ? "no Hotel Rooms row" : `got ${pre.status}`);
+    s.check("S12.4 /service-wise Banquet row present", Boolean(pre.byService["Banquet"]), "no Banquet row");
+    const hotelPre = Number(pre.byService["Hotel Rooms"]?.total || 0);
+    s.check("S12.5 hotel row total > 0 before the cancel (target + control carry money)", hotelPre > 0, `total=${hotelPre}`);
+
+    const cancelRes = await api("PUT", `/api/booking/cancel/${bCancel}`, { reason: "S12 service-wise cancel" }, T);
+    s.check("S12.6 cancel of target = 200", cancelRes.status === 200, `got ${cancelRes.status}`);
+    const post = await serviceWise();
+    const hotelPost = Number(post.byService["Hotel Rooms"]?.total || 0);
+    s.check("S12.7 hotel row total drops by the target's money after the cancel (control survives)", hotelPost < hotelPre && hotelPre - hotelPost >= 1000, `pre=${hotelPre} post=${hotelPost}`);
+
+    // ---- dashboard §3 banquet-today leg: exact +700 / −700 bracket -------
+    const m1 = await metrics();
+    s.check("S12.8 dashboard /metrics baseline 200", m1.status === 200, `got ${m1.status}`);
+
+    const hall = await api("POST", "/api/banquet/halls", { name: `S12 Hall ${STAMP}`, capacity: 50, ratePerHour: 0 }, T);
+    hallId = hall.body?.id;
+    s.check("S12.9 banquet hall seeded", Boolean(hallId), `got ${hall.status}`);
+    if (hallId) s.onCleanup(() => api("DELETE", `/api/banquet/halls/${hallId}`, null, T).catch(() => {}));
+    if (hallId) {
+      const bn = await api("POST", "/api/banquet/", { hallId, customerName: `S12 Banquet ${STAMP}`, eventType: "Wedding", guests: 40, date: today, startTime: "10:00:00", endTime: "12:00:00", decorationFee: 700 }, T);
+      bBanquet = bn.body?.id;
+      s.check("S12.10 banquet booking created (today, confirmed, 700 decoration)", Boolean(bBanquet), `got ${bn.status}`);
+      if (bBanquet) s.onCleanup(() => api("DELETE", `/api/banquet/${bBanquet}`, null, T).catch(() => {}));
+
+      const m2 = await metrics();
+      // todayRevenue is a COMPOSITE KPI read off a shared scratch DB: the
+      // banquet's 700 is a guaranteed FLOOR (the decoration fee necessarily
+      // flows through the §3 banquet leg, and the other income legs only ever
+      // grow as the suite runs) — not an exact equality. "rose by >= 700"
+      // proves the §3 leg is the live branch on a fresh install without
+      // depending on the background legs being idle.
+      s.check("S12.11 §3 banquet leg live: todayRevenue rose by at least the banquet's 700", m2.status === 200 && m2.todayRevenue >= m1.todayRevenue + 700, `m1=${m1.todayRevenue} m2=${m2.todayRevenue}`);
+
+      // The banquet LISTING must 200 on a fresh install (the b.date/b.guests
+      // drift 500 is dead) and list the confirmed row with its amount.
+      const list1 = await api("GET", "/api/reports/data?type=banquet", null, T);
+      const row1 = Array.isArray(list1.body) ? list1.body.find((x) => Number(x.id) === Number(bBanquet)) : null;
+      s.check("S12.12 banquet listing 200 on fresh install with the confirmed row (amount=700)", list1.status === 200 && row1 && Number(row1.amount) === 700 && row1.status === "confirmed", list1.status === 200 ? (row1 ? JSON.stringify({ amount: row1.amount, status: row1.status, guests: row1.guests }) : "row missing") : `got ${list1.status}`);
+
+      const bCancelRes = await api("PUT", `/api/banquet/${bBanquet}/cancel`, null, T);
+      s.check("S12.13 banquet cancel = 200", bCancelRes.status === 200, `got ${bCancelRes.status}`);
+
+      const m3 = await metrics();
+      // todayRevenue is a COMPOSITE KPI (6 income legs), so "exactly back to
+      // baseline" is wrong on a shared scratch DB — other legs only ever
+      // grow as the suite runs. The cancel→drop invariant is directional:
+      // the §3 banquet leg is the only leg the cancel can LOWER, so
+      // todayRevenue after the cancel must be strictly below the pre-cancel
+      // reading (which had risen by exactly 700 for this banquet in S12.11).
+      s.check("S12.14 AFTER cancel todayRevenue dropped vs pre-cancel (the §3 leg no longer counts it)", m3.status === 200 && m2.status === 200 && m3.todayRevenue < m2.todayRevenue, `m2=${m2.todayRevenue} m3=${m3.todayRevenue}`);
+
+      // Listing semantics: a cancelled banquet STAYS listed (the report is a
+      // listing of every booking; status is per-row + an explicit filter
+      // param). The cancelled exclusion is on the aggregate surfaces, not
+      // here — the card's "filter or keep" decision, kept.
+      const list2 = await api("GET", "/api/reports/data?type=banquet", null, T);
+      const row2 = Array.isArray(list2.body) ? list2.body.find((x) => Number(x.id) === Number(bBanquet)) : null;
+      s.check("S12.15 listing still shows the cancelled banquet (status='cancelled', row not dropped)", list2.status === 200 && row2 && row2.status === "cancelled", list2.status === 200 ? (row2 ? `status=${row2.status}` : "row missing") : `got ${list2.status}`);
+      const listC = await api("GET", "/api/reports/data?type=banquet&status=cancelled", null, T);
+      const listConf = await api("GET", "/api/reports/data?type=banquet&status=confirmed", null, T);
+      const inCancelled = Array.isArray(listC.body) ? listC.body.some((x) => Number(x.id) === Number(bBanquet)) : false;
+      const inConfirmed = Array.isArray(listConf.body) ? listConf.body.some((x) => Number(x.id) === Number(bBanquet)) : false;
+      s.check("S12.16 explicit status filter: in ?status=cancelled, not in ?status=confirmed", inCancelled && !inConfirmed, `cancelled-listing=${inCancelled} confirmed-listing=${inConfirmed}`);
+      // The date-range filter must run on the real column (event_date on a
+      // fresh install) — a fresh install has no `date` column, so an alias
+      // filter would 500.
+      const listR = await api("GET", `/api/reports/data?type=banquet&dateFrom=${today}&dateTo=${tomorrow}`, null, T);
+      const rowR = Array.isArray(listR.body) ? listR.body.find((x) => Number(x.id) === Number(bBanquet)) : null;
+      s.check("S12.17 dateFrom/dateTo filter 200s on fresh install and includes today's row", listR.status === 200 && Boolean(rowR), listR.status === 200 ? (rowR ? "row in range" : "row outside range?") : `got ${listR.status}`);
+    }
+  } catch (e) {
+    s.check("S12 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -1123,6 +1270,7 @@ async function main() {
     journeyGuestProfileBrowse,
     journeyGuestProfileStats,
     journeyIncomeCancelledDrop,
+    journeyIncomeSecondWave,
   ];
 
   const summaries = [];

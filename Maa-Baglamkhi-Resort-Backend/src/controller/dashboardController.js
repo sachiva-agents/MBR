@@ -234,6 +234,7 @@ const getTodayRevenue = async () => {
         FROM banquet_bookings b
         LEFT JOIN banquet_halls h ON h.id = b.hall_id
         WHERE DATE(b.start_time) = CURDATE()
+          AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
       `);
     } else if (hasEventDate) {
       const hasRatePerHour = await columnExists("banquet_halls", "rate_per_hour");
@@ -252,12 +253,14 @@ const getTodayRevenue = async () => {
           FROM banquet_bookings b
           LEFT JOIN banquet_halls h ON h.id = b.hall_id
           WHERE DATE(b.event_date) = CURDATE()
+            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
         `);
       } else {
         total += await getTotal(`
           SELECT COALESCE(SUM(COALESCE(b.decoration_fee, 0)), 0) AS total
           FROM banquet_bookings b
           WHERE DATE(b.event_date) = CURDATE()
+            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
         `);
       }
     } else if (hasCreatedAt) {
@@ -277,12 +280,14 @@ const getTodayRevenue = async () => {
           FROM banquet_bookings b
           LEFT JOIN banquet_halls h ON h.id = b.hall_id
           WHERE DATE(b.created_at) = CURDATE()
+            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
         `);
       } else {
         total += await getTotal(`
           SELECT COALESCE(SUM(COALESCE(b.decoration_fee, 0)), 0) AS total
           FROM banquet_bookings b
           WHERE DATE(b.created_at) = CURDATE()
+            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
         `);
       }
     }
