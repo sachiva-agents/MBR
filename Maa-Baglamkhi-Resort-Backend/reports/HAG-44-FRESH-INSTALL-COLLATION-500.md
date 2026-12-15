@@ -100,18 +100,53 @@ committed to the repo.
 3. **Full 0-fail chain on the initialized floor** (exit 0):
    routes **515 pass / 0 fail / 14 skip** (checkout-report = PASS; the 14
    skips are the pre-existing SKIP-set) · lifecycle **120/0** ·
-   write-probe **55/0** · scenarios **124/0** (S1–S12 all green — S11/S12
-   income journeys re-proven on the uniform floor).
+   write-probe **55/0** · scenarios **182/0** (S1–S12 income/booking
+   journeys re-proven on the uniform floor, **plus the new S13 uniform
+   -collation close proof, 58 asserts, all green** — see below).
 4. DDL-only scope check: `git diff` vs pre-card main (e139565, HEAD of
    HAG-43) = **117 closer-line pairs in 44 `.js` files** (the net diff
    already absorbs the 3 canonical-order corrections from the fourth bug
    below — the 117-pass intermediate state had 3 closers in broken order;
    the same lines are now in canonical order, so per file:
    `restaurantController.js` 2 pairs, `NotificationModel.js` 1,
-   `reportsSuiteRoutes.js` 1, all closer lines) + the regenerated
-   `test/reports/api-routes.json` (112/112 lines — the checkout-report
-   500→200 shift + current floor state). No query text, no API
-   contract, no schema-v4.sql changes.
+   `reportsSuiteRoutes.js` 1, all closer lines) + the new S13 journey in
+   `test/scenarios.test.js` + the regenerated `test/reports/api-routes.json`
+   (from the 0-fail run). No query text, no API contract, no
+   schema-v4.sql changes.
+
+## S13 — the human's 6 real phones as the close-proof fixture ids
+
+God's 06:32 standing instruction: MBR test evidence uses the human's
+**6 real phone numbers** as guest/fixture identifiers, not random stamps
+(all 6 verified NEW on the tenant DB by god: 0 `guest_profiles` + 0
+`bookings` rows each). The new permanent journey S13 in
+`test/scenarios.test.js` is the DDL-close proof that reads AND writes
+land on uniform-collation tables:
+
+For each of the 6 phones `7247242931, 9179105848, 930115005, 7049704346,
+7049704345, 6265008641` — one confirmed stay + room-tariff (1000) +
+advance (500), room `T<phone>`:
+- **READ surfaces while confirmed** (a mixed-collation floor would 500
+  any of these): browse row `/api/hotel/guests` shows `stays=1`,
+  `totalSpend >= 500`; `GET /api/hotel/guest-profile?q=<num>` →
+  `stats.totalRevenue >= 500`, `stats.totalStays=1`, phone key present in
+  the `guest` object; all-bills income row `hotel-<bookingId>` with
+  `amount > 500`.
+- **WRITE + cancel**: `PUT /api/booking/cancel/<id>` = 200; the browse
+  stay count drops by exactly 1; the all-bills income row is GONE
+  (cancelled-rows-are-not-income, the S11/S12 invariant — reads AND
+  writes both land on uniform-collation tables).
+- **Tidy gate**: a final per-booking `GET /api/booking/booking/<id>`
+  confirms `bookingStatus !== "confirmed"` for all 6 — no confirmed test
+  stays are left behind; room deletes are best-effort (FK refusals from
+  other suites' bookings are documented, not failures).
+
+S13 ran **58/58 green** in the 0-fail chain above. The collation gate
+itself is the post-boot audit, cited per god's bar: after
+`drop + initialize.js + boot + full chain` (all 17 route-lazy tables
+materialized), `INFORMATION_SCHEMA.TABLES` shows **127/127
+`utf8mb4_unicode_ci`, 0 `utf8mb4_general_ci`, 0 other** — "110/110 at
+the init floor" was the wrong check; **post-boot is the floor**.
 
 ## The fourth scanner bug: MariaDB option order resets the collation
 

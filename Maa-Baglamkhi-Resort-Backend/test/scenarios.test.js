@@ -1244,6 +1244,146 @@ async function journeyIncomeSecondWave() {
 }
 
 // ---------------------------------------------------------------------------
+// S13 — Uniform-collation close proof (HAG-44) with the human's real fixture ids
+//
+// Standing instruction (god 2026-12-15): test evidence uses the human's 6
+// real phone numbers as guest/fixture identifiers, NOT random stamps. This
+// journey is the DDL-close proof that reads AND writes land on
+// uniform-collation tables: one confirmed stay + room-tariff + advance per
+// number, asserted on the real surfaces (browse row, profile detail
+// stats.totalRevenue, all-bills income row), then every booking cancelled
+// so the DB is left tidy (no confirmed test stays). The collation gate
+// itself (INFORMATION_SCHEMA 0-general_ci + checkout-report 200) is a
+// floor check, asserted in the close report, not here.
+//
+// Idempotency: the 6 phones are fixed, so re-runs on a used scratch may see
+// leftover rows from prior journeys — the per-phone asserts are
+// self-referential (this run's bookingId + this run's deltas), never
+// absolute counts, so both shapes pass.
+// ---------------------------------------------------------------------------
+const HUMAN_FIXTURE_PHONES = [
+  "7247242931",
+  "9179105848",
+  "930115005",
+  "7049704346",
+  "7049704345",
+  "6265008641",
+];
+
+async function journeyUniformCollationClose() {
+  const s = createSuite("S13 uniform-collation close proof, human fixture ids (HAG-44)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (off) => {
+    const d = new Date();
+    d.setDate(d.getDate() + off);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const today = dayKey(0);
+  const tomorrow = dayKey(1);
+
+  const ADVANCE = 500;
+  const TARIFF = 1000;
+  let T, catId;
+  const made = []; // { phone, bookingId }
+  const roomDeletes = []; // (room, status) — deletes are best-effort (FK)
+
+  const allBillsIncome = async (bookingId) => {
+    const r = await api("GET", "/api/reports/data?type=all-bills", null, T);
+    const rows = Array.isArray(r.body) ? r.body : [];
+    return rows.find((x) => x.id === `hotel-${bookingId}`) || null;
+  };
+  const browseRow = async (phone) => {
+    const r = await api("GET", "/api/hotel/guests", null, T);
+    const list = Array.isArray(r.body) ? r.body : [];
+    return list.find((g) => String(g.phone) === phone) || null;
+  };
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S13.0 admin login", false, "no token"); return summarize(s); }
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    catId = cats.length ? cats[0].id : null;
+    s.check("S13.0 a room category exists", Boolean(catId), JSON.stringify(setup.body).slice(0, 120));
+    if (!catId) return summarize(s);
+
+    for (const phone of HUMAN_FIXTURE_PHONES) {
+      const room = "T" + phone;
+      const rr = await api("POST", "/api/hotel/rooms", { roomNumber: room, categoryId: catId }, T);
+      s.check(`S13.${phone} room ${room} present (200 create or 500 already-exists)`, rr.status === 200 || rr.status === 500, `got ${rr.status}`);
+
+      const c = await api("POST", "/api/booking/guest", {
+        guestName: "HAG44 " + phone,
+        phone,
+        checkIn: today,
+        checkOut: tomorrow,
+        adults: 1,
+        roomNumber: room,
+        bookingStatus: "confirmed",
+      }, T);
+      const id = c.body?.bookingId;
+      s.check(`S13.${phone} confirmed stay created`, Boolean(id), `got ${c.status} ${JSON.stringify(c.body).slice(0, 80)}`);
+      if (!id) continue;
+      made.push({ phone, bookingId: id });
+
+      const tar = await api("POST", `/api/booking/room-tariff/${id}`, { roomNumber: room, tariff: TARIFF, total: TARIFF, gstPercent: 0 }, T);
+      const adv = await api("POST", `/api/booking/advance/${id}`, { amount: ADVANCE, paymentMode: "Cash", remarks: `HAG44 ${phone} advance` }, T);
+      s.check(`S13.${phone} tariff + advance recorded`, tar.status === 200 && adv.status === 200, `tariff=${tar.status} advance=${adv.status}`);
+
+      // ---- READ surfaces while confirmed (uniform-collation read proof) ----
+      const row = await browseRow(phone);
+      s.check(`S13.${phone} browse row shows 1 stay + the ${ADVANCE} advance while confirmed`, row && Number(row.stays) === 1 && Number(row.totalSpend) >= ADVANCE, row ? `stays=${row.stays} totalSpend=${row.totalSpend}` : "browse row missing");
+
+      const d = await api("GET", `/api/hotel/guest-profile?q=${phone}`, null, T);
+      const stats = d.body?.stats || {};
+      s.check(
+        `S13.${phone} profile detail: stats.totalRevenue covers the advance, totalStays=1, phone key in the guest object`,
+        d.status === 200 && Number(stats.totalRevenue) >= ADVANCE && Number(stats.totalStays) === 1 && String(d.body?.guest?.mobile ?? d.body?.guest?.phone ?? "") === phone,
+        `status=${d.status} totalRevenue=${stats.totalRevenue} totalStays=${stats.totalStays} guestKey=${d.body?.guest?.mobile ?? d.body?.guest?.phone ?? "none"}`,
+      );
+
+      const inc = await allBillsIncome(id);
+      s.check(`S13.${phone} all-bills income row exists for this booking (money > advance)`, inc && Number(inc.amount) > ADVANCE, inc ? `amount=${inc.amount}` : "row missing");
+
+      // ---- cancel: this booking drops out of every stay/income read ----
+      const cx = await api("PUT", `/api/booking/cancel/${id}`, { reason: "HAG44 6-number evidence — ends cancelled" }, T);
+      s.check(`S13.${phone} cancel = 200 (DB left tidy)`, cx.status === 200, `got ${cx.status}`);
+      const rowPost = await browseRow(phone);
+      const incPost = await allBillsIncome(id);
+      s.check(
+        `S13.${phone} AFTER cancel: this booking no longer counts as a stay (browse stays dropped by 1)`,
+        rowPost ? Number(rowPost.stays) === Number(row ? row.stays : 1) - 1 : row === null,
+        rowPost ? `pre=${row ? row.stays : "?"} post=${rowPost.stays}` : "browse row gone entirely (also fine)",
+      );
+      s.check(`S13.${phone} cancelled booking dropped from all-bills income`, incPost === null, incPost ? `amount=${incPost.amount}` : "row correctly absent");
+
+      // best-effort room delete (FKs from other suites' bookings may refuse;
+      // a 500 "Room already exists"-style FK refusal is documented, not a fail)
+      const dr = await api("DELETE", `/api/hotel/rooms/${room}`, null, T);
+      roomDeletes.push([room, dr.status]);
+    }
+
+    s.check("S13 all 6 fixture phones produced confirmed stays", made.length === HUMAN_FIXTURE_PHONES.length, `made=${made.length}`);
+    // final tidy gate: no confirmed stays under any fixture phone remain.
+    // getBookingById exposes the state as `bookingStatus` (see bookingController),
+    // so read that key, not `status`.
+    const confirmedLeft = [];
+    for (const { phone, bookingId } of made) {
+      const st = await api("GET", `/api/booking/booking/${bookingId}`, null, T);
+      if (st.status === 200 && st.body?.bookingStatus === "confirmed") confirmedLeft.push(bookingId);
+    }
+    s.check("S13 no confirmed fixture stays remain (every booking ends cancelled)", confirmedLeft.length === 0, confirmedLeft.join(","));
+    const refusedDeletes = roomDeletes.filter(([, st]) => st === 500);
+    s.check("S13 room deletes (FK-refusals tolerated, all 6/6 attempted)", roomDeletes.length === made.length, `deleted=${roomDeletes.length - refusedDeletes.length}/${roomDeletes.length} (refusals are pre-existing-FK, documented)`);
+  } catch (e) {
+    s.check("S13 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -1271,6 +1411,7 @@ async function main() {
     journeyGuestProfileStats,
     journeyIncomeCancelledDrop,
     journeyIncomeSecondWave,
+    journeyUniformCollationClose,
   ];
 
   const summaries = [];

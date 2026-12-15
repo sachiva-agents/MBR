@@ -7,7 +7,7 @@
     "testPath": "/api/accounts/dashboard",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"income\":0,\"expense\":0,\"net\":0,\"gstPayable\":0,\"refunds\":0}"
+    "body": "{\"income\":3000,\"expense\":0,\"net\":3000,\"gstPayable\":0,\"refunds\":3000}"
   },
   {
     "method": "GET",
@@ -17,7 +17,7 @@
     "testPath": "/api/accounts",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"income\":0,\"expense\":0,\"net\":0,\"gstPayable\":0,\"refunds\":0}"
+    "body": "{\"income\":3000,\"expense\":0,\"net\":3000,\"gstPayable\":0,\"refunds\":3000}"
   },
   {
     "method": "GET",
@@ -67,7 +67,7 @@
     "testPath": "/api/accounts/summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"income\":0,\"expense\":0,\"net\":0,\"gstPayable\":0,\"refunds\":0}"
+    "body": "{\"income\":3000,\"expense\":0,\"net\":3000,\"gstPayable\":0,\"refunds\":3000}"
   },
   {
     "method": "GET",
@@ -87,7 +87,7 @@
     "testPath": "/api/accounts/hotel-billing",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":6,\"booking_code\":\"BK-20261215-AB0CD8F6\",\"bookingCode\":\"BK-20261215-AB0CD8F6\",\"reference\":\"BK-20261215-AB0CD8F6\",\"status\":\"cancelled\",\"booking_status\":\"cancelled\",\"check_in\":\"2026-12-15\",\"checkI"
   },
   {
     "method": "GET",
@@ -137,7 +137,7 @@
     "testPath": "/api/accounts/reconciliation/summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalBankIn\":0,\"totalBankOut\":0,\"matchedAmount\":0,\"unmatchedAmount\":0,\"partialAmount\":0,\"reconciledAmount\":0,\"totalItems\":0,\"unmatchedItems\":0,\"partialItems\":0,\"matchedItems\":0}"
+    "body": "{\"totalBankIn\":3000,\"totalBankOut\":3000,\"matchedAmount\":0,\"unmatchedAmount\":0,\"partialAmount\":0,\"reconciledAmount\":0,\"totalItems\":6,\"unmatchedItems\":6,\"partialItems\":0,\"matchedItems\":0}"
   },
   {
     "method": "GET",
@@ -147,7 +147,7 @@
     "testPath": "/api/accounts/reconciliation/items",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"sourceType\":\"invoice\",\"sourceId\":1,\"sourceReference\":\"HOTINV-20261215-0001\",\"partyName\":\"HAG44 7247242931\",\"sourceLabel\":\"T7247242931\",\"paymentMode\":\"Mixed / Recorded\",\"sourceAmount\":0,\"bankAmount\""
   },
   {
     "method": "POST",
@@ -187,7 +187,7 @@
     "testPath": "/api/accounts/bank-ledger",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":12,\"entry_date\":\"2026-12-15\",\"bank_name\":\"Cash\",\"bank_account\":\"Cash\",\"reference_no\":null,\"description\":\"Payment #12\",\"payment_mode\":\"Cash\",\"amount\":500,\"direction\":\"out\",\"debit\":500,\"credit\":0"
   },
   {
     "method": "POST",
@@ -227,7 +227,7 @@
     "testPath": "/api/accounts/petty-cash",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":12,\"entry_date\":\"2026-12-15\",\"entry_type\":\"Out\",\"payment_type\":\"refund\",\"category\":\"Cash\",\"description\":\"Cash payment #12\",\"amount\":500,\"approved_by\":null,\"notes\":null},{\"id\":11,\"entry_date\":\"2"
   },
   {
     "method": "POST",
@@ -267,7 +267,7 @@
     "testPath": "/api/accounts/gst-returns",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":\"2026-12\",\"filing_period\":\"Dec-2026\",\"return_type\":\"GSTR-3B\",\"taxable_amount\":6000,\"gst_collected\":0,\"gst_paid\":0,\"net_payable\":0,\"status\":\"Filed\",\"filed_on\":null,\"notes\":null}]"
   },
   {
     "method": "POST",
@@ -517,7 +517,7 @@
     "testPath": "/api/accounts/payment-history",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":12,\"reference\":\"PAY-12\",\"booking_id\":6,\"bill_id\":null,\"invoice_id\":null,\"guest_name\":\"HAG44\",\"mobile\":\"6265008641\",\"amount\":500,\"discount_amount\":0,\"payment_mode\":\"Cash\",\"reference_no\":\"\",\"stat"
   },
   {
     "method": "GET",
@@ -737,7 +737,7 @@
     "testPath": "/api/audit-logs",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":74,\"user_id\":1,\"user_name\":null,\"user_role\":null,\"action\":\"delete\",\"module\":\"unknown\",\"endpoint\":\"/api/attendance/999999999\",\"http_method\":\"DELETE\",\"request_data\":\"{\\\"params\\\":{\\\"id\\\":\\\"9999999"
+    "body": "[{\"id\":123,\"user_id\":1,\"user_name\":null,\"user_role\":null,\"action\":\"read\",\"module\":\"unknown\",\"endpoint\":\"/api/accounts/payment-settings/999999999\",\"http_method\":\"GET\",\"request_data\":\"{\\\"params\\\":{\\\"id\\"
   },
   {
     "method": "POST",
@@ -804,7 +804,7 @@
     "testPath": "/api/backups/list",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"destDir\":\"/tmp/mbr-backups\",\"files\":[{\"name\":\"mbb_backup_20261102075810\",\"sizeBytes\":0,\"mtimeISO\":\"2026-12-15T06:29:42.062Z\",\"inDbClone\":true}]}"
+    "body": "{\"destDir\":\"/tmp/mbr-backups\",\"files\":[{\"name\":\"mbb_backup_20261102075810\",\"sizeBytes\":0,\"mtimeISO\":\"2026-12-15T06:42:04.365Z\",\"inDbClone\":true}]}"
   },
   {
     "method": "POST",
@@ -1262,7 +1262,7 @@
     "testPath": "/api/hotel/rooms/setup",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"T6265008641\",\"T7049704345\",\"T7049704346\",\"T7247242931\",\"T9179105848\",\"T930115005\"],\"roomDetails\":[{\"roomNumber\":\"T6"
   },
   {
     "method": "GET",
@@ -1272,7 +1272,7 @@
     "testPath": "/api/booking/rooms/setup",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"T6265008641\",\"T7049704345\",\"T7049704346\",\"T7247242931\",\"T9179105848\",\"T930115005\"],\"roomDetails\":[{\"roomNumber\":\"T6"
   },
   {
     "method": "GET",
@@ -1282,7 +1282,7 @@
     "testPath": "/api/hotel/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"T6265008641\",\"T7049704345\",\"T7049704346\",\"T7247242931\",\"T9179105848\",\"T930115005\"],\"roomDetails\":[{\"roomNumber\":\"T6"
   },
   {
     "method": "GET",
@@ -1292,7 +1292,7 @@
     "testPath": "/api/booking/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"T6265008641\",\"T7049704345\",\"T7049704346\",\"T7247242931\",\"T9179105848\",\"T930115005\"],\"roomDetails\":[{\"roomNumber\":\"T6"
   },
   {
     "method": "GET",
@@ -1302,7 +1302,7 @@
     "testPath": "/api/hotel/rooms-availability",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"T6265008641\",\"T7049704345\",\"T7049704346\",\"T7247242931\",\"T9179105848\",\"T930115005\"],\"roomDetails\":[{\"roomNumber\":\"T6"
   },
   {
     "method": "GET",
@@ -1312,7 +1312,7 @@
     "testPath": "/api/booking/rooms-availability",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"T6265008641\",\"T7049704345\",\"T7049704346\",\"T7247242931\",\"T9179105848\",\"T930115005\"],\"roomDetails\":[{\"roomNumber\":\"T6"
   },
   {
     "method": "PUT",
@@ -1702,7 +1702,7 @@
     "testPath": "/api/hotel/guests",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"phone\":\"6265008641\",\"name\":\"HAG44 6265008641\",\"email\":null,\"profileId\":6,\"stays\":0,\"totalSpend\":0,\"lastStay\":null},{\"phone\":\"7049704345\",\"name\":\"HAG44 7049704345\",\"email\":null,\"profileId\":5,\"stays\""
   },
   {
     "method": "GET",
@@ -1712,7 +1712,7 @@
     "testPath": "/api/booking/guests",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"phone\":\"6265008641\",\"name\":\"HAG44 6265008641\",\"email\":null,\"profileId\":6,\"stays\":0,\"totalSpend\":0,\"lastStay\":null},{\"phone\":\"7049704345\",\"name\":\"HAG44 7049704345\",\"email\":null,\"profileId\":5,\"stays\""
   },
   {
     "method": "GET",
@@ -1972,7 +1972,7 @@
     "testPath": "/api/dashboard",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"occupiedRooms\":0,\"todayRevenue\":0,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":0,\"expectedArrivalDetails\":[],\"expectedCheckoutDetails\":[],\"toda"
+    "body": "{\"totalRooms\":6,\"occupiedRooms\":0,\"todayRevenue\":3300,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":3300,\"expectedArrivalDetails\":[],\"expectedCheckoutDetails\":[]"
   },
   {
     "method": "GET",
@@ -1982,7 +1982,7 @@
     "testPath": "/api/dashboard/metrics",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"occupiedRooms\":0,\"todayRevenue\":0,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":0,\"expectedArrivalDetails\":[],\"expectedCheckoutDetails\":[],\"toda"
+    "body": "{\"totalRooms\":6,\"occupiedRooms\":0,\"todayRevenue\":3300,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":3300,\"expectedArrivalDetails\":[],\"expectedCheckoutDetails\":[]"
   },
   {
     "method": "GET",
@@ -2322,7 +2322,7 @@
     "testPath": "/api/housekeeping",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":6,\"roomNo\":\"T6265008641\",\"type\":\"Accommodation\",\"building\":\"\",\"floor\":\"\",\"section\":\"\",\"guestStatus\":\"\",\"roomType\":\"\",\"status\":\"Vacant Clean\",\"assignee\":\"No Housekeeper\",\"priority\":\"Normal\",\"not"
   },
   {
     "method": "GET",
@@ -3402,7 +3402,7 @@
     "testPath": "/api/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:29:59.000Z\",\"updated_at\":\"2026-12-15T06:29:59.000Z\""
+    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:42:10.000Z\",\"updated_at\":\"2026-12-15T06:42:10.000Z\""
   },
   {
     "method": "GET",
@@ -3412,7 +3412,7 @@
     "testPath": "/api/notification",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:29:59.000Z\",\"updated_at\":\"2026-12-15T06:29:59.000Z\""
+    "body": "[{\"id\":1,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-15T06:42:10.000Z\",\"updated_at\":\"2026-12-15T06:42:10.000Z\""
   },
   {
     "method": "POST",
@@ -3512,7 +3512,7 @@
     "testPath": "/api/payment",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":12,\"booking_id\":6,\"bill_id\":null,\"invoice_id\":null,\"banquet_booking_id\":null,\"amount\":\"500.00\",\"payment_method_id\":1,\"payment_type\":\"refund\",\"reference_no\":null,\"transaction_details\":null,\"rece"
   },
   {
     "method": "GET",
@@ -3674,7 +3674,7 @@
     "testPath": "/api/reports",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"hotelBookings\":0,\"accountsTransactions\":0,\"banquetBookings\":0,\"restaurantBills\":0,\"attendanceRecords\":0}"
+    "body": "{\"totalRooms\":0,\"hotelBookings\":6,\"accountsTransactions\":0,\"banquetBookings\":0,\"restaurantBills\":0,\"attendanceRecords\":0}"
   },
   {
     "method": "GET",
@@ -3684,7 +3684,7 @@
     "testPath": "/api/reports/summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"hotelBookings\":0,\"accountsTransactions\":0,\"banquetBookings\":0,\"restaurantBills\":0,\"attendanceRecords\":0}"
+    "body": "{\"totalRooms\":0,\"hotelBookings\":6,\"accountsTransactions\":0,\"banquetBookings\":0,\"restaurantBills\":0,\"attendanceRecords\":0}"
   },
   {
     "method": "GET",
@@ -3734,7 +3734,7 @@
     "testPath": "/api/reports-suite/room-occupancy",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"room-occupancy\",\"columns\":[\"room_number\",\"nights\",\"occupancy_pct\",\"revenue\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\",\"occupied_rooms\":0,\"total_rooms\":0,\"avg_occupancy_pct"
+    "body": "{\"report\":\"room-occupancy\",\"columns\":[\"room_number\",\"nights\",\"occupancy_pct\",\"revenue\"],\"rows\":[{\"room_number\":\"T6265008641\",\"nights\":0,\"occupancy_pct\":0,\"revenue\":0},{\"room_number\":\"T7049704345\",\"nig"
   },
   {
     "method": "GET",
@@ -3744,7 +3744,7 @@
     "testPath": "/api/reports-suite/rooms-all",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"rooms-all\",\"columns\":[\"room_number\",\"category\",\"status\",\"in_house\"],\"rows\":[],\"summary\":{\"date\":\"2026-12-15\",\"by_status\":\"{}\"}}"
+    "body": "{\"report\":\"rooms-all\",\"columns\":[\"room_number\",\"category\",\"status\",\"in_house\"],\"rows\":[{\"room_number\":\"T6265008641\",\"category\":\"AC ROOM\",\"status\":\"available\",\"in_house\":\"no\"},{\"room_number\":\"T70497043"
   },
   {
     "method": "GET",
@@ -3784,7 +3784,7 @@
     "testPath": "/api/reports-suite/room-history",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"room-history\",\"columns\":[\"checkin\",\"checkout\",\"booking_code\",\"status\",\"room_number\",\"guest\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\",\"count\":0}}"
+    "body": "{\"report\":\"room-history\",\"columns\":[\"checkin\",\"checkout\",\"booking_code\",\"status\",\"room_number\",\"guest\"],\"rows\":[{\"checkin\":\"2026-12-15\",\"checkout\":\"2026-12-16\",\"booking_code\":\"BK-20261215-AB0CD8F6\",\"s"
   },
   {
     "method": "GET",
@@ -3844,7 +3844,7 @@
     "testPath": "/api/reports-suite/cashbook-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"cashbook-summary\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"status\",\"amount\",\"count\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\",\"total\":0}}"
+    "body": "{\"report\":\"cashbook-summary\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"status\",\"amount\",\"count\"],\"rows\":[{\"date\":\"2026-12-15\",\"channel\":\"Cash\",\"payment_type\":\"advance\",\"status\":\"completed\",\"amount\":"
   },
   {
     "method": "GET",
@@ -3894,7 +3894,7 @@
     "testPath": "/api/reports-suite/collection-report",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"collection-report\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"count\",\"total\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\",\"total\":0,\"count\":0,\"note\":\"\"}}"
+    "body": "{\"report\":\"collection-report\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"count\",\"total\"],\"rows\":[{\"date\":\"2026-12-14T18:30:00.000Z\",\"channel\":\"Cash\",\"payment_type\":\"refund\",\"count\":6,\"total\":\"3000.00"
   },
   {
     "method": "GET",
@@ -3914,7 +3914,7 @@
     "testPath": "/api/reports-suite/invoice-group-wise",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"invoice-group-wise\",\"columns\":[\"invoice_no\",\"date\",\"customer_name\",\"payment_status\",\"total\",\"paid\",\"balance\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\",\"invoices\":0,\"billed"
+    "body": "{\"report\":\"invoice-group-wise\",\"columns\":[\"invoice_no\",\"date\",\"customer_name\",\"payment_status\",\"total\",\"paid\",\"balance\"],\"rows\":[{\"invoice_no\":\"HOTINV-20261215-0006\",\"date\":\"2026-12-15\",\"customer_name"
   },
   {
     "method": "GET",
@@ -3994,7 +3994,7 @@
     "testPath": "/api/reports-suite/refund-item-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"refund-item-summary\",\"columns\":[\"reference_no\",\"booking_id\",\"payment_type\",\"status\",\"date\",\"refund_amount\",\"transaction_details\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\","
+    "body": "{\"report\":\"refund-item-summary\",\"columns\":[\"reference_no\",\"booking_id\",\"payment_type\",\"status\",\"date\",\"refund_amount\",\"transaction_details\"],\"rows\":[{\"reference_no\":null,\"booking_id\":6,\"payment_type\":"
   },
   {
     "method": "GET",
@@ -4014,7 +4014,7 @@
     "testPath": "/api/reports-suite/day-end-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"day-end-summary\",\"columns\":[\"date\",\"hotel\",\"restaurant\",\"banquet\",\"receipts\",\"refunds\",\"day_total\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-16\",\"to\":\"2026-12-15\",\"days\":0,\"grand_total\":0}}"
+    "body": "{\"report\":\"day-end-summary\",\"columns\":[\"date\",\"hotel\",\"restaurant\",\"banquet\",\"receipts\",\"refunds\",\"day_total\"],\"rows\":[{\"date\":\"Tue Dec 15 2026 00:00:00 GMT+0530 (India Standard Time)\",\"hotel\":0,\"rest"
   },
   {
     "method": "GET",
@@ -4393,7 +4393,7 @@
     "testPath": "/api/roles",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"admin\",\"display_name\":\"Administrator\",\"description\":null,\"is_system\":0,\"created_at\":\"2026-12-15T06:29:15.000Z\",\"permission_count\":0},{\"id\":2,\"name\":\"manager\",\"display_name\":\"Manager\","
+    "body": "[{\"id\":1,\"name\":\"admin\",\"display_name\":\"Administrator\",\"description\":null,\"is_system\":0,\"created_at\":\"2026-12-15T06:39:22.000Z\",\"permission_count\":0},{\"id\":2,\"name\":\"manager\",\"display_name\":\"Manager\","
   },
   {
     "method": "POST",
@@ -4553,7 +4553,7 @@
     "testPath": "/api/room-service/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":6,\"number\":\"T6265008641\",\"status\":\"available\"},{\"id\":5,\"number\":\"T7049704345\",\"status\":\"available\"},{\"id\":4,\"number\":\"T7049704346\",\"status\":\"available\"},{\"id\":3,\"number\":\"T930115005\",\"status\":\""
   },
   {
     "method": "GET",
@@ -4563,7 +4563,7 @@
     "testPath": "/api/roomservice/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":6,\"number\":\"T6265008641\",\"status\":\"available\"},{\"id\":5,\"number\":\"T7049704345\",\"status\":\"available\"},{\"id\":4,\"number\":\"T7049704346\",\"status\":\"available\"},{\"id\":3,\"number\":\"T930115005\",\"status\":\""
   },
   {
     "method": "POST",
@@ -5003,7 +5003,7 @@
     "testPath": "/api/users",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"Admin User\",\"email\":\"admin@resort.com\",\"phone\":\"\",\"avatar_url\":null,\"status\":\"active\",\"last_login_at\":null,\"created_at\":\"2026-12-15T06:29:21.000Z\",\"updated_at\":\"2026-12-15T06:29:21.00"
+    "body": "[{\"id\":1,\"name\":\"Admin User\",\"email\":\"admin@resort.com\",\"phone\":\"\",\"avatar_url\":null,\"status\":\"active\",\"last_login_at\":null,\"created_at\":\"2026-12-15T06:39:32.000Z\",\"updated_at\":\"2026-12-15T06:39:32.00"
   },
   {
     "method": "GET",
@@ -5242,7 +5242,7 @@
     "method": "POST",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"file\":\"backup_20261215_120012.sql\",\"sizeBytes\":386988}",
+    "body": "{\"file\":\"backup_20261215_121218.sql\",\"sizeBytes\":500659}",
     "section": "backup"
   },
   {
@@ -5252,7 +5252,7 @@
     "method": "GET",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261215_120012.sql\",\"sizeBytes\":386988,\"mtimeISO\":\"2026-12-15T06:30:14.341Z\"},{\"name\":\"mbb_backup_202611",
+    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261215_121218.sql\",\"sizeBytes\":500659,\"mtimeISO\":\"2026-12-15T06:42:19.807Z\"},{\"name\":\"mbb_backup_202611",
     "section": "backup"
   },
   {
