@@ -469,6 +469,21 @@ const testGatewayConnection = async () => {
 
 // ── Main: send document via Wasend ──────────────────────────────────────────
 const sendWhatsAppMessage = async ({ number, message, filePath, fileName, fileUrl, type } = {}) => {
+  // Test/scratch no-op guard (2026-12-15): when set, NO outbound message is
+  // ever attempted — suite/fixture runs must never message real numbers.
+  // Production-transparent: unset by default, zero behaviour change.
+  if (
+    process.env.WHATSAPP_OUTBOUND_DISABLED === "1" ||
+    process.env.WHATSAPP_OUTBOUND_DISABLED === "true"
+  ) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: "outbound disabled (WHATSAPP_OUTBOUND_DISABLED)",
+      number,
+      channel: "whatsapp",
+    };
+  }
   const normalised = normalizePhoneNumber(number);
   if (!normalised) {
     return { ok: false, error: `Invalid phone number: ${number}`, number, channel: "whatsapp" };
@@ -683,6 +698,19 @@ const sendWhatsAppMessage = async ({ number, message, filePath, fileName, fileUr
 
 // ── SMS ──────────────────────────────────────────────────────────────────────
 const sendSmsMessage = async ({ number, message } = {}) => {
+  // Same no-op guard as sendWhatsAppMessage — test/scratch runs send nothing.
+  if (
+    process.env.WHATSAPP_OUTBOUND_DISABLED === "1" ||
+    process.env.WHATSAPP_OUTBOUND_DISABLED === "true"
+  ) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: "outbound disabled (WHATSAPP_OUTBOUND_DISABLED)",
+      number,
+      channel: "sms",
+    };
+  }
   const normalised = normalizePhoneNumber(number);
   if (!normalised) {
     return { ok: false, error: "Invalid phone number", number, channel: "sms" };
