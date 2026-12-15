@@ -34,7 +34,7 @@ const ensureSchema = async () => {
       INDEX idx_print_type (print_type),
       INDEX idx_status (status),
       INDEX idx_printed_at (printed_at)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -55,7 +55,7 @@ const ensureSchema = async () => {
       INDEX idx_job_id (job_id),
       INDEX idx_status (status),
       INDEX idx_priority (priority, created_at)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

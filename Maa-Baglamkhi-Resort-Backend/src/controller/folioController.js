@@ -26,7 +26,7 @@ const ensureSchema = async () => {
       created_by  VARCHAR(100) DEFAULT 'Front Desk',
       created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

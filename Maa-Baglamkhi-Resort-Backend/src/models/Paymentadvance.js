@@ -21,7 +21,7 @@ const ensureSchema = async () => {
       discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
       payment_mode VARCHAR(100) DEFAULT 'Cash',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   const columns = await runQuery("SHOW COLUMNS FROM payment_history LIKE 'discount_amount'");

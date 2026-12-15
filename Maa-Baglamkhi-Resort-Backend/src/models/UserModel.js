@@ -22,7 +22,7 @@ const ensureSchema = async () => {
       password VARCHAR(255) NOT NULL,
       role VARCHAR(50) NOT NULL DEFAULT 'staff',
       avatar_url VARCHAR(255) DEFAULT NULL
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   // Backfill phone for `register` tables created before the column existed.

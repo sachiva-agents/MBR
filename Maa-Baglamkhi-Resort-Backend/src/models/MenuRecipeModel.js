@@ -33,7 +33,7 @@ const ensureSchema = async () => {
       CONSTRAINT fk_menu_recipe_inventory_item
         FOREIGN KEY (inventory_item_id) REFERENCES inventory(id)
         ON DELETE CASCADE
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await query(`
@@ -62,7 +62,7 @@ const ensureSchema = async () => {
       CONSTRAINT fk_consumption_recipe_row
         FOREIGN KEY (recipe_row_id) REFERENCES menu_item_ingredients(id)
         ON DELETE SET NULL
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

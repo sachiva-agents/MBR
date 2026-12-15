@@ -21,7 +21,7 @@ const SECTIONS = [
       description TEXT NULL,
       is_active TINYINT(1) NOT NULL DEFAULT 1,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB`,
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE=InnoDB`,
   },
   {
     key: "item-groups",
@@ -33,7 +33,7 @@ const SECTIONS = [
       segment VARCHAR(150) NULL,
       is_active TINYINT(1) NOT NULL DEFAULT 1,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB`,
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE=InnoDB`,
   },
   {
     key: "ingredients",
@@ -46,7 +46,7 @@ const SECTIONS = [
       unit VARCHAR(60) NULL,
       is_active TINYINT(1) NOT NULL DEFAULT 1,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB`,
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE=InnoDB`,
   },
   {
     key: "purchase-items",
@@ -68,7 +68,7 @@ const SECTIONS = [
       service_date DATE NULL,
       status VARCHAR(60) NOT NULL DEFAULT 'Pending',
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB`,
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE=InnoDB`,
   },
 ];
 

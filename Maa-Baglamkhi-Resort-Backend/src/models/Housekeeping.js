@@ -102,7 +102,7 @@ const ensureSchema = async () => {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id),
       UNIQUE KEY unique_roomNo (roomNo)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   const hasRoomNo = await columnExists("housekeeping", "roomNo");
@@ -240,7 +240,7 @@ const ensureSchema = async () => {
       PRIMARY KEY (id),
       KEY idx_room (room_number),
       KEY idx_completed (completed_at)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -255,7 +255,7 @@ const ensureSchema = async () => {
       default_assignee VARCHAR(100) NOT NULL DEFAULT 'No Housekeeper',
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery("INSERT IGNORE INTO hk_parameters (id) VALUES (1)");
@@ -277,7 +277,7 @@ const ensureSchema = async () => {
       INDEX idx_hk_messages_assigned_to (assigned_to),
       INDEX idx_hk_messages_status (status),
       INDEX idx_hk_messages_sent_at (sent_at)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists("hk_messages", "assigned_to"))) {
@@ -313,7 +313,7 @@ const ensureSchema = async () => {
       logged_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -328,7 +328,7 @@ const ensureSchema = async () => {
       notes TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -348,7 +348,7 @@ const ensureSchema = async () => {
       claimed_date DATE NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -359,7 +359,7 @@ const ensureSchema = async () => {
       shift VARCHAR(120) NOT NULL,
       PRIMARY KEY (id),
       UNIQUE KEY uq_hk_shift_roster_staff_date (staff_name, shift_date)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -375,7 +375,7 @@ const ensureSchema = async () => {
       logged_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

@@ -23,7 +23,7 @@ const ensureSchema = async () => {
       ready_at DATETIME NULL,
       ready_message VARCHAR(255) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await ensureColumn("kitchen_orders", "entity_type", "VARCHAR(30) DEFAULT 'Table'");

@@ -104,7 +104,7 @@ const ALL_KNOWN_COLUMNS = [
 
 async function ensureSchema() {
   const colDefs = ALL_KNOWN_COLUMNS.map(([n, d]) => `\`${n}\` ${d}`).join(",\n  ");
-  await db.query(`CREATE TABLE IF NOT EXISTS app_settings (\n  ${colDefs}\n)`);
+  await db.query(`CREATE TABLE IF NOT EXISTS app_settings (\n  ${colDefs}\n) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`);
 
   const [have] = await db.query(
     `SELECT column_name FROM information_schema.columns

@@ -28,7 +28,7 @@ const ensureSchema = async () => {
       paid_amount  DECIMAL(10,2) NOT NULL DEFAULT 0,
       created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

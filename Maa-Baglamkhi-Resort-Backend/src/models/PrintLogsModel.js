@@ -48,7 +48,7 @@ class PrintLogs {
         INDEX idx_job_id (job_id),
         INDEX idx_status (status),
         INDEX idx_priority (priority, created_at)
-      )`)
+      ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`)
 
       await conn.commit()
     } catch (err) {

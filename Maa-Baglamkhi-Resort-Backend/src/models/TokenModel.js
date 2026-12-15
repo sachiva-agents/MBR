@@ -41,7 +41,7 @@ const ensureSchema = async () => {
       waiter VARCHAR(191) DEFAULT NULL,
       status VARCHAR(30) NOT NULL DEFAULT 'active',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -52,7 +52,7 @@ const ensureSchema = async () => {
       qty INT NOT NULL DEFAULT 1,
       rate DECIMAL(10,2) NOT NULL DEFAULT 0,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await ensureColumn("tokens", "token_code", "VARCHAR(40) DEFAULT NULL AFTER id");

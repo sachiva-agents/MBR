@@ -176,7 +176,7 @@ const ensureSchema = async () => {
       created_by INT NULL,
       updated_by INT NULL,
       is_deleted TINYINT(1) NOT NULL DEFAULT 0
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await ensureColumn(

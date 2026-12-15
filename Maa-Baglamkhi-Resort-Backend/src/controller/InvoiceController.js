@@ -92,7 +92,7 @@ const ensureInvoiceSchema = async () => {
       UNIQUE KEY uniq_invoice_no (invoice_no),
       KEY idx_booking (booking_id),
       KEY idx_status (payment_status)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   const v4Columns = [

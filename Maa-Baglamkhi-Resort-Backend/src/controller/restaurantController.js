@@ -301,7 +301,7 @@ exports.addMenuItem = async (req, res) => {
           description TEXT DEFAULT NULL,
           sort_order INT DEFAULT 0,
           is_active TINYINT(1) DEFAULT 1
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
       await db.query(
         "INSERT IGNORE INTO menu_categories (id, name, sort_order) VALUES (1, 'Others', 0)"
@@ -1040,7 +1040,7 @@ const chargeBillToRoom = async (data) => {
         created_by BIGINT UNSIGNED NULL,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      ) COLLATE utf8mb4_unicode_ci ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `);
   }
   log("folio schema ready");

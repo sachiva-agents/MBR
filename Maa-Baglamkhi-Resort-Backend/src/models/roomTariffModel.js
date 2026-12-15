@@ -17,7 +17,7 @@ const ensureSchema = async () => {
       tariff DECIMAL(10,2) NOT NULL DEFAULT 0,
       gst DECIMAL(10,2) NOT NULL DEFAULT 0,
       total DECIMAL(10,2) NOT NULL DEFAULT 0
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

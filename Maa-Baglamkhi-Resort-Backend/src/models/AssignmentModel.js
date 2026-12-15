@@ -22,7 +22,7 @@ const ensureSchema = async () => {
       notes TEXT DEFAULT NULL,
       status VARCHAR(50) DEFAULT 'Pending',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   const cols = await runQuery("SHOW COLUMNS FROM assignments LIKE 'updated_at'");

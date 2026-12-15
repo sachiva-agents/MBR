@@ -56,7 +56,7 @@ const ensureSettingsRow = async () => {
       absent_pay DECIMAL(5,2) NOT NULL DEFAULT 0,
       leave_pay DECIMAL(5,2) NOT NULL DEFAULT 0,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
   // MySQL has no ADD COLUMN IF NOT EXISTS — check per column instead.
   for (const [column, def] of MIGRATED_COLUMNS) {

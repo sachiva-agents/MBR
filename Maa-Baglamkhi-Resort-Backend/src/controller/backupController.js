@@ -100,7 +100,7 @@ const ensureBackupSettingsRow = async () => {
       last_run_status VARCHAR(255) DEFAULT NULL,
       last_file VARCHAR(255) DEFAULT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
   await db.query("INSERT IGNORE INTO backup_settings (id) VALUES (1)");
 };

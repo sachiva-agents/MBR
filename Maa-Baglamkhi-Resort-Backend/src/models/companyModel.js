@@ -12,7 +12,7 @@ const ensureSchema = async () => {
       booking_id INT NOT NULL,
       company_name VARCHAR(191) NOT NULL,
       gstin VARCHAR(100) DEFAULT NULL
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

@@ -137,7 +137,7 @@ async function ensureAuditLogSchema() {
       INDEX \`idx_audit_action\` (\`action\`),
       INDEX \`idx_audit_endpoint\` (\`endpoint\`),
       INDEX \`idx_audit_created_at\` (\`created_at\`)
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 }
 

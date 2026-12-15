@@ -66,7 +66,7 @@ const ensureSchema = async () => {
       check_out VARCHAR(10) DEFAULT NULL,
       status VARCHAR(20) NOT NULL,
       method VARCHAR(20) NOT NULL
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

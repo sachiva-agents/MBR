@@ -15,7 +15,7 @@ exports.ensureSchema = async () => {
       status VARCHAR(30) DEFAULT 'pending',
       total DECIMAL(10,2) DEFAULT 0,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -26,7 +26,7 @@ exports.ensureSchema = async () => {
       guest VARCHAR(191) DEFAULT NULL,
       check_in DATE DEFAULT NULL,
       check_out DATE DEFAULT NULL
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   // Waiter-queue columns: room_service_orders must carry the assignment the
@@ -58,7 +58,7 @@ exports.ensureSchema = async () => {
       name VARCHAR(191) NOT NULL,
       price DECIMAL(10,2) NOT NULL DEFAULT 0,
       category VARCHAR(100) DEFAULT 'Other'
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -67,7 +67,7 @@ exports.ensureSchema = async () => {
       roomNumber VARCHAR(50) NOT NULL,
       status VARCHAR(30) DEFAULT 'pending',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -77,7 +77,7 @@ exports.ensureSchema = async () => {
       name VARCHAR(191) NOT NULL,
       price DECIMAL(10,2) NOT NULL DEFAULT 0,
       quantity INT NOT NULL DEFAULT 1
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -89,7 +89,7 @@ exports.ensureSchema = async () => {
       total DECIMAL(10,2) NOT NULL DEFAULT 0,
       paymentMethod VARCHAR(50) DEFAULT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 };
 

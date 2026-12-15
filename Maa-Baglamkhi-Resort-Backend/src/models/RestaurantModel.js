@@ -83,7 +83,7 @@ const ensureSchema = async () => {
         CREATE TABLE IF NOT EXISTS ${TABLES_TABLE} (
           id INT AUTO_INCREMENT PRIMARY KEY,
           number VARCHAR(50) NOT NULL UNIQUE
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       await run(`
@@ -93,7 +93,7 @@ const ensureSchema = async () => {
           description TEXT DEFAULT NULL,
           sort_order INT DEFAULT 0,
           is_active TINYINT(1) DEFAULT 1
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
       await run(`
         INSERT IGNORE INTO menu_categories (id, name, sort_order) VALUES
@@ -113,7 +113,7 @@ const ensureSchema = async () => {
           happy_hour_start TIME DEFAULT NULL,
           happy_hour_end TIME DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       await ensureColumn(TABLES_TABLE, "status", "VARCHAR(50) DEFAULT 'available' AFTER number");
@@ -160,7 +160,7 @@ const ensureSchema = async () => {
           tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
           total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       // The v4 layout (schema-v4.sql / OrdersModel) is authoritative when it
@@ -183,7 +183,7 @@ const ensureSchema = async () => {
           CONSTRAINT fk_order_items_order
           FOREIGN KEY (order_id) REFERENCES orders(id)
           ON DELETE CASCADE
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       await run(`
@@ -202,7 +202,7 @@ const ensureSchema = async () => {
           payment_method VARCHAR(50) DEFAULT NULL,
           payment_status VARCHAR(50) DEFAULT 'unpaid',
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       await ensureColumnSafe("bills", "customerName", "VARCHAR(191) DEFAULT NULL AFTER table_number");
@@ -247,7 +247,7 @@ const ensureSchema = async () => {
           payment_id INT DEFAULT NULL,
           account_transaction_id INT DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       // This table ships in two layouts: the legacy camelCase one created
@@ -292,7 +292,7 @@ const ensureSchema = async () => {
           approved_by VARCHAR(191) DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       await run(`
@@ -310,7 +310,7 @@ const ensureSchema = async () => {
           payment_method VARCHAR(50) DEFAULT NULL,
           items_json LONGTEXT DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
+        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
       `);
 
       // waiter backfill: tokens has no "waiter" column (the live name is

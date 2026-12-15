@@ -25,7 +25,7 @@ const ensureSchema = async () => {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_user_read (user_id, is_read),
       INDEX idx_role_read (user_role, is_read)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    ) COLLATE utf8mb4_unicode_ci ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 };
 

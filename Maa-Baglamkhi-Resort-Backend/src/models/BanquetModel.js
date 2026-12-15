@@ -91,7 +91,7 @@ const ensureSchema = async () => {
       is_ac TINYINT(1) NOT NULL DEFAULT 0,
       image VARCHAR(255) DEFAULT NULL,
       status VARCHAR(50) DEFAULT 'Available'
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -118,7 +118,7 @@ const ensureSchema = async () => {
       invoice_no VARCHAR(100) DEFAULT NULL,
       status VARCHAR(50) DEFAULT 'Confirmed',
       advance DECIMAL(10,2) NOT NULL DEFAULT 0
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -126,7 +126,7 @@ const ensureSchema = async () => {
       id INT PRIMARY KEY,
       config_json LONGTEXT NOT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
+    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
 
   await ensureColumn("banquet_halls", "image", "VARCHAR(255) DEFAULT NULL");
