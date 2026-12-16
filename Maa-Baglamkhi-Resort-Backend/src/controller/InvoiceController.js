@@ -3,7 +3,7 @@ const db = require("../config/db");
 // bucket sums — net, refunds subtracting, the advance being included — is
 // computed here so the generated invoice and the folio page cannot diverge.
 const {
-  GST_RATE,
+  readRoomTax,
   sumFolioEntries,
   readRoomRent,
   getAdvancePaid,
@@ -553,7 +553,7 @@ exports.generateCustomerInvoice = async (req, res) => {
     const roomItems = roomRows.map((row) => {
       const qty = Number(row.nights || 1);
       const price = Number(row.ratePerNight || 0);
-      const rowTotal = Number(row.roomCharge || price * qty || 0);
+      const rowTotal = Number(row.roomCharge || price || 0) * qty;
       return {
         category: "Hotel",
         lineType: "room_charge",
@@ -627,7 +627,7 @@ exports.generateCustomerInvoice = async (req, res) => {
 
     const items = [...roomItems, ...folioChargeItems, ...foodItems];
     const subtotal = Number(items.reduce((sum, item) => sum + Number(item.total || 0), 0).toFixed(2));
-    const tax = Number((subtotal * GST_RATE).toFixed(2));
+    const tax = await readRoomTax(customerId);
     const roomCharge = Number(
       roomItems.reduce((sum, item) => sum + Number(item.total || 0), 0).toFixed(2),
     );

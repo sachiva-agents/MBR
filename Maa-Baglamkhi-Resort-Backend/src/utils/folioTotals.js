@@ -240,6 +240,19 @@ exports.readFolioRowsForBooking = async (bookingId) => {
 // once here, and once more by buildInvoicePayload's `subtotal * GST_RATE`.
 // (rowTotal has been corrected to return the pre-tax base, so only legacy rows
 // are affected by the pollution.)
+// Only booked room rent attracts additional GST. Folio lines are final amounts.
+exports.readRoomTax = async (bookingId) => {
+  if (!isNumberish(bookingId)) return 0;
+  const rows = await runQuery(
+    `SELECT SUM(COALESCE(NULLIF(room_charge, 0), rate_per_night)
+              * COALESCE(NULLIF(nights, 0), 1)
+              * COALESCE(NULLIF(gst_percent, 0), 5) / 100) AS tax
+       FROM booking_rooms WHERE booking_id = ?`,
+    [Number(bookingId)],
+  );
+  return exports.round2(rows[0]?.tax || 0);
+};
+
 exports.readRoomRent = async (bookingId) => {
   if (!isNumberish(bookingId)) return 0;
   if (!(await tableExists("booking_rooms"))) return 0;

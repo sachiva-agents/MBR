@@ -1127,7 +1127,7 @@ const Hotel = () => {
             {/* Every old wizard step + all-bookings + edit-booking -> ONE component.
                 Sidebar links like /hotel/guest and /hotel/all-bookings keep working
                 unchanged; BookingFlow just opens on the right internal view. */}
-            <Route path="guest"           element={<BookingFlow />} />
+            <Route path="guest"           element={<BookingFlow key="guest" />} />
             <Route path="other-booking"   element={<BookingFlow />} />
             <Route path="reference"       element={<BookingFlow />} />
             <Route path="company"         element={<BookingFlow />} />
@@ -1140,7 +1140,7 @@ const Hotel = () => {
             <Route path="all-bookings"    element={<BookingFlow />} />
             <Route path="edit-booking"    element={<BookingFlow />} />
             {/* ── Features kept separate from the booking flow (unchanged) ── */}
-            <Route path="booking-history"    element={<BookingFlow />} />
+            <Route path="booking-history"    element={<BookingFlow key="booking-history" />} />
             <Route path="payment-history"    element={<BookingFlow />} />
             <Route path="folio"              element={<FolioView />} />
             <Route path="room-maintenance"   element={<RoomMaintenance />} />

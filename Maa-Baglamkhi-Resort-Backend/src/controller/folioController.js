@@ -7,7 +7,7 @@ const {
   readRoomRent,
   getAdvancePaid,
   computeNetAmount,
-  GST_RATE,
+  readRoomTax,
 } = require("../utils/folioTotals");
 
 const ensureSchema = async () => {
@@ -163,11 +163,7 @@ exports.getTotals = async (req, res) => {
     const refunds   = round2(buckets.refunds);
     const payments  = round2(buckets.payments + advance);
 
-    // GST on the charges. The invoice has always applied this (subtotal *
-    // GST_RATE), so the folio applies it too — otherwise the folio net and the
-    // invoice total can never reconcile. Tax is added here and subtracted as part
-    // of netAmount in computeNetAmount.
-    const tax = round2(charges * GST_RATE);
+    const tax = await readRoomTax(bookingIdNum);
 
     // netAmount = charges + tax − discounts − refunds − payments.
     // Refunds SUBTRACT: a refund reverses money the resort had already counted

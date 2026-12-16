@@ -154,6 +154,7 @@ import {
   roomBlockedForStay,
 } from "../../utils/roomAvailability";
 import { setStoredBookingId, setStoredBookingCode } from "./bookingSession";
+import { billableFolioLines } from "../../utils/folioLines";
 import FolioView from "./FolioView";
 import GroupBooking from "./GroupBooking";
 import OccupancyForecast from "./OccupancyForecast";
@@ -1308,13 +1309,13 @@ const InvoiceModal = ({
         if (cancelled) return;
         const folioEntries = Array.isArray(folioRes.data) ? folioRes.data : [];
         setFolioChargesLocal(
-          folioEntries.filter((e) => e.entry_type === "Extra Charge"),
+          billableFolioLines(folioEntries),
         );
         const history = Array.isArray(phRes.data) ? phRes.data : [];
         const total = history
-          .filter((p) => p.payment_type !== "Refund")
+          .filter((p) => String(p.payment_type).toLowerCase() !== "refund")
           .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-        setTotalPaidLocal(total);
+        setTotalPaidLocal(total || paidAmount || 0);
       } catch {
         // best-effort; keep whatever the parent passed in
       }
@@ -1371,34 +1372,8 @@ const InvoiceModal = ({
   if (liveRoomItems.length > 0) {
     items = [...liveRoomItems, ...folioItems];
   } else {
-    const backendItems =
-      Array.isArray(invoice?.items) && invoice.items.length > 0
-        ? invoice.items
-        : [
-            {
-              name: "Room Charges",
-              description: "Total room / tariff charges",
-              quantity: 1,
-              price: roomChargesTotal,
-              total: roomChargesTotal,
-            },
-          ];
-    const seenKeys = new Set();
-    items = [
-      ...backendItems.filter((it) => {
-        if (!it) return false;
-        const key = `${it.name || ""}|${Number(it.total ?? it.price ?? 0)}`;
-        if (seenKeys.has(key)) return false;
-        seenKeys.add(key);
-        return true;
-      }),
-      ...folioItems.filter((it) => {
-        const key = `${it.name}|${it.total}`;
-        if (seenKeys.has(key)) return false;
-        seenKeys.add(key);
-        return true;
-      }),
-    ];
+    // The stored invoice can already contain folio rows. Use the booking base once.
+    items = [{ isRoom: true, total: Number(roomChargesTotal || 0), gst: 5 }, ...folioItems];
   }
 
   // Room item totals are the PRE-TAX base (booking_rooms.total = tariff ×
@@ -1440,7 +1415,7 @@ const InvoiceModal = ({
     booking?.company_gst ||
     "";
   const folioTotalAmount = roomItemsTotal + folioOnlyTotal;
-  const invoiceTotal = itemsTotal > 0 ? itemsTotal : folioTotalAmount;
+  const invoiceTotal = itemsTotal;
   const paid =
     Number(
       totalPaidLocal ??
@@ -1577,7 +1552,7 @@ const InvoiceModal = ({
   // came out inflated (e.g. a real ₹2,000 charge printed as ₹2,100). Now
   // the actual (quantity-weighted) GST % of the live room items is used to
   // correctly split the already-inclusive total instead of assuming 5%.
-  const roomGrossTotal = roomItemsTotal || folioOnlyTotal || invoiceTotal;
+  const roomGrossTotal = roomItemsTotal;
   const weightedRoomGstPercent =
     roomItemsTotal > 0
       ? items
@@ -1623,8 +1598,8 @@ const InvoiceModal = ({
     return {
       date: e.date ? formatDate(new Date(e.date)) : formatDate(new Date()),
       particulars: e.description || e.category || "Extra Charge",
-      tariff: amount,
-      disc: 0,
+      tariff: Math.max(0, amount),
+      disc: Math.max(0, -amount),
       taxable: amount,
       sgst: 0,
       cgst: 0,
@@ -1646,7 +1621,7 @@ const InvoiceModal = ({
     allItems.reduce((s, i) => s + (Number(i.total) || 0), 0).toFixed(2),
   );
   const amountInWordsClean = (() => {
-    const w = toWords(finalTotal || invoiceTotal || 0);
+    const w = toWords(finalTotal);
     return String(w || "")
       .replace(/^Rupees\s+/i, "")
       .replace(/\s*Only$/i, "");
@@ -1940,10 +1915,10 @@ const InvoiceModal = ({
                     </tr>
                     <tr>
                       <td className="border border-black px-1.5 py-0.5 text-left">
-                        Discount
+                        Folio Discount
                       </td>
                       <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
-                        0.00
+                        {formatCurrency(folioChargesLocal.reduce((sum, e) => sum + Math.min(0, e.amount), 0))}
                       </td>
                     </tr>
                     <tr>
@@ -1976,14 +1951,6 @@ const InvoiceModal = ({
                       </td>
                       <td className="border border-black px-1.5 py-0.5 text-right font-extrabold tabular-nums">
                         {formatCurrency(roomChargesTotal)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="border border-black px-1.5 py-0.5 text-left">
-                        Round Off Disc.
-                      </td>
-                      <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
-                        0.00
                       </td>
                     </tr>
                     <tr className="bg-slate-50">
@@ -2469,6 +2436,15 @@ const WhatsAppSendModal = ({
   );
 };
 
+// Share pending reads during rapid route changes. Never cache settled responses.
+const pendingBookingReads = new Map();
+function loadBookingPageData(path) {
+  if (!pendingBookingReads.has(path)) {
+    pendingBookingReads.set(path, API.get(path).finally(() => pendingBookingReads.delete(path)));
+  }
+  return pendingBookingReads.get(path);
+}
+
 const BookingFlow = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -2624,10 +2600,10 @@ const BookingFlow = () => {
 
   /* ---------- data loading ---------- */
 
-  const fetchBookings = async () => {
+  const fetchBookings = async (initial = false) => {
     try {
       setLoading(true);
-      const res = await API.get("/hotel/all-bookings");
+      const res = await (initial ? loadBookingPageData("/hotel/all-bookings") : API.get("/hotel/all-bookings"));
       const raw = Array.isArray(res.data) ? res.data : [];
       setBookings(raw.map(normalizeBooking));
     } catch (err) {
@@ -2748,8 +2724,8 @@ const BookingFlow = () => {
   };
 
   useEffect(() => {
-    fetchBookings();
-    API.get("/hotel/rooms/setup")
+    fetchBookings(true);
+    loadBookingPageData("/hotel/rooms/setup")
       .then(loadCategorySetup)
       .catch((err) => console.error("Failed to load room categories:", err));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2763,7 +2739,7 @@ const BookingFlow = () => {
         const folioRes = await API.get(`/hotel/folio/${bookingId}`);
         const allEntries = Array.isArray(folioRes.data) ? folioRes.data : [];
         setFolioCharges(
-          allEntries.filter((e) => e.entry_type === "Extra Charge"),
+          billableFolioLines(allEntries),
         );
       } catch (err) {
         console.error("Failed to reload folio charges after update:", err);
@@ -3167,7 +3143,7 @@ const BookingFlow = () => {
       const folioRes = await API.get(`/hotel/folio/${booking.bookingId}`);
       const allEntries = Array.isArray(folioRes.data) ? folioRes.data : [];
       setFolioCharges(
-        allEntries.filter((e) => e.entry_type === "Extra Charge"),
+        billableFolioLines(allEntries),
       );
     } catch (err) {
       console.error("Failed to load folio charges:", err);
@@ -4206,9 +4182,7 @@ const BookingFlow = () => {
       } catch {
         /* best-effort */
       }
-      const folioChargeEntries = folioEntries.filter(
-        (e) => e.entry_type === "Extra Charge",
-      );
+      const folioChargeEntries = billableFolioLines(folioEntries);
       const folioTotal = folioChargeEntries.reduce(
         (sum, e) => sum + (Number(e.amount) || 0),
         0,
@@ -4484,8 +4458,8 @@ const BookingFlow = () => {
       return {
         date: e.date ? formatDate(new Date(e.date)) : formatDate(new Date()),
         particulars: e.description || e.category || "Extra Charge",
-        tariff: taxable,
-        disc: 0,
+        tariff: Math.max(0, taxable),
+        disc: Math.max(0, -amt),
         taxable,
         sgst,
         cgst,
@@ -6624,7 +6598,7 @@ const BookingFlow = () => {
             )}
 
             <div className={`md:col-span-3 ${cardTileCls}`}>
-              <div className={sectionTitleCls}>Folio (Extra) Charges</div>
+              <div className={sectionTitleCls}>Folio Charges and Discounts</div>
               {folioLoading ? (
                 <div className="py-6 text-center text-slate-400">
                   Loading folio charges...
@@ -6647,7 +6621,7 @@ const BookingFlow = () => {
                       {folioCharges.map((entry) => (
                         <tr key={entry.id}>
                           <td className="py-2 pr-4 font-semibold text-slate-800">
-                            {entry.category || "Extra Charge"}
+                            {entry.category || entry.entry_type || "Extra Charge"}
                           </td>
                           <td className="py-2 pr-4 text-slate-600">
                             {entry.description || "-"}

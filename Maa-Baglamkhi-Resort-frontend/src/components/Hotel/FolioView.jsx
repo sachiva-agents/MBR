@@ -299,7 +299,7 @@ const FolioView = ({
       const [bookingRes, folioRes, totalsRes] = await Promise.all([
         API.get(`/hotel/full-booking/${bookingId}`),
         API.get(`/hotel/folio/${bookingId}`),
-        API.get(`/hotel/folio/${bookingId}/totals`),
+        API.get(`/hotel/folio/${bookingId}/totals`).catch(() => ({ data: null })),
       ]);
       setBooking(bookingRes.data || null);
       setEntries(Array.isArray(folioRes.data) ? folioRes.data : []);
@@ -446,12 +446,13 @@ const FolioView = ({
       : netAmount > 0
         ? { iconBg: "bg-rose-600", valueColor: "text-rose-700", badge: "bg-rose-100 text-rose-800" }
         : { iconBg: "bg-sky-600", valueColor: "text-sky-700", badge: "bg-sky-100 text-sky-800" };
+  const totalAfterDiscount = round2(totals.charges + totals.tax - totals.discounts);
   const netMoney = Math.abs(netAmount);
 
   const heroStats = [
     {
-      label: "Total Charges",
-      display: formatAmount(totals.charges),
+      label: "Total Charges (incl. GST, after discount)",
+      display: formatAmount(totalAfterDiscount),
       icon: CreditCard,
       iconBg: "bg-blue-600",
       valueColor: "text-slate-900",
@@ -519,7 +520,7 @@ const FolioView = ({
           <AddEntryModal
             bookingId={bookingId}
             onClose={() => setShowAdd(false)}
-            onSaved={load}
+            onSaved={() => window.dispatchEvent(new CustomEvent("folioUpdated", { detail: { bookingId } }))}
           />
         )}
 
@@ -800,10 +801,10 @@ const FolioView = ({
                     <CreditCard size={26} strokeWidth={2.1} className="hidden sm:block" />
                   </div>
                   <div className="mt-3 text-[16px] font-bold uppercase tracking-wide text-blue-700">
-                    Total Charges
+                    Total Charges (incl. GST, after discount)
                   </div>
                   <div className="mt-2 truncate text-3xl font-black text-slate-900">
-                    {formatAmount(totals.charges)}
+                    {formatAmount(totalAfterDiscount)}
                   </div>
                 </div>
 

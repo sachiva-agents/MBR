@@ -4,7 +4,7 @@ const db = require("../config/db");
 // GST_RATE constant all live in src/utils/folioTotals.js. They are NOT
 // re-declared here: exactly one copy of each in the codebase is what keeps the
 // folio and the invoice reconciling.
-const { canonicalFolioType, readFolioRowsForBooking, getAdvancePaid, GST_RATE } = require("../utils/folioTotals");
+const { canonicalFolioType, readFolioRowsForBooking, getAdvancePaid, readRoomTax } = require("../utils/folioTotals");
 
 const runQuery = (sql, params = []) =>
   new Promise((resolve, reject) => {
@@ -640,10 +640,7 @@ const buildInvoicePayload = async (customerId) => {
 
   const items = [...roomItems, ...folioData.chargeItems, ...foodItems];
   const subtotal = roundMoney(items.reduce((sum, item) => sum + Number(item.total || 0), 0));
-  // Room rent now comes from room_charge × nights (a pre-tax base), so tax is
-  // applied exactly once here. The old room_rent = total path was GST-inclusive,
-  // which is why the room was previously taxed twice.
-  const tax = roundMoney(subtotal * GST_RATE);
+  const tax = await readRoomTax(customerId);
   // All four buckets are non-negative magnitudes from getFolioItems; the sign is
   // implied by which bucket the money landed in.
   const folioDiscount   = roundMoney(Number(folioData.discount || 0));
