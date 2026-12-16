@@ -7,7 +7,7 @@
     "testPath": "/api/accounts/dashboard",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"income\":0,\"expense\":0,\"net\":0,\"gstPayable\":0,\"refunds\":0}"
+    "body": "{\"income\":11100,\"expense\":0,\"net\":0,\"grossIncome\":11100,\"manualIncome\":0,\"operationalIncome\":11100,\"refunds\":11100,\"gstPayable\":0}"
   },
   {
     "method": "GET",
@@ -17,7 +17,7 @@
     "testPath": "/api/accounts",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"income\":0,\"expense\":0,\"net\":0,\"gstPayable\":0,\"refunds\":0}"
+    "body": "{\"income\":11100,\"expense\":0,\"net\":0,\"grossIncome\":11100,\"manualIncome\":0,\"operationalIncome\":11100,\"refunds\":11100,\"gstPayable\":0}"
   },
   {
     "method": "GET",
@@ -67,7 +67,7 @@
     "testPath": "/api/accounts/summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"income\":0,\"expense\":0,\"net\":0,\"gstPayable\":0,\"refunds\":0}"
+    "body": "{\"income\":11100,\"expense\":0,\"net\":0,\"grossIncome\":11100,\"manualIncome\":0,\"operationalIncome\":11100,\"refunds\":11100,\"gstPayable\":0}"
   },
   {
     "method": "GET",
@@ -87,7 +87,7 @@
     "testPath": "/api/accounts/hotel-billing",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":34,\"booking_code\":\"BK-20261216-8BBC14DF\",\"bookingCode\":\"BK-20261216-8BBC14DF\",\"reference\":\"BK-20261216-8BBC14DF\",\"status\":\"cancelled\",\"booking_status\":\"cancelled\",\"check_in\":\"2026-12-19\",\"check"
   },
   {
     "method": "GET",
@@ -97,7 +97,7 @@
     "testPath": "/api/accounts/restaurant-billing",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"reference\":\"BILL-2\",\"table_number\":\"WP-1797410306834\",\"tableNumber\":\"WP-1797410306834\",\"customer_name\":null,\"customerName\":null,\"phone\":null,\"subtotal\":\"0.00\",\"tax_amount\":\"0.00\",\"discount_a"
   },
   {
     "method": "POST",
@@ -127,7 +127,7 @@
     "testPath": "/api/accounts/extended-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"pendingBankReconciliation\":0,\"pettyCashBalance\":0,\"gstPendingPayable\":0,\"vendorOutstanding\":0,\"openPurchaseOrders\":0,\"payrollTotal\":0,\"profitCenters\":[{\"centerName\":\"Hotel\",\"net\":0},{\"centerName\":\"R"
+    "body": "{\"pendingBankReconciliation\":0,\"pettyCashBalance\":-1050,\"gstPendingPayable\":0,\"vendorOutstanding\":0,\"openPurchaseOrders\":1,\"payrollTotal\":0,\"profitCenters\":[{\"centerName\":\"Hotel\",\"net\":0},{\"centerName"
   },
   {
     "method": "GET",
@@ -137,7 +137,7 @@
     "testPath": "/api/accounts/reconciliation/summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalBankIn\":0,\"totalBankOut\":0,\"matchedAmount\":0,\"unmatchedAmount\":0,\"partialAmount\":0,\"reconciledAmount\":0,\"totalItems\":0,\"unmatchedItems\":0,\"partialItems\":0,\"matchedItems\":0}"
+    "body": "{\"totalBankIn\":11100,\"totalBankOut\":11100,\"matchedAmount\":0,\"unmatchedAmount\":0,\"partialAmount\":0,\"reconciledAmount\":0,\"totalItems\":36,\"unmatchedItems\":36,\"partialItems\":0,\"matchedItems\":0}"
   },
   {
     "method": "GET",
@@ -147,7 +147,7 @@
     "testPath": "/api/accounts/reconciliation/items",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"sourceType\":\"invoice\",\"sourceId\":1,\"sourceReference\":\"HOTINV-20261216-0001\",\"partyName\":\"Lifecycle Guest d4a4d1\",\"sourceLabel\":\"LK-ROOM-d4a4d1\",\"paymentMode\":\"Pending\",\"sourceAmount\":0,\"bankAmount\""
   },
   {
     "method": "POST",
@@ -187,7 +187,7 @@
     "testPath": "/api/accounts/bank-ledger",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":45,\"entry_date\":\"2026-12-16\",\"bank_name\":\"Cash\",\"bank_account\":\"Cash\",\"reference_no\":null,\"description\":\"Payment #45\",\"payment_mode\":\"Cash\",\"amount\":1000,\"direction\":\"out\",\"debit\":1000,\"credit\""
   },
   {
     "method": "POST",
@@ -227,7 +227,7 @@
     "testPath": "/api/accounts/petty-cash",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":\"pay-1\",\"entry_date\":\"2026-12-16\",\"entry_type\":\"In\",\"payment_type\":\"advance\",\"category\":\"Cash\",\"description\":\"Cash payment #1\",\"amount\":500,\"approved_by\":null,\"notes\":null},{\"id\":\"pay-2\",\"entry"
   },
   {
     "method": "POST",
@@ -235,9 +235,9 @@
     "file": "accountsRoutes",
     "raw": "/petty-cash",
     "testPath": "/api/accounts/petty-cash",
-    "code": 501,
+    "code": 400,
     "verdict": "PASS",
-    "body": "{\"message\":\"Petty cash is a derived read-only view over the v4 payments table; no writable petty_cash table exists in v4.\"}"
+    "body": "{\"message\":\"category is required\"}"
   },
   {
     "method": "PUT",
@@ -245,9 +245,9 @@
     "file": "accountsRoutes",
     "raw": "/petty-cash/:id",
     "testPath": "/api/accounts/petty-cash/999999999",
-    "code": 501,
+    "code": 404,
     "verdict": "PASS",
-    "body": "{\"message\":\"Petty cash is a derived read-only view over the v4 payments table; no writable petty_cash table exists in v4.\"}"
+    "body": "{\"message\":\"Petty cash entry not found\"}"
   },
   {
     "method": "DELETE",
@@ -255,9 +255,9 @@
     "file": "accountsRoutes",
     "raw": "/petty-cash/:id",
     "testPath": "/api/accounts/petty-cash/999999999",
-    "code": 501,
+    "code": 200,
     "verdict": "PASS",
-    "body": "{\"message\":\"Petty cash is a derived read-only view over the v4 payments table; no writable petty_cash table exists in v4.\"}"
+    "body": "{\"message\":\"Petty cash entry deleted\"}"
   },
   {
     "method": "GET",
@@ -267,7 +267,7 @@
     "testPath": "/api/accounts/gst-returns",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":\"2026-12\",\"filing_period\":\"Dec-2026\",\"return_type\":\"GSTR-3B\",\"taxable_amount\":28750,\"gst_collected\":0,\"gst_paid\":0,\"net_payable\":0,\"status\":\"Filed\",\"filed_on\":null,\"notes\":null}]"
   },
   {
     "method": "POST",
@@ -275,9 +275,9 @@
     "file": "accountsRoutes",
     "raw": "/gst-returns",
     "testPath": "/api/accounts/gst-returns",
-    "code": 501,
+    "code": 400,
     "verdict": "PASS",
-    "body": "{\"message\":\"GST returns are derived read-only from invoices.tax_amount; no writable gst_returns table exists in v4.\"}"
+    "body": "{\"message\":\"filingPeriod is required\"}"
   },
   {
     "method": "PUT",
@@ -285,9 +285,9 @@
     "file": "accountsRoutes",
     "raw": "/gst-returns/:id",
     "testPath": "/api/accounts/gst-returns/999999999",
-    "code": 501,
+    "code": 404,
     "verdict": "PASS",
-    "body": "{\"message\":\"GST returns are derived read-only from invoices.tax_amount; no writable gst_returns table exists in v4.\"}"
+    "body": "{\"message\":\"GST return record not found\"}"
   },
   {
     "method": "DELETE",
@@ -295,9 +295,9 @@
     "file": "accountsRoutes",
     "raw": "/gst-returns/:id",
     "testPath": "/api/accounts/gst-returns/999999999",
-    "code": 501,
+    "code": 200,
     "verdict": "PASS",
-    "body": "{\"message\":\"GST returns are derived read-only from invoices.tax_amount; no writable gst_returns table exists in v4.\"}"
+    "body": "{\"message\":\"GST return deleted\"}"
   },
   {
     "method": "GET",
@@ -347,7 +347,7 @@
     "testPath": "/api/accounts/purchase-orders",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":3,\"po_number\":\"PO-WP-1797410307908\",\"vendor_name\":\"Write Probe Vendor\",\"order_date\":\"2026-12-16\",\"expected_date\":null,\"total_amount\":125,\"status\":\"Draft\",\"notes\":\"WriteProbeItem 1797410307908 |"
   },
   {
     "method": "POST",
@@ -517,7 +517,7 @@
     "testPath": "/api/accounts/payment-history",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":45,\"reference\":\"PAY-45\",\"booking_id\":34,\"bill_id\":null,\"invoice_id\":null,\"guest_name\":\"HAG45\",\"mobile\":\"\",\"amount\":1000,\"discount_amount\":0,\"payment_mode\":\"Cash\",\"reference_no\":\"\",\"status\":\"com"
   },
   {
     "method": "GET",
@@ -607,7 +607,7 @@
     "testPath": "/api/attendance/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employeeId\":1,\"userId\":null,\"employeeCode\":\"EMP-306537\",\"name\":\"Write Probe\",\"email\":null,\"userStatus\":null,\"roleId\":null,\"department\":null,\"designation\":null,\"monthlySalary\":0,\"isActive\":1,\"date\":"
   },
   {
     "method": "GET",
@@ -627,7 +627,7 @@
     "testPath": "/api/attendance/payroll",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"month\":\"2026-12\",\"year\":2026,\"monthNum\":12,\"daysInMonth\":31,\"summary\":{\"employees\":0,\"grossMonthlySalary\":0,\"totalEarned\":0,\"totalPresentDays\":0,\"totalAbsentDays\":0,\"totalLateDays\":0,\"totalHalfDayDa"
+    "body": "{\"month\":\"2026-12\",\"year\":2026,\"monthNum\":12,\"daysInMonth\":31,\"summary\":{\"employees\":1,\"grossMonthlySalary\":0,\"totalEarned\":0,\"totalPresentDays\":0,\"totalAbsentDays\":0,\"totalLateDays\":0,\"totalHalfDayDa"
   },
   {
     "method": "GET",
@@ -677,7 +677,7 @@
     "testPath": "/api/attendance/mark-holiday",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"message\":\"Holiday marked for 2026-12-16\",\"date\":\"2026-12-16\",\"activeEmployees\":0,\"created\":0,\"reMarked\":0,\"kept\":0,\"keptNote\":null}"
+    "body": "{\"message\":\"Holiday marked for 2026-12-16\",\"date\":\"2026-12-16\",\"activeEmployees\":1,\"created\":1,\"reMarked\":0,\"kept\":0,\"keptNote\":null}"
   },
   {
     "method": "GET",
@@ -737,7 +737,7 @@
     "testPath": "/api/audit-logs",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":580,\"user_id\":1,\"user_name\":null,\"user_role\":null,\"action\":\"read\",\"module\":\"unknown\",\"endpoint\":\"/api/attendance/report\",\"http_method\":\"GET\",\"request_data\":\"{\\\"params\\\":{},\\\"query\\\":{},\\\"body\\\""
+    "body": "[{\"id\":1113,\"user_id\":1,\"user_name\":null,\"user_role\":null,\"action\":\"update\",\"module\":\"unknown\",\"endpoint\":\"/api/assignments/999999999\",\"http_method\":\"PUT\",\"request_data\":\"{\\\"params\\\":{\\\"id\\\":\\\"9999999"
   },
   {
     "method": "POST",
@@ -775,7 +775,7 @@
     "testPath": "/api/backups/settings",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"enabled\":false,\"scheduleType\":\"none\",\"dailyTime\":\"03:00\",\"weeklyDay\":0,\"customCron\":\"\",\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"lastRunAt\":\"2026-12-16T08:12:52.000Z\",\"la"
+    "body": "{\"enabled\":false,\"scheduleType\":\"none\",\"dailyTime\":\"03:00\",\"weeklyDay\":0,\"customCron\":\"\",\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"lastRunAt\":\"2026-12-16T08:38:15.000Z\",\"la"
   },
   {
     "method": "PUT",
@@ -804,7 +804,7 @@
     "testPath": "/api/backups/list",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261216_134251.sql\",\"sizeBytes\":388343,\"mtimeISO\":\"2026-12-16T08:12:52.806Z\"},{\"name\":\"mbb_backup_202611"
+    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261216_140814.sql\",\"sizeBytes\":387798,\"mtimeISO\":\"2026-12-16T08:38:15.226Z\"},{\"name\":\"mbb_backup_202611"
   },
   {
     "method": "POST",
@@ -1262,7 +1262,7 @@
     "testPath": "/api/hotel/rooms/setup",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"LK-ROOM-d4a4d1\",\"RT93a165-A\",\"RT93a165-B\",\"RT93a165-C\",\"S10P1-93a165\",\"S10P2A-93a165\",\"S10P2B-93a165\",\"S10W-93a165\""
   },
   {
     "method": "GET",
@@ -1272,7 +1272,7 @@
     "testPath": "/api/booking/rooms/setup",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"LK-ROOM-d4a4d1\",\"RT93a165-A\",\"RT93a165-B\",\"RT93a165-C\",\"S10P1-93a165\",\"S10P2A-93a165\",\"S10P2B-93a165\",\"S10W-93a165\""
   },
   {
     "method": "GET",
@@ -1282,7 +1282,7 @@
     "testPath": "/api/hotel/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"LK-ROOM-d4a4d1\",\"RT93a165-A\",\"RT93a165-B\",\"RT93a165-C\",\"S10P1-93a165\",\"S10P2A-93a165\",\"S10P2B-93a165\",\"S10W-93a165\""
   },
   {
     "method": "GET",
@@ -1292,7 +1292,7 @@
     "testPath": "/api/booking/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"LK-ROOM-d4a4d1\",\"RT93a165-A\",\"RT93a165-B\",\"RT93a165-C\",\"S10P1-93a165\",\"S10P2A-93a165\",\"S10P2B-93a165\",\"S10W-93a165\""
   },
   {
     "method": "GET",
@@ -1302,7 +1302,7 @@
     "testPath": "/api/hotel/rooms-availability",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"LK-ROOM-d4a4d1\",\"RT93a165-A\",\"RT93a165-B\",\"RT93a165-C\",\"S10P1-93a165\",\"S10P2A-93a165\",\"S10P2B-93a165\",\"S10W-93a165\""
   },
   {
     "method": "GET",
@@ -1312,7 +1312,7 @@
     "testPath": "/api/booking/rooms-availability",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDetails\":[]},{\"id\":2,\"name\":\"NON-AC ROOM\",\"defaultPrice\":\"1500.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[],\"roomDe"
+    "body": "[{\"id\":1,\"name\":\"AC ROOM\",\"defaultPrice\":\"2000.00\",\"unitLabel\":\"PER NIGHT\",\"rooms\":[\"LK-ROOM-d4a4d1\",\"RT93a165-A\",\"RT93a165-B\",\"RT93a165-C\",\"S10P1-93a165\",\"S10P2A-93a165\",\"S10P2B-93a165\",\"S10W-93a165\""
   },
   {
     "method": "PUT",
@@ -1702,7 +1702,7 @@
     "testPath": "/api/hotel/guests",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"phone\":\"6265008641\",\"name\":\"HAG44 6265008641\",\"email\":null,\"profileId\":30,\"stays\":0,\"totalSpend\":0,\"lastStay\":null},{\"phone\":\"7049704345\",\"name\":\"HAG44 7049704345\",\"email\":null,\"profileId\":29,\"stay"
   },
   {
     "method": "GET",
@@ -1712,7 +1712,7 @@
     "testPath": "/api/booking/guests",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"phone\":\"6265008641\",\"name\":\"HAG44 6265008641\",\"email\":null,\"profileId\":30,\"stays\":0,\"totalSpend\":0,\"lastStay\":null},{\"phone\":\"7049704345\",\"name\":\"HAG44 7049704345\",\"email\":null,\"profileId\":29,\"stay"
   },
   {
     "method": "GET",
@@ -1862,7 +1862,7 @@
     "testPath": "/api/chef",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"waiter_name\":\"Write Probe\",\"entity_type\":\"Table\",\"items\":[{\"name\":\"Write Probe Dish\",\"qty\":2,\"rate\":100}],\"status\":\"Ready\",\"token_status\":\"Active\",\"kot_no\":"
   },
   {
     "method": "GET",
@@ -1872,7 +1872,7 @@
     "testPath": "/api/chef/orders",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"waiter_name\":\"Write Probe\",\"entity_type\":\"Table\",\"items\":[{\"name\":\"Write Probe Dish\",\"qty\":2,\"rate\":100}],\"status\":\"Ready\",\"token_status\":\"Active\",\"kot_no\":"
   },
   {
     "method": "PUT",
@@ -1922,7 +1922,7 @@
     "testPath": "/api/chef/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":2,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-16T08:12:50.000Z\",\"updated_at\":\"2026-12-16T08:12:50.000Z\""
+    "body": "[{\"id\":8,\"user_id\":null,\"user_role\":\"housekeeping\",\"type\":\"assignment_new\",\"title\":\"Assigned Task assigned · Room LK-ROOM-d4a4d1\",\"message\":\"Write probe cleaningRoom LK-ROOM-d4a4d1. Priority: normal.\""
   },
   {
     "method": "POST",
@@ -1952,7 +1952,7 @@
     "testPath": "/api/chef/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"id\":4}"
+    "body": "{\"success\":true,\"id\":13}"
   },
   {
     "method": "DELETE",
@@ -1972,7 +1972,7 @@
     "testPath": "/api/dashboard",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"occupiedRooms\":0,\"todayRevenue\":0,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":0,\"expectedArrivalDetails\":[],\"expectedCheckoutDetails\":[],\"toda"
+    "body": "{\"totalRooms\":32,\"occupiedRooms\":0,\"todayRevenue\":19437.5,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":19437.5,\"expectedArrivalDetails\":[],\"expectedCheckoutDeta"
   },
   {
     "method": "GET",
@@ -1982,7 +1982,7 @@
     "testPath": "/api/dashboard/metrics",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"occupiedRooms\":0,\"todayRevenue\":0,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":0,\"expectedArrivalDetails\":[],\"expectedCheckoutDetails\":[],\"toda"
+    "body": "{\"totalRooms\":32,\"occupiedRooms\":0,\"todayRevenue\":19437.5,\"todayCheckins\":0,\"expectedArrivals\":0,\"expectedCheckouts\":0,\"totalRevenueGenerated\":19437.5,\"expectedArrivalDetails\":[],\"expectedCheckoutDeta"
   },
   {
     "method": "GET",
@@ -2002,7 +2002,7 @@
     "testPath": "/api/web/dining/config",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"data\":{\"tables\":[],\"config\":{}}}"
+    "body": "{\"success\":true,\"data\":{\"tables\":[{\"id\":2,\"tableNumber\":\"WP-1797410306834\",\"floorName\":null,\"sectionName\":null,\"seatCount\":4,\"status\":\"available\",\"statusColor\":null}],\"config\":{}}}"
   },
   {
     "method": "GET",
@@ -2012,7 +2012,7 @@
     "testPath": "/api/dining/config",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"data\":{\"tables\":[],\"config\":{}}}"
+    "body": "{\"success\":true,\"data\":{\"tables\":[{\"id\":2,\"tableNumber\":\"WP-1797410306834\",\"floorName\":null,\"sectionName\":null,\"seatCount\":4,\"status\":\"available\",\"statusColor\":null}],\"config\":{}}}"
   },
   {
     "method": "GET",
@@ -2022,7 +2022,7 @@
     "testPath": "/api/web/dining/availability",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"data\":{\"date\":\"2026-12-16\",\"guestCount\":1,\"tables\":[]}}"
+    "body": "{\"success\":true,\"data\":{\"date\":\"2026-12-16\",\"guestCount\":1,\"tables\":[{\"id\":2,\"tableNumber\":\"WP-1797410306834\",\"floorName\":null,\"sectionName\":null,\"seatCount\":4,\"status\":\"available\",\"statusColor\":null}"
   },
   {
     "method": "GET",
@@ -2032,7 +2032,7 @@
     "testPath": "/api/dining/availability",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"data\":{\"date\":\"2026-12-16\",\"guestCount\":1,\"tables\":[]}}"
+    "body": "{\"success\":true,\"data\":{\"date\":\"2026-12-16\",\"guestCount\":1,\"tables\":[{\"id\":2,\"tableNumber\":\"WP-1797410306834\",\"floorName\":null,\"sectionName\":null,\"seatCount\":4,\"status\":\"available\",\"statusColor\":null}"
   },
   {
     "method": "POST",
@@ -2142,7 +2142,7 @@
     "testPath": "/api/employees/stats",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"total\":0,\"date\":null,\"present\":0,\"absent\":0,\"late\":0,\"on_leave\":0,\"half_day\":0,\"holiday\":0,\"week_off\":0,\"totalSalary\":0}"
+    "body": "{\"total\":1,\"date\":null,\"present\":0,\"absent\":0,\"late\":0,\"on_leave\":0,\"half_day\":0,\"holiday\":0,\"week_off\":0,\"totalSalary\":0}"
   },
   {
     "method": "GET",
@@ -2152,7 +2152,7 @@
     "testPath": "/api/employee/stats",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"total\":0,\"date\":null,\"present\":0,\"absent\":0,\"late\":0,\"on_leave\":0,\"half_day\":0,\"holiday\":0,\"week_off\":0,\"totalSalary\":0}"
+    "body": "{\"total\":1,\"date\":null,\"present\":0,\"absent\":0,\"late\":0,\"on_leave\":0,\"half_day\":0,\"holiday\":0,\"week_off\":0,\"totalSalary\":0}"
   },
   {
     "method": "GET",
@@ -2162,7 +2162,7 @@
     "testPath": "/api/employees/attendance/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "GET",
@@ -2172,7 +2172,7 @@
     "testPath": "/api/employee/attendance/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "GET",
@@ -2182,7 +2182,7 @@
     "testPath": "/api/employees/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "GET",
@@ -2192,7 +2192,7 @@
     "testPath": "/api/employee/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "GET",
@@ -2202,7 +2202,7 @@
     "testPath": "/api/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "GET",
@@ -2212,7 +2212,7 @@
     "testPath": "/api/employee",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "POST",
@@ -2322,7 +2322,7 @@
     "testPath": "/api/housekeeping",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"roomNo\":\"LK-ROOM-d4a4d1\",\"type\":\"Accommodation\",\"building\":\"\",\"floor\":\"\",\"section\":\"\",\"guestStatus\":\"\",\"roomType\":\"\",\"status\":\"Vacant Dirty\",\"assignee\":\"No Housekeeper\",\"priority\":\"Normal\",\""
   },
   {
     "method": "GET",
@@ -2332,7 +2332,7 @@
     "testPath": "/api/housekeeping/logs",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"room_id\":null,\"roomNo\":\"999999999\",\"assignment_id\":null,\"assignee\":\"No Housekeeper\",\"guest_status\":null,\"oldStatus\":null,\"final_status\":\"Vacant Dirty\",\"newStatus\":\"Vacant Dirty\",\"verified_by"
+    "body": "[{\"id\":3,\"room_id\":null,\"roomNo\":\"LK-ROOM-d4a4d1\",\"assignment_id\":null,\"assignee\":\"No Housekeeper\",\"guest_status\":\"Vacant Clean\",\"oldStatus\":\"Vacant Clean\",\"final_status\":\"Vacant Dirty\",\"newStatus\":\"V"
   },
   {
     "method": "GET",
@@ -2342,7 +2342,7 @@
     "testPath": "/api/housekeeping/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":1,\"roomId\":null,\"roomNo\":\"LK-ROOM-d4a4d1\",\"assignedTo\":null,\"receptionist\":\"Admin User\",\"message\":\"Write probe message\",\"taskLabel\":\"Room Cleaning\",\"dueAt\":null,\"status\":\"New\",\"completedAt\":nul"
   },
   {
     "method": "POST",
@@ -2442,7 +2442,7 @@
     "testPath": "/api/housekeeping/amenities",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"room_id\":null,\"room_no\":null,\"category\":\"General\",\"item_name\":\"Item\",\"quantity\":1,\"unit_cost\":\"0.00\",\"total_cost\":\"0.00\",\"notes\":null,\"logged_by\":\"Staff\",\"created_at\":\"2026-12-16T08:12:44.00"
+    "body": "[{\"id\":3,\"room_id\":null,\"room_no\":\"LK-ROOM-d4a4d1\",\"category\":\"General\",\"item_name\":\"Item\",\"quantity\":1,\"unit_cost\":\"0.00\",\"total_cost\":\"0.00\",\"notes\":null,\"logged_by\":\"Staff\",\"created_at\":\"2026-12-16"
   },
   {
     "method": "POST",
@@ -2452,7 +2452,7 @@
     "testPath": "/api/housekeeping/amenities",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"message\":\"Amenity logged\",\"id\":2}"
+    "body": "{\"message\":\"Amenity logged\",\"id\":4}"
   },
   {
     "method": "DELETE",
@@ -2562,7 +2562,7 @@
     "testPath": "/api/housekeeping/costing",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"room_id\":null,\"room_no\":null,\"staff_cost\":\"0.00\",\"linen_cost\":\"0.00\",\"toiletrie_cost\":\"0.00\",\"misc_cost\":\"0.00\",\"total_cost\":\"0.00\",\"logged_by\":\"Staff\",\"created_at\":\"2026-12-16T08:12:46.000Z"
+    "body": "[{\"id\":1,\"room_id\":null,\"room_no\":null,\"staff_cost\":\"0.00\",\"linen_cost\":\"0.00\",\"toiletrie_cost\":\"0.00\",\"misc_cost\":\"0.00\",\"total_cost\":\"0.00\",\"logged_by\":\"Staff\",\"created_at\":\"2026-12-16T08:38:08.000Z"
   },
   {
     "method": "POST",
@@ -2722,7 +2722,7 @@
     "testPath": "/api/inventory/reports",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":1,\"itemId\":2,\"itemName\":\"WriteProbeItem 1797410307908\",\"referenceType\":\"chef_issue\",\"referenceId\":1,\"direction\":\"OUT\",\"quantity\":\"1.00\",\"unit\":\"pcs\",\"vendorName\":null,\"locationName\":\"Write Prob"
   },
   {
     "method": "GET",
@@ -2752,7 +2752,7 @@
     "testPath": "/api/inventory/waste",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"itemId\":2,\"itemName\":\"WriteProbeItem 1797410307908\",\"quantity\":\"2.00\",\"unit\":\"pcs\",\"reason\":\"write probe\",\"store\":null,\"remarks\":null,\"date\":null,\"createdBy\":\"system\",\"createdAt\":\"2026-12-16"
   },
   {
     "method": "POST",
@@ -2792,7 +2792,7 @@
     "testPath": "/api/inventory/purchase-orders",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"poNumber\":\"PO-WP-1797410307908\",\"vendor\":\"Write Probe Vendor\",\"itemName\":\"WriteProbeItem 1797410307908\",\"quantity\":\"5.00\",\"unit\":null,\"rate\":\"25.00\",\"expectedDate\":null,\"status\":\"Draft\",\"cre"
   },
   {
     "method": "GET",
@@ -2922,7 +2922,7 @@
     "testPath": "/api/inventory/stock-ledger",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":1,\"itemId\":2,\"itemName\":\"WriteProbeItem 1797410307908\",\"referenceType\":\"chef_issue\",\"referenceId\":1,\"direction\":\"OUT\",\"quantity\":\"1.00\",\"unit\":\"pcs\",\"vendorName\":null,\"locationName\":\"Write Prob"
   },
   {
     "method": "GET",
@@ -2972,7 +2972,7 @@
     "testPath": "/api/inventory/transfers",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"itemId\":null,\"itemName\":\"WriteProbeItem 1797410307908\",\"fromStore\":\"Write Probe A\",\"toStore\":\"Write Probe B\",\"quantity\":\"1.00\",\"unit\":\"pcs\",\"approvedBy\":null,\"date\":null,\"notes\":null}]"
   },
   {
     "method": "POST",
@@ -3012,7 +3012,7 @@
     "testPath": "/api/inventory/chef-issues",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":1,\"itemId\":2,\"itemName\":\"WriteProbeItem 1797410307908\",\"quantityIssued\":\"1.00\",\"quantityReturned\":\"0.00\",\"unit\":\"pcs\",\"chefName\":\"Write Probe Chef\",\"chefId\":null,\"purpose\":null,\"status\":\"issued"
   },
   {
     "method": "POST",
@@ -3242,7 +3242,7 @@
     "testPath": "/api/kitchen",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"waiter_name\":\"Write Probe\",\"entity_type\":\"Table\",\"items\":[{\"name\":\"Write Probe Dish\",\"qty\":2,\"rate\":100}],\"status\":\"Ready\",\"token_status\":\"Active\",\"kot_no\":"
   },
   {
     "method": "GET",
@@ -3252,7 +3252,7 @@
     "testPath": "/api/kitchen/orders",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"waiter_name\":\"Write Probe\",\"entity_type\":\"Table\",\"items\":[{\"name\":\"Write Probe Dish\",\"qty\":2,\"rate\":100}],\"status\":\"Ready\",\"token_status\":\"Active\",\"kot_no\":"
   },
   {
     "method": "PUT",
@@ -3402,7 +3402,7 @@
     "testPath": "/api/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":4,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-16T08:14:09.000Z\",\"updated_at\":\"2026-12-16T08:14:09.000Z\""
+    "body": "[{\"id\":13,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-16T08:39:14.000Z\",\"updated_at\":\"2026-12-16T08:39:14.000Z"
   },
   {
     "method": "GET",
@@ -3412,7 +3412,7 @@
     "testPath": "/api/notification",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":4,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-16T08:14:09.000Z\",\"updated_at\":\"2026-12-16T08:14:09.000Z\""
+    "body": "[{\"id\":13,\"user_id\":null,\"user_role\":null,\"type\":\"general\",\"title\":\"\",\"message\":\"\",\"data\":null,\"is_read\":0,\"read_at\":null,\"created_at\":\"2026-12-16T08:39:14.000Z\",\"updated_at\":\"2026-12-16T08:39:14.000Z"
   },
   {
     "method": "POST",
@@ -3462,7 +3462,7 @@
     "testPath": "/api/notifications",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"id\":5}"
+    "body": "{\"success\":true,\"id\":14}"
   },
   {
     "method": "POST",
@@ -3472,7 +3472,7 @@
     "testPath": "/api/notification",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"success\":true,\"id\":6}"
+    "body": "{\"success\":true,\"id\":15}"
   },
   {
     "method": "DELETE",
@@ -3512,7 +3512,7 @@
     "testPath": "/api/payment",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":45,\"booking_id\":34,\"bill_id\":null,\"invoice_id\":null,\"banquet_booking_id\":null,\"amount\":\"1000.00\",\"payment_method_id\":1,\"payment_type\":\"refund\",\"reference_no\":null,\"transaction_details\":null,\"re"
   },
   {
     "method": "GET",
@@ -3674,7 +3674,7 @@
     "testPath": "/api/reports",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"hotelBookings\":0,\"accountsTransactions\":0,\"banquetBookings\":0,\"restaurantBills\":0,\"attendanceRecords\":0}"
+    "body": "{\"totalRooms\":0,\"hotelBookings\":34,\"accountsTransactions\":2,\"banquetBookings\":0,\"restaurantBills\":2,\"attendanceRecords\":1}"
   },
   {
     "method": "GET",
@@ -3684,7 +3684,7 @@
     "testPath": "/api/reports/summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"totalRooms\":0,\"hotelBookings\":0,\"accountsTransactions\":0,\"banquetBookings\":0,\"restaurantBills\":0,\"attendanceRecords\":0}"
+    "body": "{\"totalRooms\":0,\"hotelBookings\":34,\"accountsTransactions\":2,\"banquetBookings\":0,\"restaurantBills\":2,\"attendanceRecords\":1}"
   },
   {
     "method": "GET",
@@ -3724,7 +3724,7 @@
     "testPath": "/api/reports-suite/service-wise",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"service-wise\",\"columns\":[\"service\",\"count\",\"total\",\"note\"],\"rows\":[{\"service\":\"Hotel Rooms\",\"count\":0,\"total\":0,\"note\":\"\"},{\"service\":\"Restaurant\",\"count\":0,\"total\":0,\"note\":\"\"},{\"service\":"
+    "body": "{\"report\":\"service-wise\",\"columns\":[\"service\",\"count\",\"total\",\"note\"],\"rows\":[{\"service\":\"Hotel Rooms\",\"count\":0,\"total\":0,\"note\":\"\"},{\"service\":\"Restaurant\",\"count\":2,\"total\":0,\"note\":\"\"},{\"service\":"
   },
   {
     "method": "GET",
@@ -3734,7 +3734,7 @@
     "testPath": "/api/reports-suite/room-occupancy",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"room-occupancy\",\"columns\":[\"room_number\",\"nights\",\"occupancy_pct\",\"revenue\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"occupied_rooms\":0,\"total_rooms\":0,\"avg_occupancy_pct"
+    "body": "{\"report\":\"room-occupancy\",\"columns\":[\"room_number\",\"nights\",\"occupancy_pct\",\"revenue\"],\"rows\":[{\"room_number\":\"LK-ROOM-d4a4d1\",\"nights\":0,\"occupancy_pct\":0,\"revenue\":0},{\"room_number\":\"RT93a165-A\",\"n"
   },
   {
     "method": "GET",
@@ -3744,7 +3744,7 @@
     "testPath": "/api/reports-suite/rooms-all",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"rooms-all\",\"columns\":[\"room_number\",\"category\",\"status\",\"in_house\"],\"rows\":[],\"summary\":{\"date\":\"2026-12-16\",\"by_status\":\"{}\"}}"
+    "body": "{\"report\":\"rooms-all\",\"columns\":[\"room_number\",\"category\",\"status\",\"in_house\"],\"rows\":[{\"room_number\":\"LK-ROOM-d4a4d1\",\"category\":\"AC ROOM\",\"status\":\"cleaning\",\"in_house\":\"no\"},{\"room_number\":\"RT93a16"
   },
   {
     "method": "GET",
@@ -3784,7 +3784,7 @@
     "testPath": "/api/reports-suite/room-history",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"room-history\",\"columns\":[\"checkin\",\"checkout\",\"booking_code\",\"status\",\"room_number\",\"guest\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"count\":0}}"
+    "body": "{\"report\":\"room-history\",\"columns\":[\"checkin\",\"checkout\",\"booking_code\",\"status\",\"room_number\",\"guest\"],\"rows\":[{\"checkin\":\"2029-09-10\",\"checkout\":\"2029-09-11\",\"booking_code\":\"BK-20261216-8DCEC801\",\"s"
   },
   {
     "method": "GET",
@@ -3844,7 +3844,7 @@
     "testPath": "/api/reports-suite/cashbook-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"cashbook-summary\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"status\",\"amount\",\"count\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"total\":0}}"
+    "body": "{\"report\":\"cashbook-summary\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"status\",\"amount\",\"count\"],\"rows\":[{\"date\":\"2026-12-16\",\"channel\":\"Cash\",\"payment_type\":\"advance\",\"status\":\"completed\",\"amount\":"
   },
   {
     "method": "GET",
@@ -3894,7 +3894,7 @@
     "testPath": "/api/reports-suite/collection-report",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"collection-report\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"count\",\"total\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"total\":0,\"count\":0,\"note\":\"\"}}"
+    "body": "{\"report\":\"collection-report\",\"columns\":[\"date\",\"channel\",\"payment_type\",\"count\",\"total\"],\"rows\":[{\"date\":\"2026-12-15T18:30:00.000Z\",\"channel\":\"Cash\",\"payment_type\":\"refund\",\"count\":20,\"total\":\"11100."
   },
   {
     "method": "GET",
@@ -3914,7 +3914,7 @@
     "testPath": "/api/reports-suite/invoice-group-wise",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"invoice-group-wise\",\"columns\":[\"invoice_no\",\"date\",\"customer_name\",\"payment_status\",\"total\",\"paid\",\"balance\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"invoices\":0,\"billed"
+    "body": "{\"report\":\"invoice-group-wise\",\"columns\":[\"invoice_no\",\"date\",\"customer_name\",\"payment_status\",\"total\",\"paid\",\"balance\"],\"rows\":[{\"invoice_no\":\"HOTINV-20261216-0034\",\"date\":\"2026-12-16\",\"customer_name"
   },
   {
     "method": "GET",
@@ -3934,7 +3934,7 @@
     "testPath": "/api/reports-suite/sales-by-order-type",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"sales-by-order-type\",\"columns\":[\"order_type\",\"count\",\"value\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"total\":0,\"note\":\"\"}}"
+    "body": "{\"report\":\"sales-by-order-type\",\"columns\":[\"order_type\",\"count\",\"value\"],\"rows\":[{\"order_type\":\"Table\",\"count\":2,\"value\":0}],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"total\":0,\"note\":\"\"}}"
   },
   {
     "method": "GET",
@@ -3954,7 +3954,7 @@
     "testPath": "/api/reports-suite/table-wise",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"table-wise\",\"columns\":[\"table_number\",\"bills\",\"value\",\"paid\",\"balance\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"tables\":0,\"total\":0,\"note\":\"\"}}"
+    "body": "{\"report\":\"table-wise\",\"columns\":[\"table_number\",\"bills\",\"value\",\"paid\",\"balance\"],\"rows\":[{\"table_number\":\"WP-1797410306834\",\"bills\":1,\"value\":\"0.00\",\"paid\":\"0.00\",\"balance\":\"0.00\"},{\"table_number\":\""
   },
   {
     "method": "GET",
@@ -3964,7 +3964,7 @@
     "testPath": "/api/reports-suite/nc-sales",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"nc-sales\",\"columns\":[\"channel\",\"payment_type\",\"count\",\"value\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"total\":0,\"note\":\"non-cash completed receipts (card / UPI / netbank"
+    "body": "{\"report\":\"nc-sales\",\"columns\":[\"channel\",\"payment_type\",\"count\",\"value\"],\"rows\":[{\"channel\":\"UPI\",\"payment_type\":\"advance\",\"count\":2,\"value\":\"1050.00\"}],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-1"
   },
   {
     "method": "GET",
@@ -3994,7 +3994,7 @@
     "testPath": "/api/reports-suite/refund-item-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"refund-item-summary\",\"columns\":[\"reference_no\",\"booking_id\",\"payment_type\",\"status\",\"date\",\"refund_amount\",\"transaction_details\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\","
+    "body": "{\"report\":\"refund-item-summary\",\"columns\":[\"reference_no\",\"booking_id\",\"payment_type\",\"status\",\"date\",\"refund_amount\",\"transaction_details\"],\"rows\":[{\"reference_no\":null,\"booking_id\":34,\"payment_type\""
   },
   {
     "method": "GET",
@@ -4014,7 +4014,7 @@
     "testPath": "/api/reports-suite/day-end-summary",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"report\":\"day-end-summary\",\"columns\":[\"date\",\"hotel\",\"restaurant\",\"banquet\",\"receipts\",\"refunds\",\"day_total\"],\"rows\":[],\"summary\":{\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"days\":0,\"grand_total\":0}}"
+    "body": "{\"report\":\"day-end-summary\",\"columns\":[\"date\",\"hotel\",\"restaurant\",\"banquet\",\"receipts\",\"refunds\",\"day_total\"],\"rows\":[{\"date\":\"Wed Dec 16 2026 00:00:00 GMT+0530 (India Standard Time)\",\"hotel\":0,\"rest"
   },
   {
     "method": "GET",
@@ -4034,7 +4034,7 @@
     "testPath": "/api/restaurant/tables",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"number\":\"WP-1797410306834\",\"floorName\":\"\",\"sectionName\":\"\",\"seatCount\":4,\"statusColor\":\"\",\"status\":\"available\"}]"
   },
   {
     "method": "GET",
@@ -4044,7 +4044,7 @@
     "testPath": "/api/restaurant/waiter-performance",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"waiterName\":\"Waiter\",\"billsHandled\":2,\"salesTotal\":\"0.00\",\"avgBillValue\":\"0.000000\"}]"
   },
   {
     "method": "GET",
@@ -4104,7 +4104,7 @@
     "testPath": "/api/restaurant",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"tokenId\":null,\"entity_type\":\"Table\",\"waiter_name\":\"Waiter\",\"customer_name\":null,\"phone\":null,\"subtotal\":\"0.00\",\"service_charge\":\"0.00\",\"gst\":\"0.00\",\"total\":"
   },
   {
     "method": "GET",
@@ -4114,7 +4114,7 @@
     "testPath": "/api/restaurant/payment",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"tokenId\":null,\"entity_type\":\"Table\",\"waiter_name\":\"Waiter\",\"customer_name\":null,\"phone\":null,\"subtotal\":\"0.00\",\"service_charge\":\"0.00\",\"gst\":\"0.00\",\"total\":"
   },
   {
     "method": "GET",
@@ -4124,7 +4124,7 @@
     "testPath": "/api/restaurant/payment-bills",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"tokenId\":null,\"entity_type\":\"Table\",\"waiter_name\":\"Waiter\",\"customer_name\":null,\"phone\":null,\"subtotal\":\"0.00\",\"service_charge\":\"0.00\",\"gst\":\"0.00\",\"total\":"
   },
   {
     "method": "GET",
@@ -4144,7 +4144,7 @@
     "testPath": "/api/restaurant/bill",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"tokenId\":null,\"entity_type\":\"Table\",\"waiter_name\":\"Waiter\",\"customer_name\":null,\"phone\":null,\"subtotal\":\"0.00\",\"service_charge\":\"0.00\",\"gst\":\"0.00\",\"total\":"
   },
   {
     "method": "GET",
@@ -4154,7 +4154,17 @@
     "testPath": "/api/restaurant/bills",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"tokenId\":null,\"entity_type\":\"Table\",\"waiter_name\":\"Waiter\",\"customer_name\":null,\"phone\":null,\"subtotal\":\"0.00\",\"service_charge\":\"0.00\",\"gst\":\"0.00\",\"total\":"
+  },
+  {
+    "method": "GET",
+    "path": "/api/restaurant/payment-board",
+    "file": "restaurantRoutes",
+    "raw": "/payment-board",
+    "testPath": "/api/restaurant/payment-board",
+    "code": 200,
+    "verdict": "PASS",
+    "body": "{\"slices\":{\"tables\":{\"ok\":true,\"error\":null},\"bills\":{\"ok\":true,\"error\":null},\"rooms\":{\"ok\":true,\"error\":null},\"bookings\":{\"ok\":true,\"error\":null},\"activeTokens\":{\"ok\":true,\"error\":null}},\"tables\":[{\""
   },
   {
     "method": "POST",
@@ -4364,7 +4374,7 @@
     "testPath": "/api/restaurant/split-bills",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"table_number\":\"WP-1797410306834\",\"tokenId\":null,\"entity_type\":\"Table\",\"waiter_name\":\"Waiter\",\"customer_name\":null,\"phone\":null,\"subtotal\":\"0.00\",\"service_charge\":\"0.00\",\"gst\":\"0.00\",\"total\":"
   },
   {
     "method": "POST",
@@ -4393,7 +4403,7 @@
     "testPath": "/api/roles",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"admin\",\"display_name\":\"Administrator\",\"description\":null,\"is_system\":0,\"created_at\":\"2026-12-16T08:12:17.000Z\",\"permission_count\":0},{\"id\":2,\"name\":\"manager\",\"display_name\":\"Manager\","
+    "body": "[{\"id\":1,\"name\":\"admin\",\"display_name\":\"Administrator\",\"description\":null,\"is_system\":0,\"created_at\":\"2026-12-16T08:37:38.000Z\",\"permission_count\":0},{\"id\":2,\"name\":\"manager\",\"display_name\":\"Manager\","
   },
   {
     "method": "POST",
@@ -4553,7 +4563,7 @@
     "testPath": "/api/room-service/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":32,\"number\":\"RT93a165-C\",\"status\":\"available\"},{\"id\":31,\"number\":\"RT93a165-B\",\"status\":\"available\"},{\"id\":30,\"number\":\"RT93a165-A\",\"status\":\"available\"},{\"id\":29,\"number\":\"T6265008641\",\"status\""
   },
   {
     "method": "GET",
@@ -4563,7 +4573,7 @@
     "testPath": "/api/roomservice/rooms",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":32,\"number\":\"RT93a165-C\",\"status\":\"available\"},{\"id\":31,\"number\":\"RT93a165-B\",\"status\":\"available\"},{\"id\":30,\"number\":\"RT93a165-A\",\"status\":\"available\"},{\"id\":29,\"number\":\"T6265008641\",\"status\""
   },
   {
     "method": "POST",
@@ -4773,7 +4783,7 @@
     "testPath": "/api/salary/employees",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"employee_id\":1,\"employee_code\":\"EMP-306537\",\"first_name\":\"Write\",\"last_name\":\"Probe\",\"designation\":null,\"department\":null,\"date_of_joining\":null,\"date_of_leaving\":null,\"employee_phone\":null,\"employ"
   },
   {
     "method": "GET",
@@ -4843,7 +4853,7 @@
     "testPath": "/api/settings",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"id\":1,\"adminWhatsappNumber\":\"\",\"adminWhatsappUsername\":\"ankit\",\"smsEnabled\":false,\"businessName\":\"Maa Baglamukhi Resort\",\"businessContact\":\"\",\"presentPay\":100,\"latePay\":50,\"halfDayPay\":50,\"absentPay"
+    "body": "{\"id\":1,\"adminWhatsappNumber\":\"9522239777\",\"adminWhatsappUsername\":\"ankit\",\"smsEnabled\":false,\"businessName\":\"Maa Baglamukhi Resort\",\"businessContact\":\"\",\"presentPay\":100,\"latePay\":50,\"halfDayPay\":50,"
   },
   {
     "method": "PUT",
@@ -4863,7 +4873,7 @@
     "testPath": "/api/settings/test-connection",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"reachable\":true,\"configured\":false,\"keyOk\":false,\"ok\":false,\"gateway\":\"https://wasend.sachiva.cloud\",\"status\":\"no_key\",\"detail\":\"No API key is set (Settings → WhatsApp, or WHATSAPP_API_KEY in .env)."
+    "body": "{\"reachable\":true,\"configured\":true,\"keyOk\":false,\"ok\":false,\"gateway\":\"https://wasend.sachiva.cloud\",\"status\":\"http_error\",\"httpStatus\":400,\"detail\":\"Gateway reachable but responded 400 (check the AP"
   },
   {
     "method": "POST",
@@ -5003,7 +5013,7 @@
     "testPath": "/api/users",
     "code": 200,
     "verdict": "PASS",
-    "body": "[{\"id\":1,\"name\":\"Admin User\",\"email\":\"admin@resort.com\",\"phone\":\"\",\"avatar_url\":null,\"status\":\"active\",\"last_login_at\":null,\"created_at\":\"2026-12-16T08:12:24.000Z\",\"updated_at\":\"2026-12-16T08:12:24.00"
+    "body": "[{\"id\":1,\"name\":\"Admin User\",\"email\":\"admin@resort.com\",\"phone\":\"\",\"avatar_url\":null,\"status\":\"active\",\"last_login_at\":null,\"created_at\":\"2026-12-16T08:37:45.000Z\",\"updated_at\":\"2026-12-16T08:37:45.00"
   },
   {
     "method": "GET",
@@ -5043,7 +5053,7 @@
     "testPath": "/api/waiter/orders/ready",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"tableNumber\":\"WP-1797410306834\",\"table\":\"WP-1797410306834\",\"tokenId\":2,\"waiter\":\"Write Probe\",\"entityType\":\"Table\",\"items\":[{\"name\":\"Write Probe Dish\",\"qty\":2,\"rate\":100}],\"orderStatus\":\"Rea"
   },
   {
     "method": "PATCH",
@@ -5073,7 +5083,7 @@
     "testPath": "/api/waiter/live-board",
     "code": 200,
     "verdict": "PASS",
-    "body": "[]"
+    "body": "[{\"id\":2,\"tableNumber\":\"WP-1797410306834\",\"table\":\"WP-1797410306834\",\"tokenId\":2,\"waiter\":\"Write Probe\",\"entityType\":\"Table\",\"items\":[{\"name\":\"Write Probe Dish\",\"qty\":2,\"rate\":100}],\"orderStatus\":\"Rea"
   },
   {
     "method": "POST",
@@ -5232,7 +5242,7 @@
     "method": "GET",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"enabled\":false,\"scheduleType\":\"none\",\"dailyTime\":\"03:00\",\"weeklyDay\":0,\"customCron\":\"\",\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"lastRunAt\":\"2026-12-16T08:12:52.000Z\",\"la",
+    "body": "{\"enabled\":false,\"scheduleType\":\"none\",\"dailyTime\":\"03:00\",\"weeklyDay\":0,\"customCron\":\"\",\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"lastRunAt\":\"2026-12-16T08:38:15.000Z\",\"la",
     "section": "backup"
   },
   {
@@ -5242,7 +5252,7 @@
     "method": "POST",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"file\":\"backup_20261216_134423.sql\",\"sizeBytes\":611872}",
+    "body": "{\"file\":\"backup_20261216_140923.sql\",\"sizeBytes\":1389804}",
     "section": "backup"
   },
   {
@@ -5252,7 +5262,7 @@
     "method": "GET",
     "code": 200,
     "verdict": "PASS",
-    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261216_134423.sql\",\"sizeBytes\":611872,\"mtimeISO\":\"2026-12-16T08:14:27.188Z\"},{\"name\":\"mbb_backup_202611",
+    "body": "{\"destDir\":\"C:\\\\Users\\\\ADMIN\\\\AppData\\\\Local\\\\Temp\\\\mbr-backups-gate\",\"files\":[{\"name\":\"backup_20261216_140923.sql\",\"sizeBytes\":1389804,\"mtimeISO\":\"2026-12-16T08:39:25.110Z\"},{\"name\":\"mbb_backup_20261",
     "section": "backup"
   },
   {
