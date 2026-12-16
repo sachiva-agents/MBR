@@ -179,6 +179,11 @@ const ensureMigratedColumns = async () => {
   // tables keep their shape), so add the column here the way every other
   // migrated column in this file is added.
   await ensureColumnSafe("guest_profiles", "owner_name", "VARCHAR(120) DEFAULT NULL");
+  // HAG-45 B6: Company name + GST had nowhere to persist (the new-booking path
+  // parked the name on booking_sources and dropped the GST), so the edit screen
+  // re-opened both blank. Same migrated-column pattern as owner_name above.
+  await ensureColumnSafe("guest_profiles", "company_name", "VARCHAR(255) DEFAULT NULL");
+  await ensureColumnSafe("guest_profiles", "company_gst", "VARCHAR(50) DEFAULT NULL");
   await ensureColumnSafe("invoices", "room_no", "VARCHAR(255) DEFAULT NULL");
   await ensureColumnSafe("inventory_vendor_inwards", "po_id", "INT NULL");
   await ensureColumnSafe("inventory_chef_issues", "quantity_issued", "DECIMAL(10,2) NOT NULL DEFAULT 0");

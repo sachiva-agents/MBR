@@ -345,6 +345,12 @@ CREATE TABLE IF NOT EXISTS `guest_profiles` (
   `address_line2` VARCHAR(255),
   `city` VARCHAR(100),
   `owner_name` VARCHAR(120) DEFAULT NULL,
+  -- HAG-45 B6: the booking form's Company + GST fields had no column to land
+  -- in (the new-booking path parked the name on booking_sources), so the edit
+  -- screen always re-opened them blank. Persist them on the primary guest
+  -- profile, read back by getFullBooking so they round-trip.
+  `company_name` VARCHAR(255) DEFAULT NULL,
+  `company_gst` VARCHAR(50) DEFAULT NULL,
   `state` VARCHAR(100),
   `country` VARCHAR(100),
   `pincode` VARCHAR(20),

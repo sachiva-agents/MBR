@@ -1384,6 +1384,122 @@ async function journeyUniformCollationClose() {
 }
 
 // ---------------------------------------------------------------------------
+// S6b — Booking edit round-trip contract (HAG-45)
+// ---------------------------------------------------------------------------
+// The single invariant: every field the FE edit form can show MUST round-trip
+// getFullBooking -> prefill -> submit -> updateFullBooking -> getFullBooking.
+// All 8 HAG-45 defects live in that loop, so this journey walks it once with
+// a phone-less walk-in guest (no fixture phone, no WhatsApp, idempotent stamp
+// rooms) and asserts each defect's before/after on the API surface:
+//   B1 unpaid remaining is the real discounted balance, not a stale 0
+//   B2 a pax-omitted re-save does not reset room lines to 1A+0C
+//   B3 a room ADDED in the edit persists (no silent vanish)
+//   B4 guestCapacity reopens as a number (not a display string) + display kept
+//   B5 email/address round-trip, and blanking them clears
+//   B6 company name + GST reopen after edit
+//   B7 the booking-level guest aggregate = the room-line pax sum
+//   B8 a submitted discount is actually applied + read back
+// S14/S15 numbers are reserved for HAG-47's restaurant journeys, hence "S6b".
+async function journeyBookingEditRoundTrip() {
+  const s = createSuite("S6b booking edit round-trip, 8 fields (HAG-45)");
+  const ST = "RT" + STAMP;
+  const roomA = `${ST}-A`, roomB = `${ST}-B`, roomC = `${ST}-C`;
+  const ci = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+  const co = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+  let T, catId, bookingId;
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S6b.0 admin login", false, "no token"); return summarize(s); }
+    const setup = await api("GET", "/api/hotel/rooms/setup", null, T);
+    const cats = Array.isArray(setup.body) ? setup.body : [];
+    catId = cats.length ? cats[0].id : null;
+    if (!catId) { s.check("S6b.0 a room category exists", false, "no categories"); return summarize(s); }
+    for (const rn of [roomA, roomB, roomC]) {
+      const rr = await api("POST", "/api/hotel/rooms", { roomNumber: rn, categoryId: catId }, T);
+      s.onCleanup(() => api("DELETE", `/api/hotel/rooms/${rn}`, null, T).catch(() => {}));
+    }
+    s.check("S6b.0 three rooms provisioned", true, [roomA, roomB, roomC].join(","));
+
+    // 5-guest / 2-room confirmed booking (3A+1C in A, 1A in B), ₹1000 advance
+    const create = await api("POST", "/api/booking/guest", {
+      guestName: `HAG45 ${ST}`,
+      checkIn: ci,
+      checkOut: co,
+      bookingStatus: "confirmed",
+      roomNumber: roomA,
+      tariff: 1000,
+      adults: 5,
+      pax: 5,
+    }, T);
+    bookingId = create.body?.bookingId;
+    s.check("S6b.1 booking created (phone-less walk-in)", [200, 201].includes(create.status), `got ${create.status}`);
+    if (!bookingId) return summarize(s);
+    s.onCleanup(() => api("PUT", `/api/booking/cancel/${bookingId}`, { reason: "HAG-45 S6b — ends cancelled" }, T).catch(() => {}));
+
+    await api("POST", `/api/hotel/room-tariff/${bookingId}`, {
+      roomNumber: roomB, date: new Date().toISOString().slice(0, 19).replace("T", " "),
+      quantity: 1, tariff: 1000, gstPercent: 5, total: 2000,
+    }, T);
+    await api("POST", `/api/hotel/pax/${bookingId}`, { roomNumber: roomA, adults: 3, children: 1, guestCapacity: "5" }, T);
+    await api("POST", `/api/hotel/pax/${bookingId}`, { roomNumber: roomB, adults: 1, children: 0, guestCapacity: "5" }, T);
+    const adv = await api("POST", `/api/hotel/advance/${bookingId}`, { amount: 1000, paymentMode: "Cash" }, T);
+    s.check("S6b.2 second room line + pax + advance recorded", adv.status === 200, `advance=${adv.status}`);
+
+    // ---- the round-trip: a pax-OMITTED edit that adds room C + discount ----
+    const put1 = await api("PUT", `/api/hotel/full-booking/${bookingId}`, {
+      guest_name: `HAG45 ${ST}`,
+      guest_email: "hag45@resort.local",
+      address: "45 Round Trip Street",
+      company_name: "RT Corp",
+      company_gst: "29AAAAA0000A1Z5",
+      owner: "RT Owner",
+      checkIn: ci,
+      checkOut: co,
+      rooms: [
+        { roomNumber: roomA, tariff: 1000, gst: 5, quantity: 1, total: 2000 },
+        { roomNumber: roomB, tariff: 1000, gst: 5, quantity: 1, total: 2000 },
+        { roomNumber: roomC, tariff: 500, gst: 5, quantity: 1, total: 1000 },
+      ],
+      paidAmount: 1000,
+      discountAmount: 200,
+      paymentMode: "Cash",
+    }, T);
+    s.check("S6b.3 edit PUT accepted", [200, 201].includes(put1.status), `got ${put1.status}`);
+
+    const read1 = await api("GET", `/api/hotel/full-booking/${bookingId}`, null, T);
+    const d1 = read1.body || {};
+    const roomLines = Array.isArray(d1.rooms) ? d1.rooms : [];
+    const ra = roomLines.find((r) => r.room_number === roomA);
+    const rc = roomLines.find((r) => r.room_number === roomC);
+    const paxSum = roomLines.reduce((sum, r) => sum + (Number(r.adults) || 0) + (Number(r.children) || 0), 0);
+
+    s.check("S6b-B2 pax not reset on pax-omitted re-save", ra && Number(ra.adults) === 3 && Number(ra.children) === 1, `roomA A=${ra?.adults} C=${ra?.children}`);
+    s.check("S6b-B3 added room persists", !!rc, `room lines=${roomLines.length} (expected 3)`);
+    s.check("S6b-B4 capacity reopens numeric (+ display kept)", typeof d1.guestCapacity === "number" && d1.guestCapacity === 5 && /Adults/.test(String(d1.guestCapacityDisplay || "")), `guestCapacity=${JSON.stringify(d1.guestCapacity)} display=${d1.guestCapacityDisplay}`);
+    s.check("S6b-B5 email + address round-trip", d1.guest_email === "hag45@resort.local" && /45 Round Trip Street/.test(d1.address || ""), `email=${JSON.stringify(d1.guest_email)} address=${JSON.stringify(d1.address)}`);
+    s.check("S6b-B6 company + GST reopen", d1.company_name === "RT Corp" && d1.company_gst === "29AAAAA0000A1Z5", `company=${JSON.stringify(d1.company_name)} gst=${JSON.stringify(d1.company_gst)}`);
+
+    const totalNow = Number(d1.totalAmount || 0);
+    const remainingExpected = Math.max(totalNow - 200 - 1000, 0);
+    s.check("S6b-B1 remaining is the real discounted balance", totalNow === 5250 && Math.abs(Number(d1.remainingAmount) - remainingExpected) < 0.01, `total=${d1.totalAmount} remaining=${d1.remainingAmount} expected ${remainingExpected}`);
+    s.check("S6b-B8 discount applied + read back", Number(d1.discountAmount) === 200, `discountAmount=${d1.discountAmount}`);
+    s.check("S6b-B7 guest aggregate = room-line pax sum (5, not 4)", Number(d1.guestCapacity) === paxSum && paxSum === 5, `aggregate=${d1.guestCapacity} lineSum=${paxSum}`);
+
+    // ---- clearing semantics: blanking email/address clears, not sticks ----
+    await api("PUT", `/api/hotel/full-booking/${bookingId}`, { guest_email: "", address: "" }, T);
+    const read2 = await api("GET", `/api/hotel/full-booking/${bookingId}`, null, T);
+    const d2 = read2.body || {};
+    s.check("S6b-B5b blanked email/address read back empty", d2.guest_email === "" && (d2.address || "") === "", `email=${JSON.stringify(d2.guest_email)} address=${JSON.stringify(d2.address)}`);
+  } catch (e) {
+    s.check("S6b journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -1412,6 +1528,7 @@ async function main() {
     journeyIncomeCancelledDrop,
     journeyIncomeSecondWave,
     journeyUniformCollationClose,
+    journeyBookingEditRoundTrip,
   ];
 
   const summaries = [];

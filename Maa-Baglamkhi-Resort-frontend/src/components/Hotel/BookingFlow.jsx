@@ -3089,6 +3089,21 @@ const BookingFlow = () => {
         // persisted and read back.
         owner: data.owner || "",
         paymentNote: data.paymentRemarks || "",
+        // HAG-45 B4: pre-fill the numeric Guest Capacity. The API now returns
+        // guestCapacity as a NUMBER (was a display string that matched no
+        // numeric field, so it rendered blank on every edit). When the
+        // endpoint has no aggregate yet, fall back to the sum of the room
+        // lines' pax. The form field is text, so coerce to a string.
+        guestCapacity: (() => {
+          const prefillRooms = Array.isArray(data.rooms) ? data.rooms : [];
+          const fallbackCapacity = prefillRooms.reduce(
+            (sum, r) => sum + (Number(r.adults) || 0) + (Number(r.children) || 0),
+            0,
+          );
+          const capacity =
+            Number(data.guestCapacity) > 0 ? Number(data.guestCapacity) : fallbackCapacity;
+          return capacity ? String(capacity) : "";
+        })(),
         rooms: (Array.isArray(data.rooms) ? data.rooms : []).map((r) => {
           const roomNo = r.room_number || r.roomNumber || r.roomNo || "";
           const ownerCategory = categorySetup.find((c) =>
@@ -3105,6 +3120,12 @@ const BookingFlow = () => {
             // room rent at 5%, so an absent rate reopens at 5, not 0.
             gst: r.gst || r.gstPercent || 5,
             quantity: r.quantity || 1,
+            // HAG-45 B2/B3: pre-fill the per-room pax from the stored room
+            // lines so an edit save re-sends them (instead of the backend
+            // seeing them absent and the old code defaulting 1A+0C) and a
+            // newly-added room carries pax on its first save.
+            adults: r.adults != null ? Number(r.adults) : 0,
+            children: r.children != null ? Number(r.children) : 0,
           };
         }),
       });
@@ -3546,6 +3567,11 @@ const BookingFlow = () => {
           bookingStatus: "Confirmed",
           bookedBy,
           bookingType: formData.bookingType,
+          // HAG-45 B7: record the INTENDED guest count on the booking row at
+          // create time (the pax POSTs split it across the room lines a
+          // moment later). Without this a "5 guests / 2 rooms" create parked
+          // total_guests=1 and only ever read back the room-line sum.
+          pax: Number(formData.guestCapacity) || 0,
           // ID Proof fields now persisted on the guest row.
           idProofType: formData.idProofType || "",
           idProofNumber: formData.idNumber || "",
@@ -3677,27 +3703,43 @@ const BookingFlow = () => {
         // saved. Now these fields are sent so the edit actually persists.
         await bookingAPI.put(`/hotel/full-booking/${bookingId}`, {
           guest_name: guestFullName,
-          mobile: formData.mobile,
+          // HAG-45 B5: the edit request used to omit the guest email + address
+          // entirely, so a value the user changed was never sent back to the
+          // backend (and the backend's COALESCE could never clear it either).
+          // Send both explicitly so they round-trip (and a blanked field clears).
+          guest_email: formData.guestEmail || "",
+          mobile: formData.mobile || "",
+          address: formData.address || "",
           company_name: formData.company,
+          // HAG-45 B6: the company GST was sent but never persisted (the new-
+          // booking path dropped it); now stored + read back.
+          company_gst: formData.gstNumber || "",
           // HAG-34 E4: the edit path used to drop Owner entirely; the backend
           // now persists it onto the primary guest profile (COALESCE-guarded).
           owner: formData.owner || "",
           checkIn: formData.checkIn,
           checkOut: formData.checkOut,
+          // HAG-45 B2/B3: carry the per-room pax forward so an edit re-PUT does
+          // not reset each room to 1A+0C (the backend preserves the stored
+          // counts when these are absent), and so a newly-added room persists
+          // instead of silently vanishing.
           rooms: formData.rooms.map((r) => ({
             roomNumber: r.roomNo,
             tariff: r.price,
             gst: r.gst,
             quantity: r.quantity,
             total: rowTotal(r, stayNights),
+            adults: r.adults,
+            children: r.children,
           })),
           paidAmount: Number(formData.amount) || 0,
+          // HAG-45 B8: the discount was sent before but never applied/persisted;
+          // the backend now stores it and nets it into the remaining balance.
           discountAmount: Number(formData.discountAmount) || 0,
           paymentMode: formData.paymentMode || "Cash",
           paymentRemarks: formData.paymentNote || "",
           idProofType: formData.idProofType || "",
           idProofNumber: formData.idNumber || "",
-          gstNumber: formData.gstNumber || "",
           bookingType: formData.bookingType,
           bookingSource: formData.bookingType,
         });

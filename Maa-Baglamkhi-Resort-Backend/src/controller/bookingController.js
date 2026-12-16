@@ -119,6 +119,10 @@ const primaryGuestJoin = `
            MIN(gp.email)         AS guest_email,
            MIN(gp.address_line1) AS address,
            MIN(gp.owner_name)    AS owner_name,
+           -- HAG-45 B6: Company + GST round-trip through the same join as
+           -- owner_name so getFullBooking can read them back on reopen.
+           MIN(gp.company_name)  AS company_name,
+           MIN(gp.company_gst)   AS company_gst,
            MIN(gp.country)       AS country,
            MIN(gp.state)         AS state,
            MIN(gp.city)          AS city,
@@ -205,6 +209,34 @@ const bookingRoomsTotalJoin = `
     GROUP BY booking_id
   ) bt ON bt.booking_id = b.id`;
 
+// HAG-45 B7: keep the bookings-level pax/room rollups in sync with the
+// booking_rooms lines. createGuest writes them once from the create payload
+// (which carries no per-room pax — the pax POSTs land a moment later), and
+// neither updateTariff nor updateFullBooking ever re-synced them, so a
+// re-save that added a room line or reset a line's pax left the aggregate
+// stale (the "5 guests across 2 rooms records 4" report). total_rooms is
+// monotonic: the edit path never deletes room lines.
+const syncBookingPaxRollup = async (bookingId) => {
+  // IFNULL(SUM, 0) over the correlated subquery: with zero room lines the
+  // aggregate yields one NULL-summed row -> 0, never an empty set (which
+  // would 1093-error the UPDATE).
+  await query(
+    `UPDATE bookings
+       SET adults       = IFNULL((SELECT SUM(br.adults)
+                                    FROM booking_rooms br
+                                    WHERE br.booking_id = ?), 0),
+           children     = IFNULL((SELECT SUM(br.children)
+                                    FROM booking_rooms br
+                                    WHERE br.booking_id = ?), 0),
+           total_rooms  = GREATEST(total_rooms,
+             (SELECT COUNT(DISTINCT br.room_id)
+                FROM booking_rooms br WHERE br.booking_id = ?)),
+           total_guests = adults + children
+     WHERE id = ?`,
+    [bookingId, bookingId, bookingId, bookingId],
+  );
+};
+
 // Keep the bookings row's money rollups in sync with its room lines.
 // booking_rooms stays pre-tax (the no-double-tax invariant); this persists
 // the inclusive totals so balance_amount / total_amount stop reading 0.
@@ -221,15 +253,22 @@ const recomputeBookingTotals = async (bookingId) => {
   const inclTax = Number(rows[0]?.inclTax || 0);
   // MySQL evaluates SET left to right, so the later columns see the new
   // subtotal/total_amount within this same statement.
+  // HAG-45 B1/B8: the balance the invoice (print) consumer reads is the amount
+  // still owed — the discounted payable total minus what's advanced. Netting
+  // discount_amount here keeps an unpaid invoice from printing a 0/under balance
+  // and keeps balance consistent with getFullBooking's remaining.
   await query(
     `UPDATE bookings
        SET subtotal = ?,
            total_amount = ?,
            tax_amount = GREATEST(total_amount - subtotal, 0),
-           balance_amount = GREATEST(total_amount - advance_amount, 0)
+           balance_amount = GREATEST(
+             total_amount - IFNULL(discount_amount, 0) - advance_amount, 0)
      WHERE id = ?`,
     [preTax, inclTax, bookingId],
   );
+  // Keep the pax/room-count rollups on the same footing (HAG-45 B7).
+  await syncBookingPaxRollup(bookingId);
 };
 
 const resolveGuestName = `COALESCE(NULLIF(brg.guest_name, ''), NULLIF(pg.guest_name, ''), '')`;
@@ -1523,10 +1562,17 @@ exports.getFullBooking = async (req, res) => {
           pg.owner_name,
           sr.description AS guest_notes,
           NULL AS internal_notes,
-          NULL AS company_name,
-          NULL AS company_gst,
+          -- HAG-45 B6: company name + GST used to hardcode NULL here, so the
+          -- edit screen re-opened both fields blank even though updateFullBooking
+          -- persists them onto the guest profile. Read them back through the
+          -- same join as address/owner.
+          pg.company_name,
+          pg.company_gst,
           IFNULL(pay.paidAmount, 0) AS paidAmount,
-          0 AS discountAmount,
+          -- HAG-45 B8: the discount is now persisted on the bookings row and
+          -- read back instead of the literal 0 (so "submitted but not applied"
+          -- disappears from the round-trip).
+          COALESCE(b.discount_amount, 0) AS discountAmount,
           IFNULL(pay.refundAmount, 0) AS refundAmount,
           -- HAG-34 E2: a booking with NO payment method yet reads back as null
           -- (was the literal string 'Pending', which matches no <option> in the
@@ -1597,7 +1643,13 @@ exports.getFullBooking = async (req, res) => {
       adults: Number(summary.adults || 0),
       children: Number(summary.children || 0),
     };
-    const guestCapacity = `${paxSum.adults + paxSum.children} (${paxSum.adults} Adults + ${paxSum.children} Children)`;
+    // HAG-45 B4: the form's Guest Capacity field is a NUMBER ("Adults +
+    // Children") — the create path sends the numeric total and /pax splits it.
+    // The old reader emitted a display string ("5 (3 Adults + 2 Children)") as
+    // `guestCapacity`, so the numeric prefill read blank on every edit. Emit
+    // the number the form wants and keep the string as a separate display field.
+    const guestCapacity = paxSum.adults + paxSum.children;
+    const guestCapacityDisplay = `${guestCapacity} (${paxSum.adults} Adults + ${paxSum.children} Children)`;
 
     const nights =
       summary.check_in && summary.check_out
@@ -1639,18 +1691,37 @@ exports.getFullBooking = async (req, res) => {
     // (paidAmount/refundAmount, non-refund completed payments) against the
     // real total, so the screen matches the folio. total=0 -> 'Pending'.
     const netPaid = Number(summary.paidAmount || 0) - Number(summary.refundAmount || 0);
+
+    // HAG-45 B1: the SQL `remainingAmount` above is computed from the STORED
+    // booking_rooms.total rollup (bt.totalAmount) — which is 0/stale when the
+    // room lines are missing or zero, so an unpaid ₹2,100 invoice printed a
+    // ₹0 balance. Recalculate the remaining from the recalculated GST-
+    // inclusive room total (the `totalAmount` this response emits), net of the
+    // persisted discount — and keep that discounted payable total consistent
+    // with the paymentStatus threshold below.
+    const discountNum = Number(summary.discountAmount || 0);
+    const payableTotal = Math.max(emittedTotal - discountNum, 0);
+    const remainingAmount = Math.max(payableTotal - netPaid, 0);
+
     let paymentStatus = "Pending";
-    if (emittedTotal > 0) {
-      if (netPaid >= emittedTotal - 0.005) paymentStatus = "Paid";
+    if (payableTotal > 0) {
+      if (netPaid >= payableTotal - 0.005) paymentStatus = "Paid";
       else if (netPaid > 0) paymentStatus = "Partial";
     }
 
     res.json({
       ...summary,
       guestCapacity,
+      // HAG-45 B4: the human-facing "5 (3 Adults + 2 Children)" — kept for the
+      // display-only consumers; the form prefill uses the numeric guestCapacity.
+      guestCapacityDisplay,
       nights,
       rooms: enrichedRooms,
       totalAmount: emittedTotal,
+      // HAG-45 B1/B8: authoritative remaining + the discount the booking now
+      // actually carries (was hardcoded 0 in the SELECT, so it read back 0).
+      remainingAmount,
+      discountAmount: discountNum,
       // HAG-34 E3: additive — the form's status dropdown now pre-fills from this.
       paymentStatus,
       // HAG-34 E4: the booking's owner (primary guest profile's owner_name;
@@ -1759,22 +1830,34 @@ exports.updateFullBooking = async (req, res) => {
     );
 
     // Guest email / phone live on the primary linked guest profile.
+    // HAG-45 B5 write half: the old COALESCE(?, old) could never clear a
+    // stored value — a blanked email/address field stayed on the profile even
+    // after the edit. Now a PRESENT-but-blank value clears it; a present
+    // value writes; an ABSENT field (undefined) leaves the stored value
+    // untouched. The FE edit form always sends both fields, so "clearing"
+    // means the user blanked the field on purpose.
     if (guest_email !== undefined || mobile !== undefined) {
-      await query(
-        `
-          UPDATE guest_profiles gp
-          JOIN booking_guests bg ON bg.guest_profile_id = gp.id
-          SET gp.email = COALESCE(?, gp.email),
-              gp.phone = COALESCE(?, gp.phone)
-          WHERE bg.booking_id = ?
-            AND bg.is_primary = 1
-        `,
-        [
-          guest_email ?? null,
-          mobile === undefined || mobile === null ? null : String(mobile).trim() || null,
-          id,
-        ],
-      );
+      const nextEmail =
+        guest_email === undefined ? null : guest_email === null || guest_email === "" ? "" : String(guest_email).trim() || null;
+      const nextPhone =
+        mobile === undefined
+          ? null
+          : mobile === null || mobile === ""
+            ? ""
+            : String(mobile).trim() || null;
+      if (nextEmail !== null || nextPhone !== null) {
+        await query(
+          `
+            UPDATE guest_profiles gp
+            JOIN booking_guests bg ON bg.guest_profile_id = gp.id
+            SET gp.email = COALESCE(?, gp.email),
+                gp.phone = COALESCE(?, gp.phone)
+            WHERE bg.booking_id = ?
+              AND bg.is_primary = 1
+          `,
+          [nextEmail, nextPhone, id],
+        );
+      }
     }
 
     // Source type / name map onto booking_sources; keep the booking's source_id
@@ -1800,7 +1883,12 @@ exports.updateFullBooking = async (req, res) => {
       }
     }
 
+    // HAG-45 B5: same clear-semantics as email above — a blanked address
+    // clears the stored value; the old `address || null` under COALESCE could
+    // never clear.
     if (address !== undefined) {
+      const nextAddress =
+        address === null || String(address).trim() === "" ? "" : String(address).trim() || null;
       await query(
         `
           UPDATE guest_profiles gp
@@ -1809,7 +1897,7 @@ exports.updateFullBooking = async (req, res) => {
           WHERE bg.booking_id = ?
             AND bg.is_primary = 1
         `,
-        [address || null, id],
+        [nextAddress, id],
       );
     }
 
@@ -1832,6 +1920,38 @@ exports.updateFullBooking = async (req, res) => {
           [ownerName, id],
         );
       }
+    }
+
+    // HAG-45 B6: Company name + GST round-trip. The new-booking path parks the
+    // company on booking_sources (and drops the GST entirely); on edit there was
+    // nowhere to persist them, so reopening the booking always showed blank
+    // company/GST. Persist both on the primary guest profile (COALESCE-guarded,
+    // only when present, mirroring owner above) and have getFullBooking read
+    // them back.
+    if (company_name !== undefined) {
+      const companyName = String(company_name ?? "").trim() || null;
+      const companyGst = String(req.body.company_gst ?? req.body.gstNumber ?? "").trim() || null;
+      await query(
+        `
+          UPDATE guest_profiles gp
+          JOIN booking_guests bg ON bg.guest_profile_id = gp.id
+          SET gp.company_name = COALESCE(?, gp.company_name),
+              gp.company_gst  = COALESCE(?, gp.company_gst)
+          WHERE bg.booking_id = ?
+            AND bg.is_primary = 1
+        `,
+        [companyName, companyGst, id],
+      );
+    }
+
+    // HAG-45 B8: the discount was destructured but only used to gate the
+    // payment branch — it was never written anywhere, so the "discount
+    // submitted but not applied" round-trip lost the value. Persist it on the
+    // bookings row; getFullBooking + remainingAmount read it back and net it
+    // against the total. (0 / absent = unchanged.)
+    if (discountAmount !== undefined) {
+      const discountNum = Math.max(Number(discountAmount) || 0, 0);
+      await query("UPDATE bookings SET discount_amount = ? WHERE id = ?", [discountNum, id]);
     }
 
     // Payments are recorded in the v4 `payments` table.
@@ -1934,19 +2054,32 @@ exports.updateFullBooking = async (req, res) => {
         const roomId = Number(room.roomId || room.id || 0);
         if (!roomNo && !roomId) continue;
 
-        // Resolve the v4 room row so we can target the right booking_rooms line.
+        // Resolve the v4 room row (id + category) so we can target the right
+        // booking_rooms line. category_id is NOT NULL on booking_rooms, so a
+        // new line must carry a valid one — take it from the inventory room.
         let resolvedRoomId = roomId;
+        let resolvedCategoryId = Number(room.categoryId || room.roomCategoryId || 0);
         if (!resolvedRoomId && roomNo) {
           const roomRows = await query(
-            "SELECT id FROM rooms WHERE CAST(room_number AS CHAR) = CAST(? AS CHAR) LIMIT 1",
+            "SELECT id, category_id FROM rooms WHERE CAST(room_number AS CHAR) = CAST(? AS CHAR) LIMIT 1",
             [roomNo],
           );
           resolvedRoomId = roomRows[0]?.id || null;
+          if (!resolvedCategoryId && roomRows[0]?.category_id) {
+            resolvedCategoryId = Number(roomRows[0].category_id);
+          }
+        }
+        if (resolvedRoomId && !resolvedCategoryId) {
+          const catRows = await query(
+            "SELECT category_id FROM rooms WHERE id = ? LIMIT 1",
+            [resolvedRoomId],
+          );
+          if (catRows[0]?.category_id) resolvedCategoryId = Number(catRows[0].category_id);
         }
 
         const target = await query(
           `
-            SELECT id FROM booking_rooms
+            SELECT id, adults, children FROM booking_rooms
             WHERE booking_id = ?
               AND (${resolvedRoomId ? "room_id = ?" : "CAST(guest_name AS CHAR) = ?"})
             ORDER BY id ASC
@@ -1958,25 +2091,72 @@ exports.updateFullBooking = async (req, res) => {
         const tariff = Number(room.tariff ?? room.rate_per_night ?? 0);
         const gst = Number(room.gst ?? 0);
         const total = Number(room.total ?? 0);
-        const adults = Number(room.adults ?? 1);
-        const children = Number(room.children ?? 0);
+        const existingRow = target[0] || null;
+        // HAG-45 B2: an edit re-PUTs the whole room list but the FE payload
+        // carries NO per-room pax, so the old `adults ?? 1` reset every room
+        // line to 1A+0C on save (and B7's aggregate followed it down). Honour
+        // an explicit pax value when one is sent; otherwise PRESERVE the stored
+        // line's counts (new line: 0, not 1).
+        const adults =
+          room.adults != null
+            ? Number(room.adults)
+            : existingRow
+              ? Number(existingRow.adults ?? 0)
+              : 0;
+        const children =
+          room.children != null
+            ? Number(room.children)
+            : existingRow
+              ? Number(existingRow.children ?? 0)
+              : 0;
 
-        if (!target.length) continue;
-
-        await query(
-          `
-            UPDATE booking_rooms
-            SET rate_per_night = ?,
-                room_charge = ?,
-                total = ?,
-                gst_percent = ?,
-                adults = ?,
-                children = ?,
-                notes = COALESCE(?, notes)
-            WHERE id = ?
-          `,
-          [tariff, tariff, total, gst, adults, children, room.mealPlan || null, target[0].id],
-        );
+        if (existingRow) {
+          await query(
+            `
+              UPDATE booking_rooms
+              SET rate_per_night = ?,
+                  room_charge = ?,
+                  total = ?,
+                  gst_percent = ?,
+                  adults = ?,
+                  children = ?,
+                  notes = COALESCE(?, notes)
+              WHERE id = ?
+            `,
+            [tariff, tariff, total, gst, adults, children, room.mealPlan || null, existingRow.id],
+          );
+        } else if (resolvedRoomId && resolvedCategoryId) {
+          // HAG-45 B3: a room ADDED to an existing booking had no booking_rooms
+          // line, and the old loop `continue`'d past it — so the added room
+          // never persisted and its pax/total silently vanished. Insert the
+          // line (recomputeBookingTotals below folds its total in).
+          const nights = room.nights != null ? Number(room.nights) : 1;
+          const lineTotal = total || tariff * nights;
+          await query(
+            `
+              INSERT INTO booking_rooms
+                (booking_id, room_id, category_id, rate_per_night, nights, room_charge, total, guest_name, adults, children, gst_percent, notes)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `,
+            [
+              id,
+              resolvedRoomId,
+              resolvedCategoryId,
+              tariff,
+              nights,
+              tariff,
+              lineTotal,
+              room.guest_name || room.guestName || null,
+              adults,
+              children,
+              gst,
+              room.mealPlan || null,
+            ],
+          );
+        }
+        // No existing line AND the room is not in the inventory (no valid
+        // room_id / category_id to satisfy the FK) — a degenerate case we
+        // cannot store, so leave it (as before) rather than fabricate a row.
       }
     }
 
@@ -2105,11 +2285,15 @@ exports.refundBooking = async (req, res) => {
     );
 
     // Mirror updateAdvance's rollup in reverse so the booking's own totals move.
+    // (HAG-45 B8: net the persisted discount so a discounted booking's balance
+    // stays consistent; discount_amount is 0 on every non-discounted row, so
+    // this is byte-identical to the old expression there.)
     const refund = Math.min(amount, advance);
     await query(
       `UPDATE bookings
        SET advance_amount = GREATEST(advance_amount - ?, 0),
-           balance_amount = GREATEST(total_amount - (advance_amount - ?), 0)
+           balance_amount = GREATEST(
+             total_amount - IFNULL(discount_amount, 0) - (advance_amount - ?), 0)
        WHERE id = ?`,
       [refund, refund, id],
     );
@@ -2200,10 +2384,13 @@ exports.updateAdvance = async (req, res) => {
     }
 
     if (advanceInserted) {
+      // HAG-45 B8: net the persisted discount in the balance rollup (0 on
+      // every non-discounted row — behavior there unchanged).
       await query(
         `UPDATE bookings
        SET advance_amount = advance_amount + ?,
-           balance_amount = GREATEST(total_amount - (advance_amount + ?), 0)
+           balance_amount = GREATEST(
+             total_amount - IFNULL(discount_amount, 0) - (advance_amount + ?), 0)
        WHERE id = ?`,
         [amount, amount, data.booking_id],
       );
