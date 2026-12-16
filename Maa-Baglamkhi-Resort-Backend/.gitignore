@@ -142,4 +142,7 @@ live_database.sql
 
 # Generated print/invoice output
 src/uploads/thermal/
-src/uploads/invoices/invoice_ADV-999999999.pdf
+# Runtime-generated invoice PDFs (regenerable test/production artifacts —
+# a root-level `src/uploads/invoices/` pattern does NOT anchor to this nested
+# path, so the 2026-12-16 debris sweep committed 122 files until this rule).
+src/uploads/invoices/
