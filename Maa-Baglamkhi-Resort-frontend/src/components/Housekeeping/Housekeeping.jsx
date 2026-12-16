@@ -1,3 +1,4 @@
+import { isClean } from "../../utils/roomStatus";
 import { useEffect, useState, useMemo, useCallback } from "react";
 import {
   FaSyncAlt,
@@ -49,7 +50,7 @@ const formatDate = (value) => {
 
 const statusPill = (status) => {
   const s = normalizeStatus(status).toLowerCase();
-  if (s.includes("clean") && !s.includes("dirty")) return { label: status, cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
+  if (isClean(s)) return { label: status, cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
   if (s.includes("dirty")) return { label: status, cls: "bg-amber-50 text-amber-700 border border-amber-200" };
   if (s.includes("progress") || s.includes("cleaning")) return { label: status, cls: "bg-violet-50 text-violet-700 border border-violet-200" };
   if (s.includes("occupied")) return { label: status, cls: "bg-blue-50 text-blue-700 border border-blue-200" };
@@ -236,7 +237,7 @@ export default function Housekeeping() {
   const completedTodayRows = useMemo(() => {
     const today = new Date().toDateString();
     return logRows.filter((room) => {
-      if (String(room.status || "").toLowerCase().includes("clean") && !String(room.status || "").toLowerCase().includes("dirty")) {
+      if (isClean(room.status)) {
         const done = room.completedAt ? new Date(room.completedAt) : null;
         return done && done.toDateString() === today;
       }
@@ -328,7 +329,7 @@ export default function Housekeeping() {
 
   const stats = useMemo(() => ({
     total:    rooms.length,
-    clean:    rooms.filter(r => String(r.status || "").toLowerCase().includes("clean") && !String(r.status || "").toLowerCase().includes("dirty")).length,
+    clean:    rooms.filter(r => isClean(r.status)).length,
     dirty:    rooms.filter(r => String(r.status || "").toLowerCase().includes("dirty")).length,
     occupied: rooms.filter(r => String(r.status || "").toLowerCase().includes("occupied")).length,
     oos:      rooms.filter(r => String(r.status || "").toLowerCase().includes("out of service") || String(r.status || "").toLowerCase().includes("block")).length,
@@ -383,8 +384,8 @@ export default function Housekeeping() {
       })
       .filter((e) => e.roomNo !== fallback)
       .sort((a, b) => {
-        const aScore = a.status.toLowerCase().includes("clean") && !a.status.toLowerCase().includes("dirty") ? 2 : a.status.toLowerCase().includes("dirty") ? 0 : 1;
-        const bScore = b.status.toLowerCase().includes("clean") && !b.status.toLowerCase().includes("dirty") ? 2 : b.status.toLowerCase().includes("dirty") ? 0 : 1;
+        const aScore = isClean(a.status) ? 2 : a.status.toLowerCase().includes("dirty") ? 0 : 1;
+        const bScore = isClean(b.status) ? 2 : b.status.toLowerCase().includes("dirty") ? 0 : 1;
         if (aScore !== bScore) return aScore - bScore;
         return String(a.roomNo).localeCompare(String(b.roomNo), undefined, { numeric: true });
       });
@@ -395,7 +396,7 @@ export default function Housekeeping() {
     return rooms
       .filter((room) => {
         const s = normalizeStatus(room.status).toLowerCase();
-        return s.includes("clean") && !s.includes("dirty") && !s.includes("progress");
+        return isClean(s) && !s.includes("progress");
       })
       .sort((a, b) => String(a.roomNo || a.roomNumber).localeCompare(String(b.roomNo || b.roomNumber), undefined, { numeric: true }));
   }, [rooms]);

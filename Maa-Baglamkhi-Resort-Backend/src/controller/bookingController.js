@@ -216,11 +216,11 @@ const bookingRoomsTotalJoin = `
 // re-save that added a room line or reset a line's pax left the aggregate
 // stale (the "5 guests across 2 rooms records 4" report). total_rooms is
 // monotonic: the edit path never deletes room lines.
-const syncBookingPaxRollup = async (bookingId) => {
+const syncBookingPaxRollup = async (bookingId, run = query) => {
   // IFNULL(SUM, 0) over the correlated subquery: with zero room lines the
   // aggregate yields one NULL-summed row -> 0, never an empty set (which
   // would 1093-error the UPDATE).
-  await query(
+  await run(
     `UPDATE bookings
        SET adults       = IFNULL((SELECT SUM(br.adults)
                                     FROM booking_rooms br
@@ -240,8 +240,8 @@ const syncBookingPaxRollup = async (bookingId) => {
 // Keep the bookings row's money rollups in sync with its room lines.
 // booking_rooms stays pre-tax (the no-double-tax invariant); this persists
 // the inclusive totals so balance_amount / total_amount stop reading 0.
-const recomputeBookingTotals = async (bookingId) => {
-  const rows = await query(
+const recomputeBookingTotals = async (bookingId, run = query) => {
+  const rows = await run(
     `SELECT
        COALESCE(SUM(total), 0) AS preTax,
        COALESCE(SUM(total * (1 + COALESCE(NULLIF(gst_percent, 0), 5) / 100)), 0) AS inclTax
@@ -257,7 +257,7 @@ const recomputeBookingTotals = async (bookingId) => {
   // still owed — the discounted payable total minus what's advanced. Netting
   // discount_amount here keeps an unpaid invoice from printing a 0/under balance
   // and keeps balance consistent with getFullBooking's remaining.
-  await query(
+  await run(
     `UPDATE bookings
        SET subtotal = ?,
            total_amount = ?,
@@ -268,7 +268,7 @@ const recomputeBookingTotals = async (bookingId) => {
     [preTax, inclTax, bookingId],
   );
   // Keep the pax/room-count rollups on the same footing (HAG-45 B7).
-  await syncBookingPaxRollup(bookingId);
+  await syncBookingPaxRollup(bookingId, run);
 };
 
 const resolveGuestName = `COALESCE(NULLIF(brg.guest_name, ''), NULLIF(pg.guest_name, ''), '')`;
@@ -1128,6 +1128,13 @@ exports.updateCompany = async (req, res) => {
       await query("UPDATE bookings SET source_id = ? WHERE id = ?", [sourceId, data.booking_id]);
     }
 
+    await query(
+      `UPDATE guest_profiles gp JOIN booking_guests bg ON bg.guest_profile_id = gp.id
+       SET gp.company_name = ?, gp.company_gst = ?
+       WHERE bg.booking_id = ? AND bg.is_primary = 1`,
+      [companyName === "Direct Booking" ? null : companyName, data.gst || data.company_gst || null, data.booking_id],
+    );
+
     if (data.address || data.city || data.state || data.pincode || data.country) {
       await query(
         `
@@ -1773,7 +1780,25 @@ exports.updateFullBooking = async (req, res) => {
         .map((item) => item.trim())
         .filter(Boolean);
 
+  let connection;
   try {
+    const query = async (sql, params = []) => (await (connection || db).query(sql, params))[0];
+    if (Array.isArray(rooms)) {
+      const seen = new Set();
+      if (!rooms.length) return res.status(400).json({message: "Select at least one room"});
+      for (const room of rooms) {
+        const number = String(room?.room_number || room?.roomNumber || "").trim();
+        const [match] = await query(number
+          ? "SELECT id, category_id, room_number FROM rooms WHERE room_number = ?"
+          : "SELECT id, category_id, room_number FROM rooms WHERE id = ?",
+          [number || Number(room?.roomId || room?.id || 0)]);
+        if (!match?.category_id || seen.has(match.id)) {
+          return res.status(400).json({message: "Select valid, distinct rooms"});
+        }
+        seen.add(match.id);
+        Object.assign(room, {roomId: match.id, categoryId: match.category_id, room_number: match.room_number});
+      }
+    }
     // OVERLAP CHECK for edit mode: validate rooms against new date range
     const roomNumbers = roomList
       .map((room) => String(room.room_number || room.roomNumber || "").trim())
@@ -1816,6 +1841,13 @@ exports.updateFullBooking = async (req, res) => {
       }
     }
 
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const locked = await query("SELECT id FROM bookings WHERE id = ? FOR UPDATE", [id]);
+    if (!locked.length) {
+      await connection.rollback();
+      return res.status(404).json({message: "Booking not found"});
+    }
     // Guest name is denormalised onto booking_rooms in v4; dates live on bookings.
     if (guest_name !== undefined) {
       await query("UPDATE booking_rooms SET guest_name = ? WHERE booking_id = ?", [
@@ -1877,7 +1909,7 @@ exports.updateFullBooking = async (req, res) => {
         );
         let sourceId = existingSource[0]?.id;
         if (!sourceId) {
-          const [inserted] = await db.query(
+          const [inserted] = await connection.query(
             "INSERT INTO booking_sources (name, type, is_active) VALUES (?, 'other', 1)",
             [sourceName],
           );
@@ -2054,35 +2086,15 @@ exports.updateFullBooking = async (req, res) => {
       }
     }
 
-    if (roomList.length) {
+    if (Array.isArray(rooms)) {
+      const keepRoomIds = [];
       for (const room of roomList) {
         const roomNo = String(room.room_number || room.roomNumber || "").trim();
         const roomId = Number(room.roomId || room.id || 0);
         if (!roomNo && !roomId) continue;
 
-        // Resolve the v4 room row (id + category) so we can target the right
-        // booking_rooms line. category_id is NOT NULL on booking_rooms, so a
-        // new line must carry a valid one — take it from the inventory room.
-        let resolvedRoomId = roomId;
-        let resolvedCategoryId = Number(room.categoryId || room.roomCategoryId || 0);
-        if (!resolvedRoomId && roomNo) {
-          const roomRows = await query(
-            "SELECT id, category_id FROM rooms WHERE CAST(room_number AS CHAR) = CAST(? AS CHAR) LIMIT 1",
-            [roomNo],
-          );
-          resolvedRoomId = roomRows[0]?.id || null;
-          if (!resolvedCategoryId && roomRows[0]?.category_id) {
-            resolvedCategoryId = Number(roomRows[0].category_id);
-          }
-        }
-        if (resolvedRoomId && !resolvedCategoryId) {
-          const catRows = await query(
-            "SELECT category_id FROM rooms WHERE id = ? LIMIT 1",
-            [resolvedRoomId],
-          );
-          if (catRows[0]?.category_id) resolvedCategoryId = Number(catRows[0].category_id);
-        }
-
+        const resolvedRoomId = roomId;
+        const resolvedCategoryId = room.categoryId;
         const target = await query(
           `
             SELECT id, adults, children FROM booking_rooms
@@ -2117,6 +2129,7 @@ exports.updateFullBooking = async (req, res) => {
               : 0;
 
         if (existingRow) {
+          keepRoomIds.push(Number(existingRow.id));
           await query(
             `
               UPDATE booking_rooms
@@ -2132,13 +2145,16 @@ exports.updateFullBooking = async (req, res) => {
             [tariff, tariff, total, gst, adults, children, room.mealPlan || null, existingRow.id],
           );
         } else if (resolvedRoomId && resolvedCategoryId) {
+          // Reject a room when its booking line cannot be confirmed. Otherwise
+          // pruning stale lines below could silently turn an invalid edit into
+          // a partial room replacement.
           // HAG-45 B3: a room ADDED to an existing booking had no booking_rooms
           // line, and the old loop `continue`'d past it — so the added room
           // never persisted and its pax/total silently vanished. Insert the
           // line (recomputeBookingTotals below folds its total in).
           const nights = room.nights != null ? Number(room.nights) : 1;
           const lineTotal = total || tariff * nights;
-          await query(
+          const inserted = await query(
             `
               INSERT INTO booking_rooms
                 (booking_id, room_id, category_id, rate_per_night, nights, room_charge, total, guest_name, adults, children, gst_percent, notes)
@@ -2152,48 +2168,28 @@ exports.updateFullBooking = async (req, res) => {
               nights,
               tariff,
               lineTotal,
-              room.guest_name || room.guestName || null,
+              room.guest_name || room.guestName || guest_name || null,
               adults,
               children,
               gst,
               room.mealPlan || null,
             ],
           );
+          const insertedId = inserted.insertId;
+          if (insertedId) keepRoomIds.push(insertedId);
+          else throw new Error(`Failed to save room ${roomNo || resolvedRoomId} on booking ${id}`);
+        } else {
+          throw new Error(`Unknown room ${roomNo || roomId} cannot be saved on booking ${id}`);
         }
-        // No existing line AND the room is not in the inventory (no valid
-        // room_id / category_id to satisfy the FK) — a degenerate case we
-        // cannot store, so leave it (as before) rather than fabricate a row.
+      }
+      if (req.body.replaceRooms === true && keepRoomIds.length === rooms.length) {
+        await query(
+          "DELETE FROM booking_rooms WHERE booking_id = ? AND id NOT IN (" + keepRoomIds.map(() => "?").join(",") + ")",
+          [id, ...keepRoomIds],
+        );
       }
     }
-
-    await recomputeBookingTotals(id);
-
-    const updatedBooking = await getBookingSummaryById(id);
-    const syncedRoomNumbers = roomList.length
-      ? roomList
-          .map((room) => String(room.room_number || room.roomNumber || "").trim())
-          .filter(Boolean)
-      : String(updatedBooking?.rooms || "")
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean);
-
-    const shouldSyncRoomState =
-      Boolean(checkIn || checkOut) && updatedBooking && isCheckedIn(updatedBooking.booking_status);
-
-    if (shouldSyncRoomState && syncedRoomNumbers.length) {
-      await Promise.all(
-        syncedRoomNumbers.map((roomNumber) =>
-          roomInventoryModel.updateRoomOperationalState({
-            roomNumber,
-            guestName: updatedBooking.guest_name || null,
-            status: "Occupied",
-            checkIn: updatedBooking.check_in || null,
-            checkOut: updatedBooking.check_out || null,
-          }),
-        ),
-      );
-    }
+    await recomputeBookingTotals(id, query);
 
     // ID proof: upsert into guest_identifications.  Unlike guest_profiles
     // (which always has exactly one primary row per booking), there may be
@@ -2229,12 +2225,45 @@ exports.updateFullBooking = async (req, res) => {
       }
     }
 
+    await connection.commit();
+    connection.release();
+    connection = null;
+    const updatedBooking = await getBookingSummaryById(id);
+    const syncedRoomNumbers = roomList.length
+      ? roomList
+          .map((room) => String(room.room_number || room.roomNumber || "").trim())
+          .filter(Boolean)
+      : String(updatedBooking?.rooms || "")
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+
+    const shouldSyncRoomState =
+      Boolean(checkIn || checkOut) && updatedBooking && isCheckedIn(updatedBooking.booking_status);
+
+    if (shouldSyncRoomState && syncedRoomNumbers.length) {
+      await Promise.all(
+        syncedRoomNumbers.map((roomNumber) =>
+          roomInventoryModel.updateRoomOperationalState({
+            roomNumber,
+            guestName: updatedBooking.guest_name || null,
+            status: "Occupied",
+            checkIn: updatedBooking.check_in || null,
+            checkOut: updatedBooking.check_out || null,
+          }),
+        ),
+      );
+    }
+
     res.json({ message: "Full Booking Updated" });
   } catch (error) {
+    if (connection) await connection.rollback();
     if (process.env.NODE_ENV !== "test") {
       console.error(error);
     }
     res.status(500).json({ message: "Full booking update failed", error: "Internal server error" });
+  } finally {
+    connection?.release();
   }
 };
 

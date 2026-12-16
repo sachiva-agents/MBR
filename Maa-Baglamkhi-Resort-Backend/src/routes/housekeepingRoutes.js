@@ -15,11 +15,11 @@ router.use(authMiddleware);
 router.get("/", roleMiddleware(READERS), ctrl.getAllRooms);
 router.get("/logs", roleMiddleware(READERS), ctrl.getLogs);
 router.get("/notifications", roleMiddleware(READERS), ctrl.getNotifications);
-router.post("/", roleMiddleware(EDITORS), ctrl.createRoom);
-router.put("/:id", roleMiddleware(EDITORS), ctrl.updateRoom);
+router.post("/", roleMiddleware(PARAMETER_EDITORS), ctrl.createRoom);
+router.put("/:id", roleMiddleware(PARAMETER_EDITORS), ctrl.updateRoom);
 router.put("/status/:id", roleMiddleware(EDITORS), ctrl.updateStatus);
 router.put("/assignee/:id", roleMiddleware(EDITORS), ctrl.updateAssignee);
-router.delete("/:id", roleMiddleware(EDITORS), ctrl.deleteRoom);
+router.delete("/:id", roleMiddleware(PARAMETER_EDITORS), ctrl.deleteRoom);
 
 router.get("/parameters", roleMiddleware(READERS), ctrl.getParameters);
 router.post("/parameters", roleMiddleware(PARAMETER_EDITORS), ctrl.saveParameters);

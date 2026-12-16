@@ -22,6 +22,7 @@ export const ROLE_HOME = {
   chef: "/chef-dashboard",
   waiter: "/restaurant-dashboard",
   staff: "/staff-dashboard",
+  cleaner: "/staff-dashboard",
 };
 
 export const ROLE_LABELS = {
@@ -34,10 +35,12 @@ export const ROLE_LABELS = {
   chef: "Chef",
   waiter: "Waiter",
   staff: "Staff",
+  cleaner: "Cleaner",
 };
 
 // Backend table name -> frontend canonical key.
 const ROLE_ALIASES = {
+  front_desk: "receptionist",
   reception: "receptionist",
   accounts: "accountant",
   account: "accountant",
@@ -55,7 +58,7 @@ export function normalizeRole(role) {
 }
 
 export function getRoleHome(role) {
-  return ROLE_HOME[normalizeRole(role)] || "/login";
+  return ROLE_HOME[normalizeRole(role)] || (role ? "/profile" : "/login");
 }
 
 export function getRoleLabel(role) {

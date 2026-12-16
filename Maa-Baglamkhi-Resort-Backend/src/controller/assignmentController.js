@@ -132,33 +132,21 @@ const mirrorCompletionToHkMessages = async (assignment) => {
   );
 };
 
-const getVisibilityContext = (req) => {
+const isManagerRole = role => ["admin","manager","reception","receptionist"].includes(role);
+const getVisibilityContext = req => {
   const actor = getRequestActor(req);
-  const ASSIGNEE_ROLES = new Set(["housekeeping", "accountant", "staff"]);
-  return {
-    actor,
-    restrictToOwnAssignments: ASSIGNEE_ROLES.has(String(actor.role || "").toLowerCase()) && actor.normalizedName,
-  };
+  return { actor, restrictToOwnAssignments: !isManagerRole(actor.role) };
 };
 
-const isAssigneeRole = (role) => ["housekeeping", "accountant", "staff"].includes(String(role || "").toLowerCase());
-const isManagerRole = (role) => ["admin", "manager", "receptionist"].includes(String(role || "").toLowerCase());
+// Legacy assignments are visible only when the old name identifies a single user.
+const ownTasks = "(assigned_to = ? OR (assigned_to IS NULL AND assigned_to_name = ? AND (SELECT COUNT(*) FROM users WHERE name = ?) = 1))";
+async function findAssignee(id, name) {
+  const matches = await query("SELECT id,name FROM users WHERE status='active' AND " +
+    (id ? "id = ?" : "name = ?") + " LIMIT 2", [id || name]);
+  if (matches.length > 1 || (id && !matches.length)) return null;
+  return matches[0] || {id:null, name};
+}
 
-// Loose name comparison: housekeeping staff are matched by display name, which
-// may differ in case, order, or spacing between the assignment and the session.
-const normalizeName = (value) =>
-  String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
-
-const namesMatch = (a, b) => {
-  const left = normalizeName(a);
-  const right = normalizeName(b);
-  if (!left || !right) return false;
-  if (left === right) return true;
-  // "Ravi Sharma" vs "Ravi Kumar Sharma" — one name contains the other
-  return left.includes(right) || right.includes(left);
-};
-
-/* ── GET ALL (with role-based filtering) ───────────────────────── */
 exports.getAll = async (req, res) => {
   const { actor, restrictToOwnAssignments } = getVisibilityContext(req);
 
@@ -168,10 +156,10 @@ exports.getAll = async (req, res) => {
     if (restrictToOwnAssignments) {
       sql = `
         SELECT * FROM housekeeping_assignments
-        WHERE assigned_to_name = ?
+        WHERE ${ownTasks}
         ORDER BY FIELD(priority,'urgent','high','normal','low'), created_at DESC
       `;
-      params = [actor.name];
+      params = [actor.id,actor.name,actor.name];
     } else {
       sql = `
         SELECT * FROM housekeeping_assignments
@@ -183,13 +171,7 @@ exports.getAll = async (req, res) => {
     const results = await query(sql, params);
     res.json(results);
   } catch (err) {
-    // Fallback if FIELD() not available
-    try {
-      const results = await query("SELECT * FROM housekeeping_assignments ORDER BY created_at DESC");
-      res.json(results);
-    } catch (err2) {
-      res.status(500).json({ message: "Database error", error: "Internal server error" });
-    }
+    return res.status(500).json({message:"Could not load assignments"});
   }
 };
 
@@ -211,9 +193,9 @@ exports.getStats = async (req, res) => {
             AND status NOT IN ('completed','verified','cancelled')
           ) AS overdue
         FROM housekeeping_assignments
-        WHERE assigned_to_name = ?
+        WHERE ${ownTasks}
       `;
-      params = [actor.name];
+      params = [actor.id,actor.name,actor.name];
     } else {
       sql = `SELECT ${base}, SUM(started_at IS NOT NULL AND started_at < NOW() AND status NOT IN ('completed','verified','cancelled')) AS overdue FROM housekeeping_assignments`;
       params = [];
@@ -284,18 +266,11 @@ exports.create = async (req, res) => {
 
   const normalizedPriority = priorityMap[String(priority || "Normal").toLowerCase()] || "normal";
   const normalizedTaskType = taskTypeMap[String(task).toLowerCase().trim()] || "other";
-  const assignedToName = String(staffName || staff_name || "").trim();
-
-  // Resolve the assignee to a user id so notification lookups by user work,
-  // not just lookups by name.
-  let assignedToId = null;
-  if (assignedToName) {
-    const staffLookup = await query("SELECT id FROM users WHERE name = ? LIMIT 1", [assignedToName]);
-    assignedToId = staffLookup?.[0]?.id ?? null;
-  }
-
-  const assignerName = String(assignedBy || assigned_by || actor.name || "").trim() || null;
-  const assignerId = assignedToName === assignerName && assignedToId ? assignedToId : actor.id;
+  const assignee = await findAssignee(req.body.assignedToId, String(staffName || staff_name || "").trim());
+  if (!assignee) return res.status(400).json({message:"Select an employee by ID"});
+  const {id:assignedToId,name:assignedToName} = assignee;
+  const assignerName = String(actor.name || assignedBy || assigned_by || "").trim() || null;
+  const assignerId = actor.id;
   const dueTimeValue = dueTime || due_time ? new Date(dueTime || due_time) : null;
 
   try {
@@ -401,11 +376,10 @@ exports.update = async (req, res) => {
     values.push(TASK_TYPE_MAP[String(task).toLowerCase().trim()] || "other");
   }
   if (staffName !== undefined || staff_name !== undefined) {
-    fields.push("assigned_to_name = ?");
-    values.push(staffName ?? staff_name);
-    const staffId = await query("SELECT id FROM users WHERE name = ? LIMIT 1", [staffName ?? staff_name]);
-    fields.push("assigned_to = ?");
-    values.push(staffId?.[0]?.id ?? null);
+    const selected = await findAssignee(req.body.assignedToId, staffName ?? staff_name);
+    if (!selected) return res.status(400).json({message:"Select an employee by ID"});
+    fields.push("assigned_to_name = ?", "assigned_to = ?");
+    values.push(selected.name, selected.id);
   }
   if (roomNumber !== undefined || room_number !== undefined) {
     fields.push("room_number = ?");
@@ -435,8 +409,8 @@ exports.update = async (req, res) => {
       return res.status(404).json({ message: "Assignment not found" });
     }
 
-    if (isAssigneeRole(actor.role) && !isManagerRole(actor.role)) {
-      const isOwnAssignment = namesMatch(existingAssignment.assigned_to_name, actor.name);
+    if (!isManagerRole(actor.role)) {
+      const isOwnAssignment = (await query("SELECT id FROM housekeeping_assignments WHERE id=? AND " + ownTasks, [id,actor.id,actor.name,actor.name])).length > 0;
       const requestedFields = Object.keys(req.body || {});
       const statusOnlyUpdate =
         requestedFields.length === 1 &&
@@ -446,7 +420,7 @@ exports.update = async (req, res) => {
         return res.status(403).json({ message: "You can only update your own assignments" });
       }
 
-      if (!statusOnlyUpdate) {
+      if (!statusOnlyUpdate || !["in_progress","completed"].includes(STATUS_MAP[String(status).toLowerCase()])) {
         return res.status(403).json({ message: "You can only update assignment status" });
       }
     }
@@ -455,7 +429,14 @@ exports.update = async (req, res) => {
     const wasCompleted = existingAssignment.status === "completed" || existingAssignment.status === "verified";
 
     values.push(id);
-    await query(`UPDATE housekeeping_assignments SET ${fields.join(", ")} WHERE id = ?`, values);
+    const restricted = !isManagerRole(actor.role);
+    if (restricted) values.push(actor.id, actor.name, actor.name);
+    const saved = await query(
+      "UPDATE housekeeping_assignments SET " + fields.join(", ") + " WHERE id = ?" +
+        (restricted ? " AND " + ownTasks + " AND status IN ('pending','in_progress')" : ""),
+      values,
+    );
+    if (!saved.affectedRows) return res.status(409).json({message:"Assignment changed. Refresh your tasks."});
 
     if (status !== undefined && newStatus !== existingAssignment.status && !wasCompleted) {
       const action = newStatus === "completed" ? "Completed" : newStatus === "cancelled" ? "Cancelled" : "Started";

@@ -19,7 +19,7 @@ const KitchenDashboard = () => {
     try {
       if (!silent) setLoading(true);
       setError("");
-      const data = await restaurantService.getKitchenOrders();
+      const data = await restaurantService.getKitchenOrders({dashboard:"today"});
       setOrders(Array.isArray(data) ? data : []);
     } catch (err) {
       setError("Kitchen dashboard data could not be loaded.");
@@ -41,7 +41,7 @@ const KitchenDashboard = () => {
     { label: "Pending Orders", value: byStatus("pending"), note: "Orders waiting for kitchen pickup.", icon: FaClipboardList, tone: "amber" },
     { label: "Preparing", value: byStatus("prepar"), note: "Orders actively being prepared.", icon: FaFire, tone: "rose" },
     { label: "Ready Orders", value: byStatus("ready"), note: "KOT items ready to dispatch.", icon: FaCheckCircle, tone: "emerald" },
-    { label: "Completed", value: byStatus("complete") + byStatus("served"), note: "Closed or fully served kitchen orders.", icon: FaUtensils, tone: "cyan" },
+    { label: "Completed", value: byStatus("complete") + byStatus("served") + byStatus("saved"), note: "Closed or fully served kitchen orders.", icon: FaUtensils, tone: "cyan" },
   ], [orders]);
 
   const insights = useMemo(() => [

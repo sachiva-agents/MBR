@@ -392,15 +392,6 @@ const Roomitem = () => {
       return;
     }
     const qty = Math.max(1, Number(form?.qty || 1));
-    const baseAmount = menuItem.price * qty;
-    const gstPercent = 5;
-    const gstAmount = Number((baseAmount * gstPercent / 100).toFixed(2));
-    const lineTotal = Number((baseAmount + gstAmount).toFixed(2));
-
-    // Get the active booking so we can post to the folio
-    const booking = getBookingForRoom(room);
-    const bookingId = booking?.bookingId || null;
-
     updateAddonForm(roomRef, { submitting: true });
     try {
       let snapshot = tokenSnapshots[roomRef];
@@ -441,33 +432,7 @@ const Roomitem = () => {
         },
       }));
 
-      // Also post to the hotel folio so it appears in FolioView.jsx for this guest.
-      // 🐛 FIX (this revision): the previous version posted `price × qty` (base
-      // amount only) to the folio — the 5% GST was only applied later at the
-      // hotel invoice level, so the on-screen Folio total and the printed
-      // invoice did not match. Now `lineTotal` already INCLUDES the mandatory
-      // 5% GST (`baseAmount + baseAmount * 5%`), and the description makes
-      // this explicit so staff can see why the folio amount is slightly more
-      // than the menu price × qty.
-      if (bookingId) {
-        try {
-          const today = new Date().toISOString().slice(0, 10);
-          await API.post(`/hotel/folio/${bookingId}`, {
-            entry_date: today,
-            entry_type: "Extra Charge",
-            category: "Room Service",
-            description: `${menuItem.name} x${qty} (incl. 5% GST)`,
-            amount: lineTotal,
-            created_by: "Room Service",
-          });
-          // Notify FolioView to reload if it's open
-          window.dispatchEvent(new Event("folioUpdated"));
-        } catch (folioErr) {
-          // Non-fatal — token item already saved, just log the folio error
-          console.warn("Folio post failed (non-fatal):", folioErr);
-        }
-      }
-
+      // Add-ons stay on the token until the cashier selects Charge To Room.
       updateAddonForm(roomRef, { open: false, menuItemId: "", qty: 1, submitting: false });
       window.dispatchEvent(new Event("tokenUpdated"));
     } catch (error) {

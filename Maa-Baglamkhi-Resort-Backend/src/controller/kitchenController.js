@@ -174,7 +174,9 @@ exports.getOrders = async (req, res) => {
       console.error("kitchen sync error (non-fatal):", syncErr.message);
     }
     const params = [];
-    let sql = "SELECT * FROM kitchen_orders WHERE COALESCE(token_status, 'Active') != 'Closed'";
+    let sql = req.query.dashboard === "today"
+      ? "SELECT * FROM kitchen_orders WHERE (COALESCE(token_status,'Active') != 'Closed' OR created_at >= CURRENT_DATE)"
+      : "SELECT * FROM kitchen_orders WHERE COALESCE(token_status,'Active') != 'Closed'";
     if (isWaiterActor(actor) && actor.name) {
       sql += " AND LOWER(COALESCE(waiter_name, '')) = LOWER(?)";
       params.push(actor.name);

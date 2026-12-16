@@ -199,3 +199,5 @@ exports.getTotals = async (req, res) => {
     res.status(500).json({ error: "Failed to get folio totals" });
   }
 };
+
+exports.ensureFolioSchema = ensureSchema;

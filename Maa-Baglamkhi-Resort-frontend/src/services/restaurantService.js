@@ -161,8 +161,8 @@ export const restaurantService = {
     return response.data;
   },
 
-  async getKitchenOrders() {
-    const response = await API.get("/kitchen/orders");
+  async getKitchenOrders(params) {
+    const response = await API.get("/kitchen/orders", { params });
     return response.data;
   },
 

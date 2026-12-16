@@ -39,8 +39,8 @@ class Permissions {
 
   async seed() {
     try {
-      const [existing] = await this.pool.execute('SELECT COUNT(*) as cnt FROM `permissions`')
-      if (existing[0] && existing[0].cnt > 0) return
+      const [existing] = await this.pool.execute('SELECT module,action FROM `permissions`')
+      const known = new Set(existing.map(p => p.module + '.' + p.action))
       const rows = [
         // --- original 19 ---
         {"module":"dashboard","action":"read"},
@@ -82,9 +82,10 @@ class Permissions {
         {"module":"zk","action":"manage"},
         {"module":"notifications","action":"manage"},
         {"module":"reports","action":"financial"},
-      ]
-      const placeholders = Array(rows.length).fill("?").join(", ")
-      const sql = 'INSERT IGNORE INTO `permissions` (`module`, `action`, `description`) VALUES (' + placeholders + ')'
+      ].filter(p => !known.has(p.module + '.' + p.action))
+      if (!rows.length) return
+      const placeholders = Array(rows.length).fill("(?,?,?)").join(", ")
+      const sql = 'INSERT IGNORE INTO `permissions` (`module`, `action`, `description`) VALUES ' + placeholders
       const vals = rows.flatMap(r => [r.module, r.action, r.description || null])
       await this.pool.execute(sql, vals)
     } catch (err) {

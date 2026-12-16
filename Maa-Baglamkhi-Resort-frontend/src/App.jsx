@@ -96,10 +96,10 @@ function isValidSession(data) {
 }
 
 const ROLES = {
-  ALL: ["admin", "manager", "receptionist", "waiter", "kitchen", "chef", "housekeeping", "accountant", "staff"],
+  ALL: ["admin", "manager", "receptionist", "waiter", "kitchen", "chef", "housekeeping", "accountant", "staff", "cleaner"],
   ADMIN_ONLY: ["admin"],
-  HOTEL: ["admin", "manager", "receptionist", "accountant", "housekeeping", "staff"],
-  RESTAURANT: ["admin", "manager", "waiter", "kitchen", "staff", "receptionist"],
+  HOTEL: ["admin", "manager", "receptionist", "accountant", "housekeeping"],
+  RESTAURANT: ["admin", "manager", "waiter", "kitchen", "chef", "receptionist"],
   KITCHEN: ["admin", "manager", "kitchen", "chef"],
   ACCOUNTS: ["admin", "manager", "accountant"],
   INVENTORY: ["admin", "manager", "kitchen", "chef", "receptionist"],
@@ -107,8 +107,8 @@ const ROLES = {
   BANQUET: ["admin", "manager", "receptionist"],
   REPORTS: ["admin", "manager", "accountant"],
   AUDIT: ["admin", "manager", "accountant"],
-  ASSIGNMENTS: ["admin", "manager", "receptionist", "housekeeping", "accountant", "staff"],
-  ASSIGNMENT_NOTIFICATIONS: ["admin", "manager", "receptionist", "housekeeping", "accountant", "staff"],
+  ASSIGNMENTS: ["admin", "manager", "receptionist", "housekeeping", "accountant", "staff", "cleaner"],
+  ASSIGNMENT_NOTIFICATIONS: ["admin", "manager", "receptionist", "housekeeping", "accountant", "staff", "cleaner"],
   CHEF_ISSUE_ADMIN: ["admin", "manager"],
   CHEF_ISSUE_SELF: ["chef", "kitchen"],
 };
@@ -286,11 +286,11 @@ function AppRoutes({ isAuthenticated, setIsAuthenticated, protect }) {
             path="/restaurant-dashboard"
             element={protect(<RestaurantDashboard />, ROLES.RESTAURANT)}
           />
-          <Route path="/staff-dashboard" element={protect(<StaffDashboard />, ["staff"])} />
+          <Route path="/staff-dashboard" element={protect(<StaffDashboard />, ["staff", "cleaner"])} />
           <Route path="/stayover" element={protect(<Stayover />, ["admin", "manager"])} />
 
           <Route path="/profile" element={protect(<Profile />, ROLES.ALL)} />
-          <Route path="/attendance" element={protect(<Attendance />, ROLES.ALL)} />
+          <Route path="/attendance" element={protect(<Attendance />, ["admin","manager","accountant"])} />
           <Route path="/zk-attendance" element={protect(<ZkAttendance />, ["admin"])} />
           <Route path="/my-attendance" element={protect(<MyAttendance />, ROLES.ALL)} />
           <Route path="/salary" element={protect(<SalaryManagement />, ["admin"])} />

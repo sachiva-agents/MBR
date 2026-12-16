@@ -78,16 +78,18 @@ class Users {
   async seedDefaults() {
     const hashedPassword = await bcrypt.hash("password", 10);
     const defaultUsers = [
-      ["Admin User", "admin@resort.com", 1],
-      ["Rajesh Manager", "manager@resort.com", 2],
-      ["Priya Reception", "reception@resort.com", 3],
-      ["CA Accounts", "accounts@resort.com", 4],
-      ["Tarun HK", "tarun@resort.com", 5],
-      ["Ramu Waiter", "waiter@resort.com", 6],
-      ["Chef Kumar", "kitchen@resort.com", 7],
+      ["Admin User", "admin@resort.com", "admin"],
+      ["Rajesh Manager", "manager@resort.com", "manager"],
+      ["Priya Reception", "reception@resort.com", "reception"],
+      ["CA Accounts", "accounts@resort.com", "accounts"],
+      ["Tarun HK", "tarun@resort.com", "housekeeping"],
+      ["Ramu Waiter", "waiter@resort.com", "waiter"],
+      ["Chef Kumar", "kitchen@resort.com", "kitchen"],
     ];
 
-    for (const [name, email, roleId] of defaultUsers) {
+    for (const [name, email, roleName] of defaultUsers) {
+      const roleId = await require("../utils/systemRoles").resolveRoleId(roleName,this.pool);
+      if (!roleId) throw new Error("Missing system role " + roleName);
       const [existing] = await this.pool.execute(
         "SELECT id FROM \`users\` WHERE LOWER(\`email\`) = LOWER(?) LIMIT 1",
         [email]

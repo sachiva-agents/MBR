@@ -4,9 +4,9 @@ const ctrl = require("../controller/assignmentController");
 const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
-const READERS = ["admin", "manager", "receptionist", "housekeeping", "accountant", "staff"];
+const READERS = ["admin", "manager", "receptionist", "cleaner", "housekeeping", "accountant", "staff"];
 const MANAGERS = ["admin", "manager", "receptionist"];
-const ASSIGNEES = ["housekeeping", "accountant", "staff"];
+const ASSIGNEES = ["cleaner", "housekeeping", "accountant", "staff"];
 
 if (typeof ctrl.bootstrap === "function") {
   router.use(ctrl.bootstrap);

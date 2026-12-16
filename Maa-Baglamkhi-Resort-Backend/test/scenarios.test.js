@@ -408,6 +408,27 @@ async function journeyCheckInOut() {
     const ciRes = await api("PUT", `/api/booking/check-in/${bIn}`, {}, T);
     s.check("S5.1 check-in = 200 (no 500)", ciRes.status === 200, `got ${ciRes.status} ${JSON.stringify(ciRes.body).slice(0, 120)}`);
 
+    const token = await api("POST", "/api/token/create", {tableNumber:roomIn, waiter:"QA"}, T);
+    const tokenId = token.body.tokenId;
+    const item = await api("POST", "/api/token/item", {tokenId, name:"Meal", qty:1, rate:1000}, T);
+    s.check("Room service order accepted", item.status === 200, JSON.stringify(item.body));
+    const splits = "/api/restaurant/split-bills";
+    const draft = {batch:true, tokenId, table:roomIn, entityType:"Room", splitCount:3,
+      subtotal:1000, gst:50, discountAmount:5, total:1045, paymentMethod:"Cash"};
+    const cash = await api("POST", splits, draft, T);
+    const folio = () => api("GET", `/api/hotel/folio/${bIn}`, null, T);
+    const before = (await folio()).body;
+    s.check("Cash splits save without posting room charges", cash.status === 201 && !before.some(e=>e.category==="Restaurant"), JSON.stringify(cash.body));
+    const charge = {...draft, billId:cash.body.billId, paymentMethod:"Charge To Room", roomNumber:roomIn, bookingId:bIn};
+    const post = body => api("POST", splits + "/charge-to-room", body, T);
+    const invalid = await post({...charge,roomNumber:roomC});
+    s.check("Reject wrong room", invalid.status === 409, JSON.stringify(invalid.body));
+    const posted = await post(charge);
+    const retry = await post(charge);
+    const charges = (await folio()).body.filter(e=>e.category==="Restaurant");
+    s.check("Single folio charge survives retry", posted.status===200 && retry.status===409 &&
+      charges.length===1 && Number(charges[0].amount)===1045, JSON.stringify(posted.body));
+
     // Check-out with the balance still open -> no 500, status consistent.
     const coRes = await api("PUT", `/api/booking/check-out/${bIn}`, {}, T);
     s.check("S5.2 check-out = 200 with open balance (no 500)", coRes.status === 200, `got ${coRes.status} ${JSON.stringify(coRes.body).slice(0, 120)}`);
@@ -1491,6 +1512,18 @@ async function journeyBookingEditRoundTrip() {
     const read2 = await api("GET", `/api/hotel/full-booking/${bookingId}`, null, T);
     const d2 = read2.body || {};
     s.check("S6b-B5b blanked email/address read back empty", d2.guest_email === "" && (d2.address || "") === "", `email=${JSON.stringify(d2.guest_email)} address=${JSON.stringify(d2.address)}`);
+    const endpoint = `/api/hotel/full-booking/${bookingId}`;
+    const line = roomNumber => ({ roomNumber, tariff: 1000, gst: 5, total: 2000 });
+    const saveRooms = rooms => api("PUT", endpoint, { rooms, replaceRooms: true }, T);
+    const invalid = await saveRooms([line(roomA), line("invalid-" + ST)]);
+    const unchanged = await api("GET", endpoint, null, T);
+    s.check("Invalid replacement preserves rooms", invalid.status === 400 && unchanged.body.rooms.length === 3);
+    const removed = await saveRooms([line(roomA), line(roomB)]);
+    const replaced = await saveRooms([line(roomA), { ...line(roomC), adults: 1 }]);
+    const saved = (await api("GET", endpoint, null, T)).body;
+    s.check("Room replacement preserves occupancy and discount", removed.status === 200 && replaced.status === 200 &&
+      saved.rooms.length === 2 && saved.rooms.some(r => r.room_number === roomC) &&
+      !saved.rooms.some(r => r.room_number === roomB) && saved.guestCapacity === 5 && Number(saved.remainingAmount) === 3000);
   } catch (e) {
     s.check("S6b journey ran without crashing", false, e.message);
   }

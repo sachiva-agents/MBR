@@ -3102,8 +3102,9 @@ const BookingFlow = () => {
           );
           const capacity =
             Number(data.guestCapacity) > 0 ? Number(data.guestCapacity) : fallbackCapacity;
-          return capacity ? String(capacity) : "";
+          return String(capacity || prefillRooms.length || 1);
         })(),
+        originalChildren: (Array.isArray(data.rooms) ? data.rooms : []).reduce((sum, room) => sum + Number(room.children || 0), 0),
         rooms: (Array.isArray(data.rooms) ? data.rooms : []).map((r) => {
           const roomNo = r.room_number || r.roomNumber || r.roomNo || "";
           const ownerCategory = categorySetup.find((c) =>
@@ -3467,11 +3468,11 @@ const BookingFlow = () => {
       );
       return false;
     }
-    if (!formData.guestCapacity.trim()) {
+    if (!Number.isSafeInteger(Number(formData.guestCapacity)) || Number(formData.guestCapacity) < Math.max(1, formData.rooms.length)) {
       showToast(
         "error",
         "Guest capacity required",
-        "Please enter the guest capacity (adults + children).",
+        "Enter a whole guest count with at least one guest per room.",
       );
       return false;
     }
@@ -3669,27 +3670,18 @@ const BookingFlow = () => {
         // down with it. Send one call per room row now that the rows exist.
         const capacity = Number(formData.guestCapacity) || 0;
         const totalRooms = formData.rooms.length || 1;
-        const adultsPerRoom = capacity
-          ? Math.max(1, Math.floor(capacity / totalRooms))
-          : 1;
+        const baseAdults = Math.floor(capacity / totalRooms);
+        const remainderAdults = capacity % totalRooms;
 
         await Promise.all(
-          formData.rooms.map((row) =>
+          formData.rooms.map((row, index) =>
             bookingAPI
               .post(`/hotel/pax/${bookingId}`, {
                 roomNumber: row.roomNo,
-                adults: adultsPerRoom,
+                adults: baseAdults + (index < remainderAdults ? 1 : 0),
                 children: 0,
                 guestCapacity: formData.guestCapacity,
                 owner: formData.owner,
-              })
-              .catch((err) => {
-                // Pax is metadata, not a room line — never fail the save for it.
-                console.warn(
-                  "Pax save failed for room",
-                  row.roomNo,
-                  err.response?.data,
-                );
               }),
           ),
         );
@@ -3701,6 +3693,26 @@ const BookingFlow = () => {
         // backend fell back to its default (Cash / ₹0). That's why a page
         // refresh always showed the OLD payment mode: it genuinely was never
         // saved. Now these fields are sent so the edit actually persists.
+        const editedRooms = formData.rooms.map(room => ({
+          ...room, adults: Number(room.adults || 0), children: Number(room.children || 0),
+        }));
+        const childCount = Math.min(Number(formData.originalChildren || 0), Number(formData.guestCapacity));
+        const distribute = (key, count) => {
+          if (editedRooms.reduce((sum, room) => sum + room[key], 0) === count) return;
+          editedRooms.forEach((room, index) => {
+            room[key] = Math.floor(count / editedRooms.length) + Number(index < count % editedRooms.length);
+          });
+        };
+        distribute("children", childCount);
+        distribute("adults", Number(formData.guestCapacity) - childCount);
+        for (const room of editedRooms) {
+          if (room.adults + room.children) continue;
+          const donor = editedRooms.find(other => other.adults + other.children > 1);
+          if (!donor) break;
+          const key = donor.adults > 1 || !donor.children ? "adults" : "children";
+          donor[key]--;
+          room[key]++;
+        }
         await bookingAPI.put(`/hotel/full-booking/${bookingId}`, {
           guest_name: guestFullName,
           // HAG-45 B5: the edit request used to omit the guest email + address
@@ -3723,7 +3735,9 @@ const BookingFlow = () => {
           // not reset each room to 1A+0C (the backend preserves the stored
           // counts when these are absent), and so a newly-added room persists
           // instead of silently vanishing.
-          rooms: formData.rooms.map((r) => ({
+          replaceRooms: true,
+          rooms: editedRooms.map((r) => ({
+            nights: stayNights,
             roomNumber: r.roomNo,
             tariff: r.price,
             gst: r.gst,
@@ -4326,10 +4340,11 @@ const BookingFlow = () => {
           0,
         )
       : roomChargesTotal * 0.05;
-    const finalTotal = roomChargesTotal + folioChargesTotal + roomsGstAmount;
+    const discount = Number(d.discountAmount ?? b.discountAmount ?? 0);
+    const finalTotal = Math.max(0, roomChargesTotal + roomsGstAmount - discount) + folioChargesTotal;
     const effectivePaid = totalPaid > 0 ? totalPaid : Number(b.paidAmount) || 0;
     const remainingAmount =
-      effectivePaid > 0 ? Math.max(finalTotal - effectivePaid, 0) : 0;
+      Math.max(finalTotal - effectivePaid, 0);
     const invoiceNo =
       d.invoice_no || d.invoiceNo || b.bookingCode || `INV-${b.bookingId}`;
     const guestName = d.guest_name || b.guest_name || "AMAR SHARMA";
@@ -4959,6 +4974,7 @@ const BookingFlow = () => {
                 <div class="row"><span>GST (CGST 2.5%)</span><span>${fmtMoney(totalCgst)}</span></div>
                 <div class="row bold"><span>Room Total</span><span>${fmtMoney(roomTotalComputed)}</span></div>
                 <div class="row"><span>Round Off Disc.</span><span>${fmtMoney(roundOff)}</span></div>
+                ${discount > 0 ? `<div class="row"><span>Discount</span><span>-${fmtMoney(discount)}</span></div>` : ""}
                 <div class="row bold"><span>Final Total</span><span>${fmtMoney(finalTotal)}</span></div>
                 <div class="row"><span>Service Total</span><span>${fmtMoney(serviceTotal)}</span></div>
               </div>
@@ -6332,7 +6348,7 @@ const BookingFlow = () => {
     );
 
     const updatedTotalAmount =
-      roomChargesTotal + folioChargesTotal + roomsGstAmount;
+      Math.max(0, roomChargesTotal + roomsGstAmount - Number(d.discountAmount ?? b.discountAmount ?? 0)) + folioChargesTotal;
 
     const advancePaid =
       Number(

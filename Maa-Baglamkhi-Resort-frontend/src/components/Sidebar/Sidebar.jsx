@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { SessionContext, permittedSection } from "../ProtectedRoute";
 import { useMemo, useEffect, useState } from "react";
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -50,6 +52,7 @@ const ROLE_LABEL_MAP = {
   chef: "Chef",
   waiter: "Waiter",
   staff: "Staff",
+  cleaner: "Cleaner",
 };
 
 // Fixed display order for grouped sections. Add more keys here if new sections are introduced.
@@ -70,7 +73,8 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
   const [expandedItem, setExpandedItem] = useState(null);
   const readyOrdersCount = useReadyOrdersCount();
 
-  const role = normalizeRole(localStorage.getItem("role"));
+  const session = useContext(SessionContext);
+  const role = normalizeRole(session?.role || localStorage.getItem("role"));
   const unreadNotificationCount = role === "waiter" ? readyOrdersCount : 0;
 
   const clearHoveredStates = () => {
@@ -238,7 +242,7 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
     ],
     chef: [
       // { id: "601c", name: "Chef Dashboard", icon: FaFire, path: "/chef-dashboard", section: "operations" },
-      // { id: "602c", name: "Kitchen Orders", icon: FaFire, path: "/kitchen", section: "operations" },
+      { id: "602c", name: "Kitchen Orders", icon: FaFire, path: "/kitchen", section: "operations" },
       { id: "602d", name: "Raw Material", icon: FaExchangeAlt, path: "/chef/inventory", section: "operations" },
       { id: "603c", name: "Inventory", icon: FaBoxes, path: "/inventory", section: "records",
         // children: [
@@ -265,7 +269,11 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
     ],
   };
 
-  const roleMenuItems = (roleMenuMap[role] || []).map((item) => ({
+  const menu = session?.custom
+    ? roleMenuMap.admin.filter(item => item.path?.split("/").length === 2 && permittedSection(session,item.path))
+    : roleMenuMap[role === "cleaner" ? "staff" : role] || [];
+  const roleMenuItems = menu.filter(item => role === "admin" || !session?.configured ||
+    permittedSection(session,item.path || "") !== false).map((item) => ({
     ...item,
     badgeCount: role === "waiter" && item.path === "/restaurant" ? readyOrdersCount : 0,
   }));

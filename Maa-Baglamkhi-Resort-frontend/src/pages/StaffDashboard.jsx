@@ -15,6 +15,7 @@ import useDashboardAutoRefresh from "../hooks/useDashboardAutoRefresh";
 const todayISO = () => localDate();
 
 const StaffDashboard = () => {
+  const cleaner = localStorage.getItem("role") === "cleaner";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attendance, setAttendance] = useState([]);
@@ -26,20 +27,17 @@ const StaffDashboard = () => {
       if (!silent) setLoading(true);
       setError("");
 
-      const name = localStorage.getItem("name");
-      const role = localStorage.getItem("role");
-
       const results = await Promise.allSettled([
         API.get("/attendance/me", { params: { date: todayISO() } }),
-        API.get(`/assignments?role=${role}&name=${encodeURIComponent(name || "")}`),
+        API.get("/assignments"),
       ]);
 
       const [attendanceRes, assignmentRes] = results;
-      setAttendance(attendanceRes.status === "fulfilled" ? (attendanceRes.value.data || []) : []);
-      setAssignments(assignmentRes.status === "fulfilled" ? assignmentRes.value.data || [] : []);
+      if (attendanceRes.status === "fulfilled") setAttendance(attendanceRes.value.data || []);
+      if (assignmentRes.status === "fulfilled") setAssignments(assignmentRes.value.data || []);
 
-      if (attendanceRes.status !== "fulfilled" && assignmentRes.status !== "fulfilled") {
-        setError("Staff dashboard data could not be loaded.");
+      if (attendanceRes.status !== "fulfilled" || assignmentRes.status !== "fulfilled") {
+        setError("Some attendance or task data could not be refreshed.");
       }
     } finally {
       if (!silent) setLoading(false);
@@ -67,10 +65,7 @@ const StaffDashboard = () => {
     };
   }, []);
 
-  const currentUserName = localStorage.getItem("name") || "Staff";
-  const myAttendance = attendance.find(
-    (item) => String(item.name || "").toLowerCase() === currentUserName.toLowerCase()
-  );
+  const myAttendance = attendance[0];
   const completedTasks = assignments.filter(
     (item) => String(item.status || "").toLowerCase() === "completed"
   ).length;
@@ -133,7 +128,7 @@ const StaffDashboard = () => {
     meta: `${assignments.length} tasks`,
     columns: [
       { key: "room_number", label: "Room" },
-      { key: "task", label: "Task" },
+      { key: "task_type", label: "Task" },
       { key: "status", label: "Status" },
       { key: "assigned_by", label: "Assigned By" },
     ],
@@ -143,12 +138,12 @@ const StaffDashboard = () => {
 
   return (
     <RoleDashboardShell
-      badge="Staff Workspace"
-      title="Staff dashboard for personal daily workflow"
-      description="Attendance, assigned work, reminders aur profile access ko staff-focused layout mein organize kiya gaya hai."
+      badge={cleaner ? "Housekeeping" : "Staff Workspace"}
+      title={cleaner ? "My cleaning assignments" : "My work and attendance"}
+      description="Open My Assignments to start a task or mark it complete."
       stats={stats}
       quickActions={[
-        { label: "My Attendance", helper: "Attendance panel kholkar current records dekhein.", route: "/attendance", icon: FaUserCheck, tone: "cyan" },
+        { label: "My Attendance", helper: "Attendance panel kholkar current records dekhein.", route: "/my-attendance", icon: FaUserCheck, tone: "cyan" },
         { label: "My Assignments", helper: "Assigned tasks aur completion flow manage karein.", route: "/assignments", icon: FaTasks, tone: "emerald" },
         { label: "My Profile", helper: "Personal profile aur account details open karein.", route: "/profile", icon: FaIdBadge, tone: "violet" },
         { label: "Announcements", helper: "Daily updates ke liye dashboard snapshot review karein.", route: "/attendance", icon: FaBell, tone: "amber" },

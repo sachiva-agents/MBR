@@ -1,5 +1,5 @@
 const db = require("../config/db");
-const folioModel = require("../models/folioModel");
+const { ensureFolioSchema } = require("./folioController");
 const { getRequestActor, isWaiterActor, namesMatch } = require("../utils/requestActor");
 
 // Resolve a payment-mode label to a payment_methods.id. Creates the row if needed.
@@ -1013,288 +1013,106 @@ const processBillPayment = async (data) => {
   }
 };
 
-const chargeBillToRoom = async (data) => {
-  const traceId = `cbr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const log = (msg, extra) =>
-    console.log(`[chargeBillToRoom ${traceId}] ${msg}`, extra !== undefined ? JSON.stringify(extra) : "");
+const failBill = (message, statusCode = 400) => {
+  throw Object.assign(new Error(message), { statusCode });
+};
 
-  log("START", {
-    billId: data?.billId,
-    roomNumber: data?.roomNumber,
-    bookingId: data?.bookingId,
-    total: data?.total,
-    splitCount: data?.splitCount,
-    splitsLen: Array.isArray(data?.splits) ? data.splits.length : 0,
-    table: data?.table,
-    tableNumber: data?.tableNumber,
-  });
+const paise = value => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) failBill("Invalid bill amount");
+  return Math.round((n + Number.EPSILON) * 100);
+};
 
-  // Ensure hotel_folio_entries table exists (schema is also bootstrapped in app.js,
-  // but we double-check here in case the server was started without that path).
-  const [folioTables] = await db.query("SHOW TABLES LIKE 'hotel_folio_entries'");
-  if (!Array.isArray(folioTables) || !folioTables.length) {
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS hotel_folio_entries (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        booking_id BIGINT UNSIGNED NOT NULL,
-        entry_date DATE NOT NULL,
-        entry_type ENUM('Room Charge','Extra Charge','Adjustment','Payment','Tax') NOT NULL DEFAULT 'Room Charge',
-        category VARCHAR(80) NULL,
-        description VARCHAR(255) NULL,
-        amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-        created_by BIGINT UNSIGNED NULL,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-    `);
-  }
-  log("folio schema ready");
-
+async function saveRestaurantBill(data, postRoom, split) {
+  const count = split ? Number(data.splitCount) : 1;
+  if (!Number.isInteger(count) || count < 1 || count > 100) failBill("Invalid split count");
+  if (postRoom) await ensureFolioSchema();
   const conn = await db.getConnection();
-  log("connection acquired");
-
   try {
     await conn.beginTransaction();
-    log("transaction started");
-
-    let billId = Number(data.billId || 0) || null;
-    let billRow = null;
-
+    const rows = async (sql, args) => (await conn.query(sql, args))[0];
+    const tokenId = Number(data.tokenId) || null;
+    if (!data.billId && !tokenId) failBill("Generate a bill before saving");
+    if (tokenId) {
+      const [token] = await rows("SELECT status, table_number FROM tokens WHERE id=? FOR UPDATE", [tokenId]);
+      if (token?.status !== "active" || String(token.table_number) !== String(data.table || data.tableNumber))
+        failBill("Order changed. Refresh the payment board.", 409);
+    }
+    const [bill] = await rows(data.billId
+      ? "SELECT * FROM bills WHERE id=? FOR UPDATE"
+      : "SELECT * FROM bills WHERE token_id=? FOR UPDATE", [data.billId || tokenId]);
+    if (data.billId && !bill) failBill("Bill not found", 404);
+    if (bill && (bill.payment_status !== "unpaid" || bill.folio_entry_id || Number(bill.paid_amount) > 0 ||
+        (tokenId && Number(bill.token_id) !== tokenId))) failBill("Bill already settled or changed", 409);
+    const table = bill?.table_number || data.table || data.tableNumber;
+    const entity = bill?.entity_type || data.entityType || "Table";
+    const subtotal = paise(data.subtotal ?? bill?.subtotal);
+    const tax = paise(data.gst ?? bill?.tax_amount ?? 0);
+    const fee = paise(data.serviceCharge ?? bill?.service_charge ?? 0);
+    const discount = paise(data.discountAmount ?? bill?.discount_amount ?? 0);
+    const total = subtotal + tax + fee - discount;
+    if (!table || total <= 0 || (data.total != null && Math.abs(paise(data.total) - total) > 1))
+      failBill("Check the bill total before saving");
+    let billId = bill?.id;
     if (billId) {
-      log("looking up existing bill", { billId });
-      const [existingBills] = await conn.query("SELECT * FROM bills WHERE id = ? LIMIT 1 FOR UPDATE", [billId]);
-      billRow = existingBills?.[0] || null;
-      log("existing bill lookup done", { found: !!billRow, invoiceStatus: billRow?.invoiceStatus });
+      const payments = await rows("SELECT id FROM payments WHERE bill_id=? AND status='completed' LIMIT 1 FOR UPDATE", [billId]);
+      if (payments.length) failBill("Bill already has a payment", 409);
+      await rows("UPDATE bills SET subtotal=?,tax_amount=?,service_charge=?,discount_amount=?,total=?,split_count=? WHERE id=?",
+        [subtotal/100, tax/100, fee/100, discount/100, total/100, split ? count : bill.split_count, billId]);
+    } else {
+      const created = await rows(
+        `INSERT INTO bills (table_number,token_id,entity_type,waiter_name,customer_name,phone,subtotal,tax_amount,service_charge,discount_amount,total,split_count,payment_status)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'unpaid')`,
+        [table, tokenId, entity, data.waiterName || null, data.customerName || null, data.phone || null,
+         subtotal/100, tax/100, fee/100, discount/100, total/100, count]);
+      billId = created.insertId;
     }
-
-    if (!billRow) {
-      log("creating new bill record");
-      billId = await createRestaurantBill({
-        table: data.table || data.tableNumber,
-        tokenId: data.tokenId || null,
-        entityType: data.entityType || "Table",
-        waiterName: data.waiterName || null,
-        customerName: data.customerName || "",
-        phone: data.phone || "",
-        subtotal: Number(data.subtotal || 0),
-        serviceCharge: Number(data.serviceCharge || 0),
-        gst: Number(data.gst || 0),
-        total: Number(data.total || 0),
-        discountAmount: Number(data.discountAmount || data.discount || 0),
-        paymentMethod: data.paymentMethod || null,
-        invoiceStatus: "Posted To Room",
-        splitNo: data.splitNo || null,
-        splitCount: data.splitCount || null,
-      }).then(r => r.insertId);
-
-      const [createdBills] = await conn.query("SELECT * FROM bills WHERE id = ? LIMIT 1", [billId]);
-      billRow = createdBills?.[0] || null;
-      log("new bill created", { billId, found: !!billRow });
+    if (split) {
+      // Only unpaid bills reach here. Re-saving replaces the entire draft.
+      await rows("DELETE FROM restaurant_split_bills WHERE bill_id=?", [billId]);
+      const share = (amount, i) => (Math.floor(amount/count) + Number(i < amount%count))/100;
+      const items = JSON.stringify(data.items || []);
+      const parts = Array.from({length: count}, (_, i) => [
+        billId, table, entity, "Split " + (i+1), i+1, count, share(subtotal,i), share(tax,i),
+        share(total,i), postRoom ? "Charge To Room" : data.paymentMethod || null, items,
+      ]);
+      await rows(`INSERT INTO restaurant_split_bills
+        (bill_id,table_number,entity_type,split_label,split_no,split_count,subtotal,gst,total,payment_method,items_json)
+        VALUES ?`, [parts]);
     }
-
-    if (!billRow) {
-      const error = new Error("Bill not found after create");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const currentStatus = String(billRow.payment_status || "").toLowerCase();
-    if (currentStatus === "paid") {
-      const error = new Error("Bill already settled");
-      error.statusCode = 409;
-      throw error;
-    }
-
-    // Same lagging-status hazard as the direct-pay path: a completed payment
-    // row on this bill means it is settled even when payment_status was not
-    // updated (deleted/recreated bills). Block re-charging.
-    const [completedPayments] = await conn.query(
-      `SELECT COUNT(*) AS n FROM ${paymentsTableName} WHERE bill_id = ? AND status = 'completed'`,
-      [billId],
-    );
-    if (Number(completedPayments?.[0]?.n || 0) > 0) {
-      const error = new Error("Bill already settled");
-      error.statusCode = 409;
-      throw error;
-    }
-
-    const roomNumber = String(data.roomNumber || data.room || "").trim();
-    const targetBookingId = Number(data.bookingId || billRow.room_booking_id || 0) || null;
-
-    let bookingRow = null;
-    if (targetBookingId) {
-      try {
-        const [guestRows] = await conn.query(
-          "SELECT id, booking_code, guest_name, booking_status FROM guests WHERE id = ? LIMIT 1",
-          [targetBookingId],
-        );
-        bookingRow = guestRows?.[0] || null;
-      } catch {
-        bookingRow = null;
+    const result = {billId, total: total/100};
+    if (postRoom) {
+      const room = String(data.roomNumber || "").trim();
+      const matches = await rows(`SELECT b.id,b.booking_code,br.guest_name FROM bookings b
+        JOIN booking_rooms br ON br.booking_id=b.id JOIN rooms r ON r.id=br.room_id
+        WHERE b.status='checked_in' AND r.room_number=? AND (? IS NULL OR b.id=?) FOR UPDATE`,
+        [room, data.bookingId || null, data.bookingId || null]);
+      if (matches.length !== 1) failBill("Select a checked-in guest for this room", 409);
+      const guest = matches[0];
+      const entry = await rows(`INSERT INTO hotel_folio_entries
+        (booking_id,entry_date,entry_type,category,description,amount,created_by)
+        VALUES (?,CURRENT_DATE,'Extra Charge','Restaurant',?,?,?)`,
+        [guest.id, "Restaurant - " + table + " (Bill #" + billId + ")", total/100, data.actorId || null]);
+      // The money is collected at hotel settlement. No restaurant cash receipt here.
+      await rows(`UPDATE bills SET payment_status='paid',payment_method='credit',paid_at=NOW(),
+        room_booking_id=?,room_booking_code=?,folio_entry_id=? WHERE id=?`,
+        [guest.id,guest.booking_code,entry.insertId,billId]);
+      if (bill?.token_id || tokenId) {
+        await rows("UPDATE tokens SET status='completed' WHERE id=? AND status='active'", [bill?.token_id || tokenId]);
+        await rows("UPDATE orders SET status='completed' WHERE token_id=? AND status='pending'", [bill?.token_id || tokenId]);
       }
+      Object.assign(result, {bookingId:guest.id,bookingCode:guest.booking_code,guestName:guest.guest_name,
+        roomNumber:room,folioEntryId:entry.insertId});
     }
-
-    if (!bookingRow && roomNumber) {
-      try {
-        const [tariffRows] = await conn.query(
-          `
-            SELECT g.id AS bookingId, g.booking_code, g.guest_name, g.booking_status
-            FROM guests g
-            INNER JOIN room_tariff rt ON rt.booking_id = g.id
-            WHERE CAST(rt.room_number AS CHAR) = CAST(? AS CHAR)
-              AND LOWER(COALESCE(g.booking_status, 'confirmed')) NOT IN ('checked out', 'cancelled')
-            ORDER BY
-              CASE
-                WHEN LOWER(COALESCE(g.booking_status, '')) LIKE '%checked in%' THEN 0
-                WHEN LOWER(COALESCE(g.booking_status, '')) LIKE '%occupied%' THEN 1
-                WHEN LOWER(COALESCE(g.booking_status, '')) LIKE '%in house%' THEN 2
-                ELSE 3
-              END,
-              g.id DESC
-            LIMIT 1
-          `,
-          [roomNumber],
-        );
-        bookingRow = tariffRows?.[0] || null;
-      } catch {
-        bookingRow = null;
-      }
-    }
-
-    // Fresh v4 DBs hold bookings/booking_rooms, not guests/room_tariff.
-    if (!bookingRow) {
-      try {
-        const [modernRows] = await conn.query(
-          `
-            SELECT b.id AS bookingId, b.booking_code, b.status AS booking_status
-            FROM bookings b
-            INNER JOIN booking_rooms br ON br.booking_id = b.id
-            WHERE CAST(br.room_number AS CHAR) = CAST(? AS CHAR)
-              AND b.status IN ('checked_in', 'confirmed', 'reserved')
-              ${targetBookingId ? "AND b.id = ?" : ""}
-            ORDER BY b.id DESC
-            LIMIT 1
-          `,
-          targetBookingId ? [roomNumber, targetBookingId] : [roomNumber],
-        );
-        bookingRow = modernRows?.[0] || null;
-        if (bookingRow && !bookingRow.guest_name) bookingRow.guest_name = "";
-        if (bookingRow && !bookingRow.booking_code) bookingRow.booking_code = "";
-      } catch {
-        bookingRow = null;
-      }
-    }
-
-    if (!bookingRow) {
-      const error = new Error("No active booking found for this room");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const resolvedBookingId = Number(bookingRow.bookingId || bookingRow.id);
-    const bookingCode = bookingRow.booking_code || "";
-    const guestName = bookingRow.guest_name || "";
-
-    const folioEntryId = await folioModel.createFolioEntry({
-      bookingId: resolvedBookingId,
-      description: `Restaurant - ${billRow.table_number || "Table"} (Bill #${billId})`,
-      amount: Number(billRow.total || data.total || 0),
-      entryType: "Extra Charge",
-      category: "Restaurant",
-      createdBy: "Restaurant",
-    });
-
-    const [paymentResult] = await conn.query(
-      `
-        INSERT INTO ${paymentsTableName} (bill_id, amount, payment_method_id, payment_type, status, received_by, created_at)
-        VALUES (?, ?, ?, 'payment', 'completed', ?, NOW())
-      `,
-      [
-        Number(billId),
-        Number(billRow.total || data.total || 0),
-        await resolvePaymentMethodId(normalizePaymentMethod(data.paymentMethod || billRow.payment_method || "Cash")),
-        data.user?.id || billRow.created_by || null,
-      ],
-    );
-
-    const [accountResult] = await conn.query(
-      `
-        INSERT INTO accounts_transactions (date, type, department, description, amount, payment_mode, source_module)
-        VALUES (?, 'Income', 'Restaurant', ?, ?, ?, ?)
-      `,
-      [
-        new Date().toISOString().slice(0, 10),
-        `Restaurant bill posted to room ${roomNumber} - Bill #${billId}`,
-        Number(billRow.total || data.total || 0),
-        data.paymentMethod || "Credit",
-        "restaurant",
-      ],
-    );
-
-    await conn.query(
-      `
-        UPDATE bills
-        SET payment_status='paid',
-            payment_method=?,
-            paid_at=NOW(),
-            room_booking_id=?,
-            room_booking_code=?,
-            folio_entry_id=?
-        WHERE id=?
-      `,
-      [
-        normalizePaymentMethod(data.paymentMethod || billRow.payment_method || "Credit"),
-        resolvedBookingId,
-        bookingCode,
-        folioEntryId,
-        billId,
-      ],
-    );
-
-    await syncLegacyRestaurantBill(conn, billId);
-
-    if (billRow.table_number) {
-      await conn.query(
-        "UPDATE tokens SET status='completed' WHERE table_number=? AND status='active'",
-        [billRow.table_number],
-      );
-
-      await conn.query(
-        "UPDATE orders SET status='completed' WHERE table_number=? AND status='pending'",
-        [billRow.table_number],
-      );
-    }
-
     await conn.commit();
-
-    log("charge complete", {
-      billId,
-      bookingId: resolvedBookingId,
-      folioEntryId,
-      paymentId: paymentResult.insertId,
-      accountTransactionId: accountResult.insertId,
-    });
-
-    return {
-      billId,
-      bookingId: resolvedBookingId,
-      bookingCode,
-      guestName,
-      roomNumber,
-      folioEntryId,
-      paymentId: paymentResult.insertId,
-      accountTransactionId: accountResult.insertId,
-      postedAt: new Date().toISOString(),
-    };
+    return result;
   } catch (error) {
     await conn.rollback();
-    log("charge ERROR", { message: error?.message, sqlMessage: error?.sqlMessage });
     throw error;
   } finally {
     conn.release();
   }
-};
-
+}
 exports.createBill = async (req, res) => {
   try {
     const actor = getRequestActor(req);
@@ -1564,10 +1382,9 @@ exports.chargeBillToRoom = async (req, res) => {
   }
 
   try {
-    const result = await chargeBillToRoom({
-      ...req.body,
-      billId,
-    });
+    const split = req.path.includes("split-bills");
+    if (split && !req.body.batch) return res.status(400).json({message:"Submit the complete bill together"});
+    const result = await saveRestaurantBill({...req.body, billId, actorId:req.user?.id}, true, split);
 
     res.json({
       message: "Bill posted to room successfully",
@@ -1659,6 +1476,14 @@ exports.reviewItemActionRequest = async (req, res) => {
 };
 
 exports.createSplitBill = async (req, res) => {
+  if (req.body.batch) {
+    try {
+      if (req.body.paymentMethod === "Charge To Room") failBill("Select a room to charge");
+      return res.status(201).json(await saveRestaurantBill(req.body, false, true));
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({message: err.statusCode ? err.message : "Split save failed"});
+    }
+  }
   const traceId = `csb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   console.log(`[createSplitBill ${traceId}] request body keys:`, Object.keys(req.body || {}));
   console.log(`[createSplitBill ${traceId}] tableNumber:`, req.body?.tableNumber, "splitLabel:", req.body?.splitLabel, "splitNo:", req.body?.splitNo, "splitCount:", req.body?.splitCount);

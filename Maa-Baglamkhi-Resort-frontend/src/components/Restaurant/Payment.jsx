@@ -1162,20 +1162,21 @@ const Payment = ({
   }, [invoice, selectedItemIndex]);
 
   const splitPreview = useMemo(() => {
-    const count = Math.max(1, Number(splitCount || 1));
-    const evenSubtotal = Number(invoice?.subtotal || 0) / count;
-    const evenTax = Number(invoice?.gst || 0) / count;
-    const evenServiceCharge = Number(serviceCharge || 0) / count;
-    const evenTotal = Math.max(0, Number(invoice?.subtotal || 0) + Number(invoice?.gst || 0) + Number(serviceCharge || 0) - Number(discountAmount || 0)) / count;
-
+    const count = Math.min(10, Math.max(1, Math.trunc(Number(splitCount) || 1)));
+    const cents = value => Math.round((Number(value || 0) + Number.EPSILON) * 100);
+    const subtotal = cents(invoice?.subtotal);
+    const tax = cents(invoice?.gst);
+    const fee = cents(serviceCharge);
+    const total = Math.max(0, subtotal + tax + fee - cents(discountAmount));
+    const share = (amount, i) => (Math.floor(amount / count) + Number(i < amount % count)) / 100;
     return Array.from({ length: count }, (_, index) => ({
       splitLabel: `Split ${index + 1}`,
       splitNo: index + 1,
       splitCount: count,
-      subtotal: evenSubtotal,
-      gst: evenTax,
-      serviceCharge: evenServiceCharge,
-      total: evenTotal,
+      subtotal: share(subtotal, index),
+      gst: share(tax, index),
+      serviceCharge: share(fee, index),
+      total: share(total, index),
     }));
   }, [discountAmount, invoice, serviceCharge, splitCount]);
 
@@ -1221,9 +1222,7 @@ const Payment = ({
     });
   }, [chargeableRooms, roomChargeQuery]);
   const isRoomChargeMode = paymentMethod === "Charge To Room";
-  const isRoomEntity = String(entityType || "").toLowerCase() === "room";
-  // Split bills should go to folio if: (1) Charge To Room mode with room selected, OR (2) Room entity type with active booking
-  const shouldPostSplitToFolio = isRoomChargeMode || isRoomEntity;
+  const shouldPostSplitToFolio = isRoomChargeMode;
   const waiterDiscountLocked = actor.isWaiter;
   const canChargeToRoom = chargeableRooms.length > 0;
 
@@ -1396,7 +1395,7 @@ const recalculateInvoiceTotals = (items) => {
   };
 
   const handleSplitCountChange = (value) => {
-    const normalized = Math.max(1, Number(value || 1));
+    const normalized = Math.min(10, Math.max(1, Math.trunc(Number(value) || 1)));
     setSplitCount(normalized);
     saveInvoiceState({ personCount: normalized, splitCount: normalized });
   };
@@ -1861,99 +1860,32 @@ const recalculateInvoiceTotals = (items) => {
     try {
       setSubmitting(true);
 
+      const payload = {
+        ...(shouldPostSplitToFolio ? buildRoomChargePayload() : buildBillPayload()),
+        batch: true,
+        splitCount: splitPreview.length,
+        items: invoice.items || [],
+      };
+      const result = shouldPostSplitToFolio
+        ? await restaurantService.chargeSplitBillToRoom(payload)
+        : await restaurantService.createSplitBill(payload);
+      setGeneratedBill({
+        ...payload, id: result.billId,
+        invoiceStatus: shouldPostSplitToFolio ? "Posted To Room" : "Generated",
+      });
       if (shouldPostSplitToFolio) {
-        // Determine which room to charge
-        let targetRoom = null;
-
-        if (isRoomChargeMode && selectedChargeRoom) {
-          // Table with "Charge To Room" mode - use selected room
-          targetRoom = selectedChargeRoom;
-        } else if (isRoomEntity && invoice.table) {
-          // Room entity type - use invoice's room and booking info directly
-          targetRoom = {
-            roomNumber: invoice.table,
-            bookingId: invoice.bookingId || null,
-            bookingCode: invoice.bookingCode || "",
-          };
-        }
-
-        if (!targetRoom?.roomNumber) {
-          setFolioResult({
-            show: true,
-            success: false,
-            message: "Room number nahi mila. Room charge ke liye room select kijiye.",
-            roomNumber: "",
-          });
-          setSubmitting(false);
-          return;
-        }
-
-        // Save split bills AND post each split to room folio
-        const roomChargePromises = splitPreview.map((split) =>
-          Promise.all([
-            restaurantService.createSplitBill({
-              billId: generatedBill?.id || invoice.billId || null,
-              tableNumber: invoice.table,
-              entityType,
-              splitLabel: split.splitLabel,
-              splitNo: split.splitNo,
-              splitCount: split.splitCount,
-              subtotal: split.subtotal,
-              gst: split.gst,
-              total: split.total,
-              paymentMethod: "Charge To Room",
-              items: invoice.items || [],
-            }),
-            restaurantService.chargeSplitBillToRoom({
-              roomNumber: targetRoom.roomNumber,
-              bookingId: targetRoom.bookingId || invoice.bookingId || null,
-              splits: [split],
-              tableNumber: invoice.table,
-              billId: generatedBill?.id || invoice.billId || null,
-              splitCount: split.splitCount,
-              entityType,
-            }),
-          ]),
-        );
-
-        await Promise.all(roomChargePromises);
-        // Dispatch event to refresh folio view
         window.dispatchEvent(new Event("folioUpdated"));
         window.dispatchEvent(new Event("tokenUpdated"));
-
-        // Show success popup
-        setFolioResult({
-          show: true,
-          success: true,
-          message: `Split bills Room ${targetRoom.roomNumber} ke folio me add ho gaye! Total ${splitPreview.length} split(s) posted.`,
-          roomNumber: targetRoom.roomNumber,
-        });
-      } else {
-        await Promise.all(
-          splitPreview.map((split) =>
-            restaurantService.createSplitBill({
-              billId: generatedBill?.id || invoice.billId || null,
-              tableNumber: invoice.table,
-              entityType,
-              splitLabel: split.splitLabel,
-              splitNo: split.splitNo,
-              splitCount: split.splitCount,
-              subtotal: split.subtotal,
-              gst: split.gst,
-              total: split.total,
-              paymentMethod,
-              items: invoice.items || [],
-            }),
-          ),
-        );
-        // Show success popup
-        setFolioResult({
-          show: true,
-          success: true,
-          message: `Split bill saved successfully! Total ${splitPreview.length} split(s) created.`,
-          roomNumber: "",
-        });
       }
+      setFolioResult({
+        show: true, success: true,
+        message: shouldPostSplitToFolio
+          ? `Bill posted to room ${result.roomNumber}.`
+          : `Saved ${splitPreview.length} splits.`,
+        roomNumber: result.roomNumber || "",
+        bookingId: result.bookingId,
+        bookingCode: result.bookingCode,
+      });
     } catch (error) {
       console.error("Split bill error:", error);
       const errorMsg = error.response?.data?.message || error.message || "Unknown error";
@@ -2046,14 +1978,14 @@ const recalculateInvoiceTotals = (items) => {
               >
                 OK
               </button>
-              {folioResult.success && (
+              {folioResult.success && folioResult.bookingId && (
                 <button
                   onClick={() => {
                     setFolioResult({ ...folioResult, show: false });
                     // Open folio popup
-                    if (folioResult.roomNumber && invoice?.bookingId) {
-                      setFolioBookingId(invoice.bookingId);
-                      setFolioBookingCode(invoice.bookingCode || "");
+                    if (folioResult.bookingId) {
+                      setFolioBookingId(folioResult.bookingId);
+                      setFolioBookingCode(folioResult.bookingCode || "");
                       setShowFolioPopup(true);
                     }
                   }}
@@ -2874,7 +2806,7 @@ const recalculateInvoiceTotals = (items) => {
                       />
                       <button
                         onClick={handleCreateSplitBill}
-                        disabled={submitting || (isRoomChargeMode && !selectedChargeRoom)}
+                        disabled={submitting || isCurrentBillPaid || isCurrentBillPostedToRoom || (isRoomChargeMode && !selectedChargeRoom)}
                         className="h-[50px] w-full flex-1 rounded-xl bg-gradient-to-r from-blue-900 via-blue-700 to-sky-500 px-4 text-[15px] font-bold text-white shadow-[0_10px_26px_-10px_rgba(30,64,175,0.55)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 sm:h-[56px] sm:text-[17px]"
                       >
                         {shouldPostSplitToFolio ? "Post To Folio" : "Save Split Bill"}

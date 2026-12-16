@@ -488,6 +488,7 @@ const AccountsModuleCard = ({
                   </td>
                 ))}
                 <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                  {row.readOnly ? <span className="text-xs text-slate-500">Read only</span> : (
                   <div className="inline-flex items-center gap-1.5 justify-end">
                     <button
                       type="button"
@@ -503,7 +504,7 @@ const AccountsModuleCard = ({
                     >
                       Delete
                     </button>
-                  </div>
+                  </div>)}
                 </td>
               </tr>
             ))}

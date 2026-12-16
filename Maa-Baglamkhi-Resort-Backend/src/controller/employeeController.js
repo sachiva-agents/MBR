@@ -2,53 +2,12 @@ const db = require("../config/db");
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 
-const ROLE_NAME_TO_ID = {
-  admin: 1,
-  manager: 2,
-  reception: 3,
-  accounts: 4,
-  housekeeping: 5,
-  waiter: 6,
-  kitchen: 7,
-};
-
-// `staff` is a generic label, not a real row in `roles`. Map it to the
-// least-privileged real role so a mislabelled account cannot gain access.
-const STAFF_ROLE_ID = 3;
+const { normalizeRoleName, resolveRoleId } = require("../utils/systemRoles");
 
 function generateTempPassword() {
   // 12-char alphanumeric (upper + lower + digits). Not returned in the API
   // response — the employee receives it via a separate channel (SMS/email).
   return crypto.randomBytes(9).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 12);
-}
-
-function normalizeRoleName(raw) {
-  const base = String(raw == null ? "" : raw).trim().toLowerCase();
-  if (base === "receptionist") return "reception";
-  if (base === "accountant") return "accounts";
-  if (base === "staff") return String(STAFF_ROLE_ID);
-  return base;
-}
-
-function resolveRoleId(raw) {
-  if (Number.isInteger(raw) && raw > 0) return raw;
-  const base = String(raw == null ? "" : raw).trim().toLowerCase();
-  if (base in ROLE_NAME_TO_ID) return ROLE_NAME_TO_ID[base];
-  const asNumber = Number(base);
-  if (Number.isInteger(asNumber) && asNumber > 0) return asNumber;
-  return STAFF_ROLE_ID;
-}
-
-function resolveRoleName(roleId, name) {
-  if (name) return name;
-  if (String(roleId) === "1") return "admin";
-  if (String(roleId) === "2") return "manager";
-  if (String(roleId) === "3") return "reception";
-  if (String(roleId) === "4") return "accounts";
-  if (String(roleId) === "5") return "housekeeping";
-  if (String(roleId) === "6") return "waiter";
-  if (String(roleId) === "7") return "kitchen";
-  return "staff";
 }
 
 const EMPLOYEE_COLUMNS = [
@@ -131,7 +90,8 @@ async function nextEmployeeCodeOn(connection) {
 // duplicate and FK failures stay distinguishable.
 async function createUserRecordTx(connection, { name, email, password, role, phone, department, designation, baseSalary }) {
   const hashedPassword = await bcrypt.hash(password, 10);
-  const roleId = resolveRoleId(role);
+  const roleId = await resolveRoleId(role, connection);
+  if (!roleId) throw new Error("Unknown employee role");
 
   const [userHeader] = await connection.query(
     "INSERT INTO users (name, email, password_hash, role_id, phone, status) VALUES (?, ?, ?, ?, ?, 'active')",
@@ -210,7 +170,7 @@ exports.createEmployee = async (req, res) => {
   if (!name) {
     return res.status(400).json({ message: "Employee name is required" });
   }
-  if (!role) {
+  if (!role || !(await resolveRoleId(role))) {
     return res.status(400).json({ message: "Role is required" });
   }
   if (email) {
@@ -333,21 +293,23 @@ exports.updateEmployee = async (req, res) => {
   if (!id) return res.status(400).json({ message: "Employee id required" });
 
   try {
+    const nextRoleId = body.role === undefined ? null : await resolveRoleId(body.role);
+    if (body.role !== undefined && !nextRoleId) return res.status(400).json({message:"Unknown role"});
     let [empRows] = await db.query("SELECT id, user_id FROM employees WHERE id = ? LIMIT 1", [id]);
     if (!empRows || !empRows[0]) {
       const [userRows] = await db.query("SELECT id FROM users WHERE id = ? LIMIT 1", [id]);
       if (!userRows || !userRows[0]) {
         return res.status(404).json({ message: "Employee not found" });
       }
-      empRows = await db.query("SELECT id, user_id FROM employees WHERE user_id = ? LIMIT 1", [id]);
+      [empRows] = await db.query("SELECT id, user_id FROM employees WHERE user_id = ? LIMIT 1", [id]);
     }
-    const employee = empRows && empRows[0];
+    let employee = empRows && empRows[0];
     if (!employee) {
       const ensured = await ensureEmployeeForUser(id);
       if (!ensured) return res.status(404).json({ message: "Employee not found" });
-      empRows = await db.query("SELECT id, user_id FROM employees WHERE id = ? LIMIT 1", [ensured]);
-      const retried = empRows && empRows[0];
-      if (!retried) return res.status(404).json({ message: "Employee not found" });
+      [empRows] = await db.query("SELECT id, user_id FROM employees WHERE id = ? LIMIT 1", [ensured]);
+      employee = empRows[0];
+      if (!employee) return res.status(404).json({ message: "Employee not found" });
     }
     const empId = employee.id;
     const userId = employee.user_id;
@@ -427,7 +389,7 @@ exports.updateEmployee = async (req, res) => {
       }
       if (body.role !== undefined) {
         userAssignments.push("role_id = ?");
-        userValues.push(resolveRoleId(body.role));
+        userValues.push(nextRoleId);
       }
       if (body.status !== undefined) {
         userAssignments.push("status = ?");
@@ -438,6 +400,9 @@ exports.updateEmployee = async (req, res) => {
         userValues.push(await bcrypt.hash(String(body.password), 10));
       }
       if (userAssignments.length) {
+        if (body.password || body.status === "inactive" || body.role !== undefined) {
+          userAssignments.unshift("session_version = session_version + 1");
+        }
         userAssignments.push("updated_at = NOW()");
         userValues.push(userId);
         await db.query(`UPDATE users SET ${userAssignments.join(", ")} WHERE id = ?`, userValues);
@@ -464,7 +429,7 @@ exports.deactivateEmployee = async (req, res) => {
     if (!empRows || !empRows[0]) {
       const [userRows] = await db.query("SELECT id FROM users WHERE id = ? LIMIT 1", [id]);
       if (!userRows || !userRows[0]) return res.status(404).json({ message: "Employee not found" });
-      empRows = await db.query("SELECT id, user_id FROM employees WHERE user_id = ? LIMIT 1", [id]);
+      [empRows] = await db.query("SELECT id, user_id FROM employees WHERE user_id = ? LIMIT 1", [id]);
     }
     const employee = empRows && empRows[0];
     if (!employee) return res.status(404).json({ message: "Employee not found" });
@@ -475,7 +440,7 @@ exports.deactivateEmployee = async (req, res) => {
 
     await db.query("UPDATE employees SET is_active = 0, updated_at = NOW() WHERE id = ?", [employee.id]);
     if (employee.user_id) {
-      await db.query("UPDATE users SET status = 'inactive', updated_at = NOW() WHERE id = ?", [
+      await db.query("UPDATE users SET status = 'inactive', session_version = session_version + 1, updated_at = NOW() WHERE id = ?", [
         employee.user_id,
       ]);
     }

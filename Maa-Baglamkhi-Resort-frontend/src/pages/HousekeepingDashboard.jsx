@@ -50,9 +50,10 @@ const roomTypeLabel = (value) =>
 
 const fallback = "--";
 
+import { isClean } from "../utils/roomStatus";
 const statusPill = (status) => {
   const s = normalizeStatus(status).toLowerCase();
-  if (s.includes("clean") && !s.includes("dirty")) return { label: status, cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
+  if (isClean(s)) return { label: status, cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
   if (s.includes("dirty")) return { label: status, cls: "bg-amber-50 text-amber-700 border border-amber-200" };
   if (s.includes("progress") || s.includes("cleaning")) return { label: status, cls: "bg-violet-50 text-violet-700 border border-violet-200" };
   if (s.includes("occupied")) return { label: status, cls: "bg-rose-50 text-rose-700 border border-rose-200" };
@@ -83,6 +84,7 @@ const timeLeftLabel = (dueAt) => {
 };
 
 const HousekeepingDashboard = () => {
+  const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [rooms, setRooms] = useState([]);
@@ -116,9 +118,10 @@ const HousekeepingDashboard = () => {
           ? assignmentsResponse.value.data
           : [];
 
-      setRooms(roomsData);
-      setNotifications(notificationsData.map(normalizeNotification));
-      setAssignments(assignmentsData);
+      setLoadError([roomsResponse,notificationsResponse,assignmentsResponse].some(r=>r.status==="rejected") ? "Some housekeeping data could not be refreshed." : "");
+      if (roomsResponse.status === "fulfilled") setRooms(roomsData);
+      if (notificationsResponse.status === "fulfilled") setNotifications(notificationsData.map(normalizeNotification));
+      if (assignmentsResponse.status === "fulfilled") setAssignments(assignmentsData);
     } finally {
       if (!silent) setLoading(false);
     }
@@ -131,11 +134,8 @@ const HousekeepingDashboard = () => {
   useDashboardAutoRefresh(load);
 
   const dirtyCount = useMemo(() => rooms.filter((room) => String(room.status || "").toLowerCase().includes("dirty")).length, [rooms]);
-  const cleanCount = useMemo(() => rooms.filter((room) => {
-    const s = String(room.status || "").toLowerCase();
-    return s.includes("clean") && !s.includes("dirty");
-  }).length, [rooms]);
-  const inProgressCount = useMemo(() => rooms.filter((room) => String(room.status || "").toLowerCase().includes("progress")).length, [rooms]);
+  const cleanCount = useMemo(() => rooms.filter(room => isClean(room.status)).length, [rooms]);
+  const inProgressCount = useMemo(() => rooms.filter(room => /progress|cleaning/i.test(room.status)).length, [rooms]);
   const assignedCount = useMemo(() => rooms.filter((room) => {
     const a = String(room.assignee || "");
     return a && a.toLowerCase() !== "no housekeeper";
@@ -204,7 +204,7 @@ const HousekeepingDashboard = () => {
             "Room Cleaning",
           sentAt: notification?.sentAt,
           dueAt: notification?.dueAt,
-          isCompleted: String(room.status || "").toLowerCase().includes("clean") && !String(room.status || "").toLowerCase().includes("dirty"),
+          isCompleted: isClean(room.status),
         };
       })
       .filter((entry) => entry.roomNo !== fallback)
@@ -220,7 +220,7 @@ const HousekeepingDashboard = () => {
     return rooms
       .filter((room) => {
         const s = normalizeStatus(room.status).toLowerCase();
-        return s.includes("clean") && !s.includes("dirty") && !s.includes("progress");
+        return isClean(s);
       })
       .map((room) => ({
         id: room.id || room.roomNo || room.roomNumber,
@@ -528,6 +528,7 @@ const HousekeepingDashboard = () => {
 
   return (
     <>
+      {loadError && <p role="alert">{loadError}</p>}
       <style>{`
         @keyframes fadeInUp {
           from { opacity: 0; transform: translateY(14px); }

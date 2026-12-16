@@ -47,7 +47,7 @@ class Roles {
     try {
       const [existing] = await this.pool.execute('SELECT COUNT(*) as cnt FROM `roles`')
       if (existing[0] && existing[0].cnt > 0) return
-      const rows = [{"name":"admin","display_name":"Administrator","is_system":1},{"name":"manager","display_name":"Manager","is_system":1},{"name":"front_desk","display_name":"Front Desk","is_system":1},{"name":"staff","display_name":"Staff","is_system":1},{"name":"housekeeping","display_name":"Housekeeping","is_system":1},{"name":"kitchen","display_name":"Kitchen","is_system":1},{"name":"accountant","display_name":"Accountant","is_system":1}]
+      const rows = require("../utils/systemRoles").SYSTEM_ROLES.map(([name,display_name]) => ({name,display_name,is_system:1}))
       const cols = '0, 1, 2, 3, 4, 5, 6'
       const placeholders = '?, ?, ?, ?, ?, ?, ?'
       for (const row of rows) {

@@ -69,17 +69,17 @@ const AccountsDashboard = () => {
         assignmentsRes,
       ] = results;
 
-      setSummary(summaryRes.status === "fulfilled" ? summaryRes.value.data || {} : {});
+      if (summaryRes.status === "fulfilled") setSummary(summaryRes.value.data || {});
       setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value.data || {} : {});
-      setTransactions(transactionRes.status === "fulfilled" ? transactionRes.value.data || [] : []);
+      if (transactionRes.status === "fulfilled") setTransactions(transactionRes.value.data || []);
       setBookings(bookingRes.status === "fulfilled" ? bookingRes.value.data || [] : []);
       setBookingHistory(historyRes.status === "fulfilled" ? historyRes.value.data || [] : []);
       setBanquets(banquetRes.status === "fulfilled" ? banquetRes.value.data || [] : []);
       setRestaurantBills(billsRes.status === "fulfilled" ? billsRes.value.data || [] : []);
       setAssignments(assignmentsRes.status === "fulfilled" ? assignmentsRes.value.data || [] : []);
 
-      if (summaryRes.status !== "fulfilled" && transactionRes.status !== "fulfilled") {
-        setError("Accounts dashboard data could not be loaded.");
+      if (summaryRes.status !== "fulfilled" || transactionRes.status !== "fulfilled") {
+        setError("Some account totals or transactions could not be refreshed.");
       }
     } finally {
       if (!silent) setLoading(false);

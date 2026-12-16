@@ -50,10 +50,10 @@ exports.login = async (req, res) => {
     }
 
     const [userRows] = await db.query(
-      `SELECT u.id, u.name, u.email, u.password_hash, u.role_id,
+      `SELECT u.id, u.name, u.email, u.password_hash, u.role_id, u.session_version,
               COALESCE(r.name, 'reception') AS role_name
        FROM users u
-       LEFT JOIN roles r ON r.id = u.role_id
+       INNER JOIN roles r ON r.id = u.role_id
        WHERE LOWER(u.email) = LOWER(?) AND u.status = 'active'
        LIMIT 1`,
       [candidateEmails[index]],
@@ -88,6 +88,8 @@ exports.login = async (req, res) => {
     const token = jwt.sign(
       {
         id: user.id,
+        roleId: user.role_id,
+        version: user.session_version,
         email: user.email,
         name: user.name,
         role: user.role_name,
@@ -131,22 +133,7 @@ exports.login = async (req, res) => {
  * The frontend sends a role *name* (e.g. "reception"), so a bare Number() cast
  * would produce NaN and break the INSERT with "Unknown column 'NaN'".
  */
-const resolveRoleId = async (roleIdInput, roleNameInput) => {
-  const numericId = Number(roleIdInput);
-  if (Number.isInteger(numericId) && numericId > 0) {
-    const [rows] = await db.query("SELECT id FROM roles WHERE id = ? LIMIT 1", [numericId]);
-    if (rows.length) return rows[0].id;
-  }
-
-  const roleName = String(roleNameInput || "").trim().toLowerCase();
-  if (roleName) {
-    const [byName] = await db.query("SELECT id FROM roles WHERE LOWER(name) = ? LIMIT 1", [roleName]);
-    if (byName.length) return byName[0].id;
-  }
-
-  return 1; // default role
-};
-
+const {resolveRoleId} = require("../utils/systemRoles");
 exports.register = async (req, res) => {
   const { name, email, password, role_id, role } = req.body || {};
 
@@ -161,7 +148,8 @@ exports.register = async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const roleId = await resolveRoleId(role_id, role);
+    const roleId = await resolveRoleId(role_id || role || "staff");
+    if (!roleId) return res.status(400).json({message:"Unknown role"});
     const [result] = await db.query(
       "INSERT INTO users (name, email, password_hash, role_id, status) VALUES (?, ?, ?, ?, 'active')",
       [name, email, hashedPassword, roleId]

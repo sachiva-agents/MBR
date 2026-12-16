@@ -215,7 +215,7 @@ exports.updateStatus = (req, res) => {
   });
 };
 
-exports.updateAssignee = (req, res) => {
+exports.updateAssignee = async (req, res) => {
   const id = req.params.id;
   const { assignee } = req.body;
 
@@ -223,7 +223,15 @@ exports.updateAssignee = (req, res) => {
     return res.status(400).json({ message: "assignee is required" });
   }
 
-  Housekeeping.updateAssignee(id, assignee, (err, result) => {
+  const matches = assignee === "No Housekeeper" ? [] : await query(
+    "SELECT id,name FROM users WHERE status='active' AND " + (req.body.userId ? "id=?" : "name=?") + " LIMIT 2",
+    [req.body.userId || assignee],
+  );
+  if (matches.length > 1 || (req.body.userId && !matches.length))
+    return res.status(400).json({message:"Select a single active employee"});
+  Housekeeping.updateAssignee(id, matches[0]?.name || assignee, {
+    userId: matches[0]?.id, assignedByUserId: req.user.id,
+  }, (err, result) => {
     if (err) {
       console.error("updateAssignee error:", err);
       return res.status(500).json({

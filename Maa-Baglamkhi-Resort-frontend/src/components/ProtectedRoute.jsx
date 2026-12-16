@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { createContext, useEffect, useState } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 
 import API from "../api";
 import { getRoleHome, hasRole, normalizeRole } from "../utils/roleHome";
+
+export const SessionContext = createContext(null);
+export function permittedSection(session, path) {
+  const section = path.split("/")[1];
+  const moduleName = ({hotel:"bookings",restaurant:"restaurant",kitchen:"kitchen",
+    accounts:"accounts",housekeeping:"housekeeping",inventory:"inventory",reports:"reports"})[section];
+  if (!moduleName) return null;
+  return session?.permissions?.some(p => [moduleName+".read",moduleName+".manage"].includes(p)) ?? false;
+}
 
 function isValidSession(data) {
   return Boolean(
@@ -15,6 +24,7 @@ function isValidSession(data) {
 }
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
+  const { pathname } = useLocation();
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,7 +48,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pathname]);
 
   if (loading) {
     return (
@@ -54,11 +64,16 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 
   const role = normalizeRole(session.role);
 
-  if (!hasRole(role, allowedRoles)) {
+  const granted = permittedSection(session, pathname);
+  const allowed = session.custom
+    ? pathname === "/profile" || pathname === "/my-attendance" || (granted && allowedRoles?.length > 1)
+    : hasRole(role, allowedRoles) && (role === "admin" || !session.configured || granted !== false);
+  if (!allowed) {
+    if (pathname === getRoleHome(role)) return <Navigate to="/profile" replace />;
     return <Navigate to={getRoleHome(role)} replace />;
   }
 
-  return children;
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 };
 
 export default ProtectedRoute;

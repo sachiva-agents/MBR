@@ -18,20 +18,7 @@
 // never modified, only missing objects are created.
 const db = require("../config/db");
 
-const SYSTEM_ROLES = [
-  // The production role names that roleMiddleware + every role-gated
-  // route actually use. 'staff' is included as a real 8th role so the
-  // COALESCE fallback in auth/employee/payroll queries always resolves
-  // to a role that exists in the roles table (HAG-26 BUG-7).
-  ["admin", "Administrator"],
-  ["manager", "Manager"],
-  ["reception", "Reception"],
-  ["accounts", "Accounts"],
-  ["housekeeping", "Housekeeping"],
-  ["waiter", "Waiter"],
-  ["kitchen", "Kitchen"],
-  ["staff", "Staff"],
-];
+const { SYSTEM_ROLES } = require("../utils/systemRoles");
 
 const tableExists = async (name) => {
   const [rows] = await db.query("SHOW TABLES LIKE ?", [name]);
@@ -254,6 +241,11 @@ const ensureBootSchema = async () => {
     ["Boot schema: lazy tables", ensureLazyTables],
     ["Boot schema: migrated columns", ensureMigratedColumns],
     ["Boot schema: system roles", ensureSystemRoles],
+    ["Role grants", async () => {
+      await ensureColumnSafe("users", "session_version", "INT UNSIGNED NOT NULL DEFAULT 0");
+      await ensureColumnSafe("roles", "permissions_configured", "TINYINT DEFAULT 0");
+      await require("./PermissionsModel").seed();
+    }],
     ["Boot schema: payment method seed", ensurePaymentMethodSeed],
   ]) {
     try {

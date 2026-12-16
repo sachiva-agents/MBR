@@ -27,8 +27,8 @@ const fieldCls =
 const textAreaCls =
   "w-full min-h-[132px] resize-y rounded-2xl border border-blue-100 bg-white pl-12 pr-4 py-4 text-sm sm:text-[16px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100 shadow-sm";
 
-const managerRoles = new Set(["admin", "manager", "receptionist"]);
-const assignableRoles = new Set(["housekeeping", "accountant", "staff"]);
+const managerRoles = new Set(["admin", "manager", "receptionist","reception"]);
+const assignableRoles = new Set(["cleaner","housekeeping","accounts","accountant","staff"]);
 const statusOptions = ["Pending", "In Progress", "Completed", "Cancelled"];
 const priorityOptions = ["Urgent", "High", "Normal", "Low"];
 
@@ -281,7 +281,7 @@ const Assignment = () => {
       setAssignments(Array.isArray(res.data) ? res.data.map(normalizeAssignmentRow) : []);
     } catch (error) {
       console.log(error);
-      setAssignments([]);
+      setAssignmentNotice("Could not refresh assigned tasks.");
     }
   };
 
@@ -293,7 +293,7 @@ const Assignment = () => {
       setStats(res.data || {});
     } catch (error) {
       console.log(error);
-      setStats({});
+      setAssignmentNotice("Could not refresh task counts.");
     }
   };
 
@@ -322,7 +322,7 @@ const Assignment = () => {
     const loadPage = async () => {
       setPageLoading(true);
       try {
-        await Promise.all([loadUsers(), loadAssignments(), loadStats(), loadRooms()]);
+        await Promise.all([loadAssignments(), loadStats(), ...(canManageAssignments ? [loadUsers(), loadRooms()] : [])]);
       } finally {
         if (active) {
           setPageLoading(false);
@@ -360,8 +360,8 @@ const Assignment = () => {
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleStaffSelect = (name) => {
-    setForm((prev) => ({ ...prev, staff_name: name }));
+  const handleStaffSelect = (name, id) => {
+    setForm((prev) => ({ ...prev, staff_name: name, assignedToId:id }));
     setOpenDropdown(null);
   };
 
@@ -387,6 +387,7 @@ const Assignment = () => {
       if (editId) {
         await API.put(`/assignments/${editId}`, {
           staffName: form.staff_name,
+          assignedToId: form.assignedToId,
           roomNumber: form.room_number,
           task: form.task,
           priority: form.priority,
@@ -397,6 +398,7 @@ const Assignment = () => {
       } else {
         await API.post("/assignments", {
           staffName: form.staff_name,
+          assignedToId: form.assignedToId,
           roomNumber: form.room_number,
           task: form.task,
           priority: form.priority,
@@ -434,7 +436,7 @@ const Assignment = () => {
     try {
       await API.patch(`/assignments/${id}/status`, {
         status,
-        actorName: currentName,
+
       });
       await refreshAssignments();
       showNotice("Task status updated");
@@ -461,6 +463,7 @@ const Assignment = () => {
   const editTask = (taskRow) => {
     setForm({
       staff_name: normalizeText(taskRow.assigned_to_name),
+      assignedToId: taskRow.assigned_to,
       room_number: normalizeText(taskRow.room_number),
       task: displayTask(taskRow.task_type),
       priority: normalizeText(taskRow.priority) || "Normal",
@@ -731,7 +734,7 @@ const Assignment = () => {
                           role="option"
                           aria-selected={String(form.staff_name) === String(user.name)}
                           onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => handleStaffSelect(user.name)}
+                          onClick={() => handleStaffSelect(user.name, Number(user.id) || undefined)}
                           className={`block w-full truncate px-4 py-2.5 text-left transition hover:bg-blue-50 ${
                             String(form.staff_name) === String(user.name)
                               ? "bg-blue-600 font-bold text-white hover:bg-blue-600"

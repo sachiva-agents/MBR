@@ -395,9 +395,9 @@ const ledgerRowToRecord = (row) => {
   };
 };
 
-const getTransactionEntriesForHeader = async (id) => {
-  const [rows] = await query(
-    `SELECT e.id, e.entry_type, e.amount, e.description, ca.code, ca.name AS account_name, ca.type AS account_type
+const getTransactionEntriesForHeader = async (id, run = query) => {
+  const [rows] = await run(
+    `SELECT e.id, e.account_id, e.entry_type, e.amount, e.description, ca.code, ca.name AS account_name, ca.type AS account_type
        FROM transaction_entries e
        JOIN chart_of_accounts ca ON ca.id = e.account_id
       WHERE e.transaction_id = ?
@@ -595,7 +595,7 @@ const getTransactionsPaged = async (req, res) => {
 const getTransactionById = async (req, res) => {
   try {
     const header = await queryOne(
-      "SELECT id, transaction_no, transaction_date, description, reference_type FROM transactions WHERE id = ?",
+      "SELECT id, transaction_no, transaction_date, description, reference_type, payment_mode FROM transactions WHERE id = ?",
       [req.params.id],
     );
     if (!header) return res.status(404).json({ message: "Transaction not found" });
@@ -608,6 +608,7 @@ const getTransactionById = async (req, res) => {
       date: toLedgerDate(header.transaction_date),
       transaction_date: toInputDate(header.transaction_date),
       description: header.description,
+      paymentMode: header.payment_mode || (entries.some(e => String(e.code) === "1010") ? "Bank Transfer" : "Cash"),
       sourceModule: header.reference_type || "accounts-manual",
       entries,
     });
@@ -707,11 +708,17 @@ const createTransaction = async (req, res) => {
 
 const updateTransaction = async (req, res) => {
   const {
-    date, description, amount, paymentMode, department, type, narration,
+    date, description, amount, paymentMode = req.body.payment_mode, department, type, narration,
     customerName, customer_name, customerMobile, customer_mobile,
   } = req.body;
   const id = req.params.id;
 
+  if (amount !== undefined && round2(amount) <= 0) {
+    return res.status(400).json({ message: "Enter a positive transaction amount" });
+  }
+  if (type !== undefined && !["income","expense"].includes(normalizeText(type))) {
+    return res.status(400).json({ message: "Choose Income or Expense" });
+  }
   // The header update and the leg rebuild (DELETE then INSERT) are ONE
   // atomic unit: if any leg fails mid-way the whole edit rolls back, so a
   // failure can NEVER leave a transaction with its journal legs deleted.
@@ -756,21 +763,30 @@ const updateTransaction = async (req, res) => {
     // If the amount or classification changed, rebuild the two legs so the
     // journal stays balanced.
     if (amount !== undefined || paymentMode !== undefined || department !== undefined || type !== undefined) {
-      await ensureChartOfAccounts();
-      const legs = await getTransactionEntriesForHeader(id);
+      const legs = await getTransactionEntriesForHeader(id, connQuery);
+      const asset = legs.find(leg => leg.account_type === "asset");
+      const counter = legs.find(leg => ["expense","revenue"].includes(leg.account_type));
+      if (legs.length !== 2 || !asset || !counter) {
+        await conn.rollback();
+        return res.status(409).json({message:"Only two-entry income and expense transactions can be edited here"});
+      }
       const isIncome = type ? normalizeText(type).startsWith("income") : !!legs.find((l) => l.account_type === "revenue");
       const currentAmount = legs.length ? round2(legs[0].amount) : 0;
       const value = amount !== undefined ? round2(amount) : currentAmount;
 
       if (value > 0) {
-        const assetAccount = await getAccountByCode(assetAccountForPaymentMode(paymentMode));
-        // Same standard classifier as the insert path (department first,
-        // then description keywords) — reclassification on edit stays
-        // consistent with newly posted entries.
-        const counterAccount = await getAccountByCode(
-          isIncome ? revenueAccountForDepartment(department) : expenseAccountForDepartment(department, description),
-        );
-        if (assetAccount && counterAccount) {
+        const account = async code => {
+          const [rows] = await connQuery("SELECT id FROM chart_of_accounts WHERE code = ?", [code]);
+          if (!rows.length) throw new Error("Ledger account is missing");
+          return rows[0];
+        };
+        const assetAccount = paymentMode
+          ? await account(assetAccountForPaymentMode(paymentMode)) : {id: asset.account_id};
+        const sameType = isIncome === (counter.account_type === "revenue");
+        const counterAccount = department === undefined && sameType
+          ? {id: counter.account_id}
+          : await account(isIncome ? revenueAccountForDepartment(department) : expenseAccountForDepartment(department, description));
+        {
           const debitAccount = isIncome ? assetAccount : counterAccount;
           const creditAccount = isIncome ? counterAccount : assetAccount;
           // Keep the existing narration unless a new one is supplied — the
@@ -1776,7 +1792,8 @@ const listGstReturns = async (req, res) => {
       const gstPaid = 0;
       const netPayable = round2(gstCollected - gstPaid);
       return {
-        id: row.period_key,
+        id: "invoice-" + row.period_key,
+        readOnly: true,
         filing_period: row.filing_period,
         return_type: "GSTR-3B",
         taxable_amount: round2(row.taxable_amount),
@@ -1908,7 +1925,8 @@ const deleteGstReturn = async (req, res) => {
   try {
     const numId = Number(req.params.id);
     if (!Number.isInteger(numId)) return res.status(404).json({ message: "GST return record not found" });
-    await query("DELETE FROM gst_return_records WHERE id = ?", [numId]);
+    const [deleted] = await query("DELETE FROM gst_return_records WHERE id = ?", [numId]);
+    if (!deleted.affectedRows) return res.status(404).json({message:"GST return record not found"});
     res.json({ message: "GST return deleted" });
   } catch (error) {
     res.status(500).json({ message: "Failed to delete GST return", error: error.message });
@@ -2689,7 +2707,7 @@ const listPettyCash = async (req, res) => {
       // Derived rows keep their payment fields but carry a namespaced id
       // ("pay-<payment_id>") so they can never be mistaken for an editable
       // petty_cash_entries id by the update/delete handlers.
-      ...derived.map((r) => ({ ...r, id: `pay-${r.id}`, amount: round2(r.amount) })),
+      ...derived.map((r) => ({ ...r, id: `pay-${r.id}`, readOnly: true, amount: round2(r.amount) })),
     ]);
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch petty cash", error: error.message });
@@ -2769,7 +2787,8 @@ const deletePettyCash = async (req, res) => {
     if (!/^\d+$/.test(String(req.params.id))) {
       return res.status(404).json({ message: "Only explicit petty-cash entries can be deleted" });
     }
-    await query("DELETE FROM petty_cash_entries WHERE id = ?", [Number(req.params.id)]);
+    const [deleted] = await query("DELETE FROM petty_cash_entries WHERE id = ?", [Number(req.params.id)]);
+    if (!deleted.affectedRows) return res.status(404).json({message:"Petty cash entry not found"});
     res.json({ message: "Petty cash entry deleted" });
   } catch (error) {
     res.status(500).json({ message: "Failed to delete petty cash entry", error: error.message });

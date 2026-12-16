@@ -5,7 +5,7 @@ const { authRateLimiter } = require("../config/security");
 const authMiddleware = require("../middleware/authMiddleware");
 
 router.post("/login", authRateLimiter, login);
-router.post("/register", authRateLimiter, register);
+router.post("/register", authRateLimiter, authMiddleware, require("../middleware/roleMiddleware")(["admin"]), register);
 
 // Everything else on this router needs a valid token.
 router.use(authMiddleware);
@@ -15,6 +15,7 @@ router.get("/me", (req, res) => {
   return res.json({
     id: user.id,
     email: user.email,
+    permissions: user.permissions, custom: user.custom, configured: user.configured,
     name: user.name,
     role: String(user.role || "").toLowerCase(),
   });

@@ -2,7 +2,8 @@ const db = require("../config/db");
 const PermissionsModel = require("../models/PermissionsModel");
 const RolesModel = require("../models/RolesModel");
 
-const SYSTEM_ROLE_IDS = [1, 2, 3, 4, 5, 6, 7];
+const { SYSTEM_ROLES, normalizeRoleName } = require("../utils/systemRoles");
+const isSystem = role => !!role.is_system || SYSTEM_ROLES.some(([key]) => key === normalizeRoleName(role.name));
 
 function displayForRole(role) {
   const name = String((role && role.name) || "").toLowerCase();
@@ -58,6 +59,7 @@ exports.createRole = async (req, res) => {
   const { name, display_name, description } = req.body || {};
   const normalizedName = String(name || "").trim().toLowerCase().replace(/\s+/g, "_");
 
+  if (isSystem({name:normalizedName})) return res.status(400).json({message:"Reserved role name"});
   if (!normalizedName) {
     return res.status(400).json({ message: "Role name is required" });
   }
@@ -99,7 +101,7 @@ exports.updateRole = async (req, res) => {
     const role = rows && rows[0];
     if (!role) return res.status(404).json({ message: "Role not found" });
 
-    if (role.is_system && name && String(name).toLowerCase() !== role.name) {
+    if (isSystem(role) && name && String(name).toLowerCase() !== role.name) {
       return res.status(400).json({ message: "System role names cannot be changed" });
     }
 
@@ -113,7 +115,8 @@ exports.updateRole = async (req, res) => {
       assignments.push("description = ?");
       values.push(description);
     }
-    if (name && role.is_system !== 1) {
+    if (name && !isSystem(role)) {
+      if (isSystem({name})) return res.status(400).json({message:"Reserved role name"});
       assignments.push("name = ?");
       values.push(String(name).trim().toLowerCase());
     }
@@ -139,11 +142,8 @@ exports.deleteRole = async (req, res) => {
     const [rows] = await db.query("SELECT * FROM roles WHERE id = ? LIMIT 1", [id]);
     const role = rows && rows[0];
     if (!role) return res.status(404).json({ message: "Role not found" });
-    if (role.is_system) {
+    if (isSystem(role)) {
       return res.status(400).json({ message: "System roles cannot be deleted" });
-    }
-    if (Number(id) === 1) {
-      return res.status(400).json({ message: "The admin role cannot be deleted" });
     }
 
     const [users] = await db.query("SELECT COUNT(*) AS total FROM users WHERE role_id = ?", [id]);
@@ -212,20 +212,19 @@ exports.setRolePermissions = async (req, res) => {
       }
     }
 
-    await db.query("DELETE FROM role_permissions WHERE role_id = ?", [id]);
-    for (const permissionId of cleaned) {
-      try {
-        await db.query(
-          "INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
-          [id, permissionId]
-        );
-      } catch (err) {
-        if (!String(err.message || "").includes("already")) {
-          throw err;
-        }
-      }
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query("UPDATE roles SET permissions_configured=1 WHERE id=?", [id]);
+      await conn.query("DELETE FROM role_permissions WHERE role_id=?", [id]);
+      if (cleaned.length) await conn.query("INSERT IGNORE INTO role_permissions (role_id,permission_id) VALUES ?", [cleaned.map(pid => [id,pid])]);
+      await conn.commit();
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
     }
-
     return res.json({
       message: "Role permissions updated",
       roleId: Number(id),
@@ -247,5 +246,3 @@ exports.listPermissions = async (req, res) => {
     return res.status(500).json({ message: "Failed to fetch permissions" });
   }
 };
-
-exports.SYSTEM_ROLE_IDS = SYSTEM_ROLE_IDS;

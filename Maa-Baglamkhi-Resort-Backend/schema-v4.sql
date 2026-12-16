@@ -51,6 +51,8 @@ INSERT IGNORE INTO `roles` (`id`, `name`, `display_name`, `is_system`) VALUES
   (5, 'housekeeping', 'Housekeeping', 0),
   (6, 'waiter', 'Waiter', 0),
   (7, 'kitchen', 'Kitchen', 0);
+INSERT IGNORE INTO roles (name, display_name, is_system) VALUES
+  ('staff', 'Staff', 0), ('chef', 'Chef', 0), ('cleaner', 'Cleaner', 0);
 
 -- Permissions
 CREATE TABLE IF NOT EXISTS `permissions` (
