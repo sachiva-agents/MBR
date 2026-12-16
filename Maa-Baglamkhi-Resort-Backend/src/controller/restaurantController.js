@@ -110,6 +110,11 @@ const getMergedTableRows = async () => {
   return merged;
 };
 
+// HAG-48 (additive): shared by the /payment-board consolidated endpoint so the
+// table slice comes from exactly the same merged restaurant_tables + legacy
+// tables source as GET /tables. Exported, behavior unchanged.
+module.exports.getMergedTableRows = getMergedTableRows;
+
 /* ================= TABLE ================= */
 exports.addTable = async (req, res) => {
   const actor = getRequestActor(req);

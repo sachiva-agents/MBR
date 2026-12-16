@@ -221,6 +221,14 @@ export const restaurantService = {
     return response.data;
   },
 
+  // ── HAG-48: consolidated payment-board load ────────────────────────────────
+  // One request replaces the board's per-table / per-room token + item fan-out.
+  // Returns the full payload: { slices, tables, bills, rooms, bookings, activeTokens }.
+  async getPaymentBoard() {
+    const response = await API.get("/restaurant/payment-board");
+    return response.data;
+  },
+
   // ── Token Item Operations ──────────────────────────────────────────────────
   async updateTokenItem(itemId, payload) {
     const response = await API.put("/token/item", { id: itemId, ...payload });

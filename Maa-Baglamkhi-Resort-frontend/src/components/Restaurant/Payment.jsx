@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { buildBoardInvoices } from "../../utils/paymentBoard";
 import {
   FiUser,
   FiCreditCard,
@@ -867,186 +868,15 @@ const buildChargeableRooms = (roomRows, bookingRows) => {
     .sort((left, right) => left.roomNumber.localeCompare(right.roomNumber, undefined, { numeric: true }));
 };
 
+// HAG-48: ONE consolidated request replaces the old per-table / per-room
+// fan-out (4 base requests + 2 requests per occupied table/room = 64 for the
+// user's 20-table / 10-room scenario). `buildBoardInvoices` turns the payload
+// into the same invoice cards, and also reports which slices failed so the UI
+// can show a per-slice degraded state instead of silently hiding active orders.
 const loadPaymentBoard = async () => {
-  const [tables, bills, roomRows, bookingRows] = await Promise.all([
-    restaurantService.getTables().catch(() => []),
-    API.get("/restaurant/bills").then((response) => response.data).catch(() => []),
-    API.get("/housekeeping").then((response) => response.data).catch(() => []),
-    API.get("/hotel/all-bookings").then((response) => response.data).catch(() => []),
-  ]);
-  const normalizedBills = Array.isArray(bills) ? [...bills] : [];
-  normalizedBills.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
-
-  const latestBillByTable = new Map();
-  normalizedBills.forEach((bill) => {
-    const key = createBoardCardKey({
-      entityType: bill.entityType || "Table",
-      table: bill.tableNumber,
-      tokenId: bill.tokenId || null,
-    });
-    if (!latestBillByTable.has(key)) {
-      latestBillByTable.set(key, bill);
-    }
-  });
-
-  const liveInvoices = await Promise.all(
-    (Array.isArray(tables) ? tables : []).map(async (table) => {
-      try {
-        const tableName = String(table.number || table.name || "").trim();
-        if (!tableName) return null;
-
-        const tokenRes = await API.get(`/token/table/${tableName}`);
-        const tokenId = tokenRes.data?.id || null;
-        if (!tokenId) return null;
-
-        const itemsRes = await API.get(`/token/items/${tokenId}`);
-        const tokenItems = Array.isArray(itemsRes.data) ? itemsRes.data : [];
-        if (!tokenItems.length) return null;
-
-        const subtotal = tokenItems.reduce(
-          (sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0),
-          0,
-        );
-        const gst = subtotal * 0.05;
-
-        const relatedBill = getReusableBill(
-          latestBillByTable.get(
-          createBoardCardKey({
-            entityType: "Table",
-            table: tableName,
-          }),
-          ),
-        );
-
-        return {
-          table: tableName,
-          tokenId,
-          tokenCode: tokenRes.data?.token_code || tokenRes.data?.tokenCode || null,
-          waiterName: tokenRes.data?.waiter || "Waiter",
-          items: tokenItems.map((item) => ({
-            id: item.id,
-            name: item.item_name,
-            qty: Number(item.qty || 0),
-            rate: Number(item.rate || 0),
-          })),
-          subtotal,
-          gst,
-          total: subtotal + gst,
-          discountAmount: Number(relatedBill?.discountAmount || 0),
-          date: new Date().toISOString(),
-          entityType: "Table",
-          billId: relatedBill?.id || null,
-          invoiceStatus: relatedBill?.invoiceStatus || null,
-          customerName: relatedBill?.customerName || "",
-          phone: relatedBill?.phone || "",
-          paymentMethod: relatedBill?.paymentMethod || "Cash",
-          personCount: Math.max(1, Number(relatedBill?.split_count || 1)),
-          splitCount: Math.max(1, Number(relatedBill?.split_count || 1)),
-        };
-      } catch {
-        return null;
-      }
-    }),
-  );
-
-  const normalizedRooms = normalizeRooms(roomRows);
-  const mergedBookings = mergeBookingsWithRooms(expandBookings(bookingRows), normalizedRooms);
-  const roomToday = todayISO();
-
-  const liveRoomInvoices = await Promise.all(
-    normalizedRooms.map(async (room) => {
-      try {
-        const roomRef = String(room.roomNo || room.roomNumber || "").trim();
-        if (!roomRef) return null;
-
-        const activeBooking =
-          getRoomBookingForDate(roomRef, roomToday, mergedBookings, false) ||
-          getRoomBookingReference(roomRef, roomToday, mergedBookings);
-        const roomStatus = String(room.status || room.hotelStatus || "").toLowerCase();
-        if (!activeBooking || roomStatus !== "occupied") return null;
-
-        const tokenRes = await API.get(`/token/table/${roomRef}`);
-        const tokenId = tokenRes.data?.id || null;
-        if (!tokenId) return null;
-
-        const itemsRes = await API.get(`/token/items/${tokenId}`);
-        const tokenItems = Array.isArray(itemsRes.data) ? itemsRes.data : [];
-        if (!tokenItems.length) return null;
-
-        const subtotal = tokenItems.reduce(
-          (sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0),
-          0,
-        );
-        const gst = subtotal * 0.05;
-
-        const relatedBill = getReusableBill(
-          latestBillByTable.get(
-          createBoardCardKey({
-            entityType: "Room",
-            table: roomRef,
-          }),
-          ),
-        );
-
-        return {
-          table: roomRef,
-          tokenId,
-          tokenCode: tokenRes.data?.token_code || tokenRes.data?.tokenCode || null,
-          waiterName: "Room Service",
-          items: tokenItems.map((item) => ({
-            id: item.id,
-            name: item.item_name,
-            qty: Number(item.qty || 0),
-            rate: Number(item.rate || 0),
-          })),
-          subtotal,
-          gst,
-          total: subtotal + gst,
-          discountAmount: Number(relatedBill?.discountAmount || 0),
-          date: new Date().toISOString(),
-          entityType: "Room",
-          billId: relatedBill?.id || null,
-          invoiceStatus: relatedBill?.invoiceStatus || null,
-          customerName: relatedBill?.customerName || room.guest || activeBooking?.guestName || "",
-          phone: relatedBill?.phone || activeBooking?.mobile || "",
-          paymentMethod: relatedBill?.paymentMethod || "Cash",
-          personCount: Math.max(1, Number(relatedBill?.split_count || 1)),
-          splitCount: Math.max(1, Number(relatedBill?.split_count || 1)),
-          bookingId: activeBooking?.bookingId || null,
-          bookingCode: activeBooking?.bookingCode || "",
-        };
-      } catch {
-        return null;
-      }
-    }),
-  );
-
-  const boardMap = new Map();
-  liveInvoices.filter(Boolean).forEach((invoice) => {
-    boardMap.set(createBoardCardKey(invoice), { ...invoice, sourceType: "live" });
-  });
-  liveRoomInvoices.filter(Boolean).forEach((invoice) => {
-    boardMap.set(createBoardCardKey(invoice), { ...invoice, sourceType: "live" });
-  });
-
-  normalizedBills.forEach((bill) => {
-    const invoice = { ...toBillInvoice(bill), sourceType: "bill" };
-    const cardKey = createBoardCardKey(invoice);
-    const existing = boardMap.get(cardKey);
-    // If bill is settled (Paid / Posted To Room), replace the live invoice
-    // so it disappears from the Payment board and moves to the Bills section.
-    if (!existing || isSettledInvoice(invoice.invoiceStatus)) {
-      boardMap.set(cardKey, invoice);
-    }
-  });
-
-  return Array.from(boardMap.values())
-    .filter((row) => !isSettledInvoice(row.invoiceStatus))
-    .sort((a, b) => {
-    const aTime = new Date(a.date || 0).getTime();
-    const bTime = new Date(b.date || 0).getTime();
-    return bTime - aTime;
-  });
+  const board = await restaurantService.getPaymentBoard();
+  const { invoices, degradedSlices } = buildBoardInvoices(board);
+  return { board, invoices, degradedSlices };
 };
 
 const Payment = ({
@@ -1068,6 +898,13 @@ const Payment = ({
   const [invoiceCards, setInvoiceCards] = useState([]);
   const [loadingCards, setLoadingCards] = useState(false);
   const [invoiceCardPage, setInvoiceCardPage] = useState(1);
+  // HAG-48 (fix B): a failed board load must never silently hide active orders.
+  // degradedSlices = slices that failed inside an otherwise-OK 200 response;
+  // boardLoadError = the whole request threw. Both render a per-slice / full
+  // error state with a retry, and the last-good invoiceCards are kept.
+  const [degradedSlices, setDegradedSlices] = useState([]);
+  const [boardLoadError, setBoardLoadError] = useState(null);
+  const [boardReloadNonce, setBoardReloadNonce] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
@@ -1099,9 +936,19 @@ const Payment = ({
     const refreshCards = async () => {
       try {
         setLoadingCards(true);
-        const rows = await loadPaymentBoard();
+        const result = await loadPaymentBoard();
         if (!active) return;
+        const rows = result.invoices;
         setInvoiceCards(rows);
+        // HAG-48 (fix B): surface per-slice degraded slices + clear the error.
+        setDegradedSlices(result.degradedSlices || []);
+        setBoardLoadError(null);
+        // Fold chargeable-rooms into the SAME consolidated payload so the
+        // mount makes one request, not three (rooms + bookings already come
+        // back inside the board).
+        if (result.board) {
+          setChargeableRooms(buildChargeableRooms(result.board.rooms, result.board.bookings));
+        }
         setInvoice((current) => {
           if (current) {
             const matched = rows.find((row) => createBoardCardKey(row) === createBoardCardKey(current));
@@ -1117,8 +964,13 @@ const Payment = ({
           }
           return rows[0] || readStoredInvoice() || null;
         });
-      } catch {
-        if (active) setInvoiceCards([]);
+      } catch (err) {
+        // HAG-48 (fix B): a failed board load must NEVER silently wipe the
+        // active orders already on screen. Keep the last-good invoiceCards and
+        // show a full error state with a retry instead of an empty board.
+        if (!active) return;
+        setBoardLoadError(err);
+        setDegradedSlices([]);
       } finally {
         if (active) setLoadingCards(false);
       }
@@ -1131,6 +983,37 @@ const Payment = ({
       window.removeEventListener("tokenUpdated", refreshCards);
     };
   }, [asModal, showCardList]);
+
+  // HAG-48 (fix B): retry affordance — bumping the nonce re-runs the load.
+  const retryBoardLoad = useCallback(() => {
+    setBoardReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (boardReloadNonce === 0) return;
+    if (asModal || !showCardList) return;
+    let active = true;
+    const refreshCards = async () => {
+      try {
+        setLoadingCards(true);
+        const result = await loadPaymentBoard();
+        if (!active) return;
+        setInvoiceCards(result.invoices);
+        setDegradedSlices(result.degradedSlices || []);
+        setBoardLoadError(null);
+        if (result.board) setChargeableRooms(buildChargeableRooms(result.board.rooms, result.board.bookings));
+      } catch (err) {
+        if (active) {
+          setBoardLoadError(err);
+          setDegradedSlices([]);
+        }
+      } finally {
+        if (active) setLoadingCards(false);
+      }
+    };
+    refreshCards();
+    return () => { active = false; };
+  }, [boardReloadNonce, asModal, showCardList]);
 
   useEffect(() => {
     if (!invoice) return;
@@ -1162,27 +1045,10 @@ const Payment = ({
     setSelectedRoomNumber(invoice.selectedRoomNumber || invoice.postedRoomNumber || "");
   }, [invoice]);
 
-  useEffect(() => {
-    let active = true;
-
-    const loadChargeableRooms = async () => {
-      try {
-        const [roomsResponse, bookingsResponse] = await Promise.all([
-          API.get("/housekeeping"),
-          API.get("/hotel/all-bookings"),
-        ]);
-        if (!active) return;
-        setChargeableRooms(buildChargeableRooms(roomsResponse.data, bookingsResponse.data));
-      } catch {
-        if (active) setChargeableRooms([]);
-      }
-    };
-
-    loadChargeableRooms();
-    return () => {
-      active = false;
-    };
-  }, []);
+  // HAG-48: chargeable-rooms now derive from the SAME consolidated board
+  // payload (rooms + bookings slices) — see the refreshCards effect above, so
+  // the mount no longer issues two extra /housekeeping + /hotel/all-bookings
+  // requests here. (Kept as a comment; the loader is shared with the board.)
 
   const totalInvoiceCardPages = Math.max(
     1,
@@ -2382,6 +2248,42 @@ const recalculateInvoiceTotals = (items) => {
                 {invoiceCards.length} Cards
               </div>
             </div>
+
+            {/* HAG-48 (fix B): per-slice degraded state. A slice that failed
+                inside the consolidated load gets its own banner with a
+                reload — the remaining slices keep rendering, so active
+                orders are never silently hidden by one bad source. */}
+            {!loadingCards && degradedSlices.length ? (
+              <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] font-semibold text-amber-800 sm:mb-5 sm:text-[15px]">
+                <div>Some board data failed to load: {degradedSlices.join(", ")}</div>
+                <div className="mt-1 text-[13px] font-medium text-amber-700 sm:text-[14px]">
+                  Orders from that data may be missing — showing everything that did load.
+                </div>
+                <button
+                  type="button"
+                  onClick={retryBoardLoad}
+                  className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[13px] font-bold text-amber-800 transition hover:bg-amber-100"
+                >
+                  Reload
+                </button>
+              </div>
+            ) : null}
+
+            {!loadingCards && boardLoadError ? (
+              <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[14px] font-semibold text-rose-800 sm:mb-5 sm:text-[15px]">
+                <div>
+                  Payment board load failed
+                  {invoiceCards.length ? " — the cards shown are the last ones that loaded." : "."}
+                </div>
+                <button
+                  type="button"
+                  onClick={retryBoardLoad}
+                  className="mt-2 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-[13px] font-bold text-rose-800 transition hover:bg-rose-100"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
 
             {loadingCards ? (
               <div className="rounded-2xl border border-blue-100 bg-blue-50/40 px-4 py-10 text-center text-base font-semibold text-slate-500 sm:text-[20px]">

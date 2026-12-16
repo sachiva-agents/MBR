@@ -2,6 +2,7 @@ const express = require("express");
 const controller = require("../controller/restaurantController");
 const upload = require("../utils/upload");
 const restaurantWaController = require("../controller/restaurantWhatsappController");
+const paymentBoardController = require("../controller/restaurantPaymentBoardController");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
 const router = express.Router();
@@ -34,6 +35,11 @@ router.get("/payment-bills", controller.getBills);
 router.get("/room-items", controller.getOrders);
 router.get("/bill", controller.getBills);
 router.get("/bills", controller.getBills);
+
+// HAG-48: consolidated payment-board load (tables + bills + rooms + active
+// hotel bookings + active tokens with items in ONE query-set, per-slice
+// error flags). Additive — every endpoint above stays intact for other screens.
+router.get("/payment-board", paymentBoardController.getPaymentBoard);
 
 // ─── Write section (admin / manager / accounts only) ─────────────────────────
 const WRITE_ROLES = ["admin", "manager", "accounts"];

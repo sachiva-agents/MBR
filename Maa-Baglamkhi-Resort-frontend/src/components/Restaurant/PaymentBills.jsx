@@ -97,6 +97,13 @@ const PaymentBills = () => {
   const [splitBills, setSplitBills] = useState([]);
   const [splitLoading, setSplitLoading] = useState(false);
 
+  // HAG-48 (fix B): a failed fetch must NOT silently wipe the bill list.
+  // Each slice settles on its own; a failed slice keeps the last-good data
+  // and surfaces an error with a retry affordance instead of "No bill yet".
+  const [billsLoadError, setBillsLoadError] = useState(null);
+  const [roomsLoadError, setRoomsLoadError] = useState(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+
   const loadSplitBills = useCallback(async () => {
     setSplitLoading(true);
     try {
@@ -114,6 +121,53 @@ const PaymentBills = () => {
   }, [view, loadSplitBills]);
 
   const closeBillDetail = useCallback(() => setSelectedBill(null), []);
+
+  // HAG-48: settle the two mount slices independently so one failing source
+  // (rooms) never hides the bills, and vice versa.
+  const settleSlice = (name, promise) =>
+    promise.then(
+      (data) => ({ name, ok: true, data: Array.isArray(data) ? data : [], error: null }),
+      (err) => ({ name, ok: false, data: [], error: String(err?.message || err) }),
+    );
+
+  const fetchBillsSlices = useCallback(async () => {
+    setLoading(true);
+    const [billsSlice, roomsSlice] = await Promise.all([
+      settleSlice("bills", API.get("/restaurant/bills").then((res) => res.data)),
+      settleSlice("rooms", API.get("/housekeeping").then((res) => res.data)),
+    ]);
+
+    setBillsLoadError(billsSlice.ok ? null : billsSlice.error);
+    setRoomsLoadError(roomsSlice.ok ? null : roomsSlice.error);
+
+    if (billsSlice.ok) {
+      const nextBills = billsSlice.data;
+      setBills(nextBills);
+      // NOTE: selectedBill is intentionally NOT auto-set here.
+      // The detail popup should only open when the user clicks "View"
+      // on a bill row, not automatically whenever this page loads.
+    } else {
+      // Failed bills fetch: keep the last-good bill list, never wipe it.
+      setBills((previous) => previous);
+    }
+
+    if (roomsSlice.ok) {
+      setRoomNumbers(
+        new Set(
+          roomsSlice.data.map((room) => String(room.roomNo || room.roomNumber || "").trim()).filter(Boolean),
+        ),
+      );
+      setRooms(roomsSlice.data);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    fetchBillsSlices();
+  }, [fetchBillsSlices, reloadNonce]);
+
+  // HAG-48: retry affordance — re-run the slice load on demand.
+  const retryBillsLoad = useCallback(() => setReloadNonce((n) => n + 1), []);
 
   // Create guest info lookup from rooms (for enriching bill data)
   const guestLookup = useMemo(() => {
@@ -135,41 +189,6 @@ const PaymentBills = () => {
     const roomNo = String(bill?.tableNumber || "").trim();
     return guestLookup.get(roomNo) || null;
   };
-
-  useEffect(() => {
-    const fetchBills = async () => {
-      try {
-        setLoading(true);
-        const [billsResponse, roomsResponse] = await Promise.all([
-          API.get("/restaurant/bills"),
-          API.get("/housekeeping"),
-        ]);
-
-        const nextBills = Array.isArray(billsResponse.data) ? billsResponse.data : [];
-        setBills(nextBills);
-        // NOTE: selectedBill is intentionally NOT auto-set here.
-        // The detail popup should only open when the user clicks "View"
-        // on a bill row, not automatically whenever this page loads.
-        setRoomNumbers(
-          new Set(
-            (Array.isArray(roomsResponse.data) ? roomsResponse.data : [])
-              .map((room) => String(room.roomNo || room.roomNumber || "").trim())
-              .filter(Boolean),
-          ),
-        );
-        setRooms(Array.isArray(roomsResponse.data) ? roomsResponse.data : []);
-      } catch (error) {
-        setBills([]);
-        setSelectedBill(null);
-        setRoomNumbers(new Set());
-        setRooms([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchBills();
-  }, []);
 
   const uniqueBills = useMemo(() => {
     const latestByTable = new Map();
@@ -495,6 +514,26 @@ const PaymentBills = () => {
             )
           ) : view === "bills" ? (
             <>
+            {/* HAG-48 (fix B): a failed slice keeps its last-good data and
+                surfaces an error with a retry — the other slice still renders. */}
+            {!loading && (billsLoadError || roomsLoadError) ? (
+              <div className="mb-4 rounded-[16px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-semibold text-amber-800 sm:mb-5 sm:rounded-[22px] sm:text-[15px]">
+                <div>
+                  {billsLoadError
+                    ? "Some bill data failed to load"
+                    : "Room data failed to load"}
+                  {uniqueBills.length ? " — showing the last bills that loaded." : "."}
+                </div>
+                <button
+                  type="button"
+                  onClick={retryBillsLoad}
+                  className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[12px] font-bold text-amber-800 transition hover:bg-amber-100 sm:text-[13px]"
+                >
+                  Reload
+                </button>
+              </div>
+            ) : null}
+
             {loading ? (
             <div className="mt-5 rounded-[16px] border border-blue-100 bg-blue-50/40 px-4 py-10 text-center text-base font-semibold text-slate-500 sm:mt-6 sm:rounded-[22px] sm:py-12 sm:text-[20px]">
               Bills loading...

@@ -1346,42 +1346,48 @@ exports.updateTariff = async (req, res) => {
   }
 };
 
+// HAG-48 (additive): the /all-bookings row query extracted into a shared read
+// so the consolidated restaurant payment-board endpoint can pull the same
+// active-booking rows without a second HTTP call. getAllBookings below is
+// unchanged in behavior — it just delegates to this.
+exports.fetchAllBookingsRows = async () =>
+  query(`
+    SELECT
+      b.id AS bookingId,
+      b.booking_code AS bookingCode,
+      ${resolveGuestName} AS guest_name,
+      pg.mobile,
+      pg.guest_email,
+      DATE_FORMAT(b.check_in, '%Y-%m-%d') AS check_in,
+      DATE_FORMAT(b.check_out, '%Y-%m-%d') AS check_out,
+      b.status AS booking_status,
+      NULL AS company_name,
+      NULL AS bookingType,
+      COALESCE(bt.totalAmount, 0) AS totalAmount,
+      IFNULL(pay.paidAmount, 0) AS paidAmount,
+      0 AS discountAmount,
+      IFNULL(pay.refundAmount, 0) AS refundAmount,
+      COALESCE(NULLIF(pm.name, ''), 'Pending') AS paymentMode,
+      (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0)) AS netPaid,
+      (
+        COALESCE(bt.totalAmount, 0) -
+        (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0))
+      ) AS remainingAmount,
+      COALESCE(NULLIF(rms.rooms, ''), '') AS rooms,
+      COALESCE(NULLIF(rms.rooms, ''), '') AS roomDetails
+    FROM bookings b
+    ${primaryGuestJoin}
+    ${roomGuestJoin}
+    ${roomsJoin}
+    ${paymentsJoin}
+    ${bookingRoomsTotalJoin}
+    WHERE LOWER(IFNULL(b.status, 'confirmed')) NOT IN ('checked_out', 'cancelled')
+    ORDER BY b.id DESC
+  `);
+
 exports.getAllBookings = async (_req, res) => {
   try {
-    const result = await query(`
-      SELECT
-        b.id AS bookingId,
-        b.booking_code AS bookingCode,
-        ${resolveGuestName} AS guest_name,
-        pg.mobile,
-        pg.guest_email,
-        DATE_FORMAT(b.check_in, '%Y-%m-%d') AS check_in,
-        DATE_FORMAT(b.check_out, '%Y-%m-%d') AS check_out,
-        b.status AS booking_status,
-        NULL AS company_name,
-        NULL AS bookingType,
-        COALESCE(bt.totalAmount, 0) AS totalAmount,
-        IFNULL(pay.paidAmount, 0) AS paidAmount,
-        0 AS discountAmount,
-        IFNULL(pay.refundAmount, 0) AS refundAmount,
-        COALESCE(NULLIF(pm.name, ''), 'Pending') AS paymentMode,
-        (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0)) AS netPaid,
-        (
-          COALESCE(bt.totalAmount, 0) -
-          (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0))
-        ) AS remainingAmount,
-        COALESCE(NULLIF(rms.rooms, ''), '') AS rooms,
-        COALESCE(NULLIF(rms.rooms, ''), '') AS roomDetails
-      FROM bookings b
-      ${primaryGuestJoin}
-      ${roomGuestJoin}
-      ${roomsJoin}
-      ${paymentsJoin}
-      ${bookingRoomsTotalJoin}
-      WHERE LOWER(IFNULL(b.status, 'confirmed')) NOT IN ('checked_out', 'cancelled')
-      ORDER BY b.id DESC
-    `);
-
+    const result = await exports.fetchAllBookingsRows();
     res.json(result);
   } catch (error) {
     res.status(500).json(error);
