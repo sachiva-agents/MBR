@@ -680,20 +680,42 @@ const Accounts = () => {
     error?.message === "Request aborted" ||
     error?.name === "CanceledError";
 
+  const periodRef = useRef({});
+  const [period, setPeriod] = useState({});
+  const changePeriod = (next) => {
+    if (next.from && next.to && next.from > next.to) {
+      showToast("End date must be on or after the start date", "error");
+      return;
+    }
+    periodRef.current = next;
+    setPeriod(next);
+    setRecords([]);
+    setSummaryError(true);
+    void fetchRecords();
+    void fetchSummary();
+  };
+
   const fetchRecords = async () => {
+    const params = periodRef.current;
     try {
-      const res = await API.get("/accounts/transactions");
+      const res = await API.get("/accounts/transactions", { params });
+      if (params !== periodRef.current) return;
       setRecords(res.data || []);
     } catch (err) {
       if (isAbortedRequest(err)) return;
+      if (params !== periodRef.current) return;
+      showToast("Could not load ledger entries", "error");
       console.error("Error loading accounts records", err);
     }
   };
 
   const fetchSummary = async () => {
+    const params = periodRef.current;
     try {
-      const res = await API.get("/accounts/summary");
+      const res = await API.get("/accounts/summary", { params });
+      if (params !== periodRef.current) return;
       setTotals({
+        refunds: Number(res.data?.refunds) || 0,
         income: Number(res.data?.income) || 0,
         expense: Number(res.data?.expense) || 0,
         net: Number(res.data?.net) || 0,
@@ -702,6 +724,7 @@ const Accounts = () => {
       setSummaryError(false);
     } catch (err) {
       if (isAbortedRequest(err)) return;
+      if (params !== periodRef.current) return;
       console.error("Error loading accounts summary", err);
       setSummaryError(true);
       showToast("Failed to refresh account totals. Retrying in 2s…", "error");
@@ -2999,6 +3022,15 @@ const Accounts = () => {
           </div>
         </section>
 
+        <section className="flex flex-wrap items-center gap-3 text-sm">
+          <strong>Summary and ledger</strong>
+          <label>From <input type="date" className="rounded border p-2" value={period.from || ""} max={period.to}
+            onChange={e => changePeriod({ ...period, from: e.target.value || undefined })} /></label>
+          <label>To <input type="date" className="rounded border p-2" value={period.to || ""} min={period.from}
+            onChange={e => changePeriod({ ...period, to: e.target.value || undefined })} /></label>
+          <button type="button" className="text-blue-700 underline" onClick={() => changePeriod({})}>All dates</button>
+        </section>
+
         {/* ========================================================
             PRIMARY FINANCIAL HEALTH KPIS (4 Authoritative Cards)
            ======================================================== */}
@@ -3035,7 +3067,7 @@ const Accounts = () => {
               tone: totals.net >= 0 ? "text-blue-700" : "text-rose-600",
               bg: "bg-blue-50 border-blue-100",
               iconColor: "text-blue-700",
-              subnote: `Carry-forward balance: ${formatINR(dailyBreakdown.remainingIncome)}`,
+              subnote: `Refunds deducted ${formatINR(totals.refunds || 0)}`,
             },
             {
               label: "GST Payable",
@@ -3059,14 +3091,14 @@ const Accounts = () => {
                       {kpi.label}
                     </div>
                     <div className={`mt-2 text-2xl sm:text-3xl font-black tracking-tight ${kpi.tone}`}>
-                      {kpi.value}
+                      {summaryError ? "..." : kpi.value}
                     </div>
                   </div>
                   <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${kpi.bg}`}>
                     <Icon className={`text-lg ${kpi.iconColor}`} />
                   </div>
                 </div>
-                <div className="mt-2.5 text-xs text-slate-500 font-medium">{kpi.subnote}</div>
+                <div className="mt-2.5 text-xs text-slate-500 font-medium">{summaryError ? "Awaiting totals" : kpi.subnote}</div>
               </div>
             );
           })}
