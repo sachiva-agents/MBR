@@ -2635,24 +2635,10 @@ const Accounts = () => {
     navigate("/accounts?view=modules");
   };
 
-  // Total Income / Total Expense / Net Position — computed directly from
-  // the transaction records instead of trusting totals.income / totals.expense
-  // / totals.net from the backend summary. The backend summary was adding
-  // GST Payable (₹5) on top of both Total Income and Net Position (e.g.
-  // showing ₹5,605 / ₹3,605 instead of the correct ₹5,500 / ₹3,500). Deriving
-  // these straight from `records` guarantees GST never leaks into them and
-  // keeps them perfectly in sync with the Daily Income Breakdown table.
-  const computedTotals = useMemo(() => {
-    const income = (records || []).reduce(
-      (sum, record) => (record.type === "Income" ? sum + toNumber(record.amount) : sum),
-      0,
-    );
-    const expense = (records || []).reduce(
-      (sum, record) => (record.type === "Expense" ? sum + toNumber(record.amount) : sum),
-      0,
-    );
-    return { income, expense, net: income - expense };
-  }, [records]);
+  // HAG-54 D2/D3: the total cards now read the canonical summary basis
+  // (totals.* from GET /accounts/summary) so this page and the Accounts
+  // dashboard agree. The old records-only `computedTotals` — which summed
+  // just the manual ledger and dropped operational income — is retired.
 
   // Daily carry-forward breakdown — computed once here so both the
   // "Remaining Income" summary card and the breakdown table below use
@@ -3018,17 +3004,23 @@ const Accounts = () => {
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
           {[
             {
+              // HAG-54 D2/D3: the page and the Accounts dashboard now read the
+              // SAME canonical income basis (GET /accounts/summary): manual
+              // ledger income + operational payments, with refunds netted
+              // into `net`. Previously this page summed only the ledger
+              // records while the dashboard summed only `payments`, so the
+              // two surfaces disagreed.
               label: "Total Income",
-              value: formatINR(computedTotals.income),
+              value: formatINR(totals.income),
               icon: FaMoneyBillWave,
               tone: "text-emerald-600",
               bg: "bg-emerald-50 border-emerald-100",
               iconColor: "text-emerald-600",
-              subnote: "All verified inflows & collections",
+              subnote: "Manual ledger + operational collections",
             },
             {
               label: "Total Expense",
-              value: formatINR(computedTotals.expense),
+              value: formatINR(totals.expense),
               icon: FaReceipt,
               tone: "text-rose-600",
               bg: "bg-rose-50 border-rose-100",
@@ -3037,9 +3029,9 @@ const Accounts = () => {
             },
             {
               label: "Net Profit",
-              value: formatINR(computedTotals.net),
+              value: formatINR(totals.net),
               icon: FaWallet,
-              tone: computedTotals.net >= 0 ? "text-blue-700" : "text-rose-600",
+              tone: totals.net >= 0 ? "text-blue-700" : "text-rose-600",
               bg: "bg-blue-50 border-blue-100",
               iconColor: "text-blue-700",
               subnote: `Carry-forward balance: ${formatINR(dailyBreakdown.remainingIncome)}`,

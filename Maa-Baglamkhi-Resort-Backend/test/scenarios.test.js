@@ -1499,7 +1499,137 @@ async function journeyBookingEditRoundTrip() {
   return summarize(s);
 }
 
+// -----------------------------------------------------------------
+// S18 — Accounts ledger-loss + multi-payment guard (HAG-54)
+//
+// Guards the two money-conservation invariants behind the accounts cluster:
+//   · multi-payment: two completed payments on ONE bill both count (the
+//     accounts summary sums every leg instead of deduping to the latest),
+//   · refund netting + date windows: a completed refund subtracts from net
+//     and every channel (ledger / payments / refunds / GST) honours a
+//     from/to window,
+//   · payment-method persistence: a UPI income row edited in-place still
+//     reads UPI (the pre-HAG-54 behaviour re-opened every non-cash row as
+//     "Bank Transfer"),
+//   · petty-cash + GST write ops: add / update / delete round-trip against
+//     their real tables (they used to 501).
+// The forced-DB-failure ledger-loss proof lives in test/accounts-ledger-
+// loss.cjs — the failure flag (ACCOUNTS_UPDATE_INJECT_FAILURE_AFTER_DELETE)
+// must be set ON the backend process at boot, and a suite against the live
+// shared floor can't do that, so it runs against a dedicated scratch-DB
+// backend.
 // ---------------------------------------------------------------------------
+async function journeyAccountsLedgerAndPayments() {
+  const s = createSuite("S18 accounts ledger-loss + multi-payment guard (HAG-54)");
+  const stamp = crypto.randomBytes(3).toString("hex");
+  const today = new Date().toISOString().slice(0, 10);
+  let T;
+
+  const summary = async (qs = "") => {
+    const r = await api("GET", `/api/accounts/summary${qs}`, null, T);
+    return r.status === 200 ? r.body : {};
+  };
+
+  try {
+    T = await login(USERS.admin.email, USERS.admin.password);
+    if (!T) { s.check("S18.0 admin login", false, "no token"); return summarize(s); }
+
+    const base = await summary();
+
+    // --- manual income + expense (D2/D3: the summary's canonical basis) ---
+    const inc = await api("POST", "/api/accounts/income", {
+      date: today, description: `S18 manual income ${stamp}`, amount: 500, paymentMode: "UPI", department: "Hotel",
+    }, T);
+    const exp = await api("POST", "/api/accounts/expense", {
+      date: today, description: `S18 expense ${stamp}`, amount: 100, paymentMode: "Cash", department: "Other",
+    }, T);
+    s.check("S18.1 manual income + expense accepted", inc.status === 201 && exp.status === 201, `${inc.status},${exp.status}`);
+    const sAfterManual = await summary();
+    s.check("S18.2 summary income delta = 500 (manual income on the canonical basis)", num(sAfterManual.income) - num(base.income) === 500, `base=${base.income} now=${sAfterManual.income}`);
+    s.check("S18.3 summary expense delta = 100, net delta = 400", num(sAfterManual.expense) - num(base.expense) === 100 && num(sAfterManual.net) - num(base.net) === 400, `net delta=${num(sAfterManual.net) - num(base.net)}`);
+
+    // --- D4: two payments on one bill both count -------------------------
+    const bill = await api("POST", "/api/restaurant/bill", { table: `S18-${stamp}`, subtotal: 1000, total: 1000, gst: 0 }, T);
+    const billId = bill.body?.id;
+    s.check("S18.4 a 1000 restaurant bill created", Boolean(billId), `got ${bill.status}`);
+    const p1 = await api("POST", "/api/accounts/settle-pending-bill", { sourceType: "restaurant_bill", sourceId: billId, amount: 600, paymentMode: "UPI" }, T);
+    const p2 = await api("POST", "/api/accounts/settle-pending-bill", { sourceType: "restaurant_bill", sourceId: billId, amount: 400, paymentMode: "UPI" }, T);
+    s.check("S18.5 two settlements (600 + 400) accepted", [200, 201].includes(p1.status) && [200, 201].includes(p2.status), `${p1.status},${p2.status}`);
+    const sAfterBills = await summary();
+    s.check("S18.6 multi-payment: income delta = 1000 (both legs, not one)", num(sAfterBills.income) - num(sAfterManual.income) === 1000, `delta=${num(sAfterBills.income) - num(sAfterManual.income)}`);
+
+    // --- D6: a completed refund nets into net ----------------------------
+    const rf = await api("POST", "/api/accounts/bank-ledger", { amount: 200, direction: "out", description: `S18 refund ${stamp}`, paymentMode: "UPI", reconciliationStatus: "Reconciled" }, T);
+    s.check("S18.7 refund settlement accepted", [200, 201].includes(rf.status), `got ${rf.status}`);
+    if (rf.body?.id) s.onCleanup(() => api("DELETE", `/api/accounts/bank-ledger/${rf.body.id}`, null, T).catch(() => {}));
+    const sAfterRefund = await summary();
+    s.check("S18.8 refunds delta = 200 and net dropped by 200 (netted)", num(sAfterRefund.refunds) - num(sAfterBills.refunds) === 200 && num(sAfterRefund.net) - num(sAfterBills.net) === -200, `refunds=${sAfterRefund.refunds} net delta=${num(sAfterRefund.net) - num(sAfterBills.net)}`);
+
+    // --- D5: the window reaches every channel ----------------------------
+    const far = await summary("?from=2099-01-01&to=2099-01-01");
+    s.check("S18.9 far-future window is all-zero on every channel (incl. GST)", far.income === 0 && far.expense === 0 && far.refunds === 0 && far.gstPayable === 0, JSON.stringify(far));
+    const day = await summary(`?from=${today}&to=${today}`);
+    s.check("S18.10 today-window includes the manual 500 + bill 1000 (>=1500 income) and the 200 refund", num(day.income) >= 1500 && num(day.refunds) >= 200, `income=${day.income} refunds=${day.refunds}`);
+
+    // --- D7: UPI survives an in-place edit --------------------------------
+    const txn = await api("GET", "/api/accounts/transactions", null, T);
+    const incRow = (txn.body || []).find((x) => x.id === inc.body.id);
+    s.check("S18.11 new UPI income reads paymentMode UPI", incRow && incRow.paymentMode === "UPI", incRow ? `mode=${incRow.paymentMode}` : "row missing");
+    const edit = await api("PUT", `/api/accounts/transactions/${inc.body.id}`, { amount: 500, paymentMode: "UPI", description: `S18 manual income ${stamp} (edited)` }, T);
+    const txn2 = await api("GET", "/api/accounts/transactions", null, T);
+    const incRow2 = (txn2.body || []).find((x) => x.id === inc.body.id);
+    s.check("S18.12 after edit the row still reads UPI (no Bank Transfer reopen)", edit.status === 200 && incRow2 && incRow2.paymentMode === "UPI", `edit=${edit.status} mode=${incRow2 && incRow2.paymentMode}`);
+
+    // --- D8: petty-cash round-trip ----------------------------------------
+    const pcAdd = await api("POST", "/api/accounts/petty-cash", { entryDate: today, entryType: "Out", category: "Office", description: `S18 petty ${stamp}`, amount: 500 }, T);
+    s.check("S18.13 POST /petty-cash 201 (write ops live, no 501)", pcAdd.status === 201 && Boolean(pcAdd.body.id), `got ${pcAdd.status}`);
+    if (pcAdd.body?.id) {
+      s.onCleanup(() => api("DELETE", `/api/accounts/petty-cash/${pcAdd.body.id}`, null, T).catch(() => {}));
+      const pcUpd = await api("PUT", `/api/accounts/petty-cash/${pcAdd.body.id}`, { entryType: "In", amount: 750 }, T);
+      const pcList = await api("GET", "/api/accounts/petty-cash", null, T);
+      const pcRow = (pcList.body || []).find((x) => x.id === pcAdd.body.id);
+      s.check("S18.14 petty-cash update round-trips (In / 750)", pcUpd.status === 200 && pcRow && pcRow.entry_type === "In" && num(pcRow.amount) === 750, pcRow ? `type=${pcRow.entry_type} amount=${pcRow.amount}` : "row missing");
+    } else { s.check("S18.14 petty-cash update round-trips (In / 750)", false, "no add id"); }
+
+    // --- D9: GST round-trip ----------------------------------------------
+    const gAdd = await api("POST", "/api/accounts/gst-returns", { filingPeriod: `S18-${stamp}`, returnType: "GSTR-3B", taxableAmount: 1000, gstCollected: 180, gstPaid: 30, status: "Draft" }, T);
+    s.check("S18.15 POST /gst-returns 201 (write ops live, no 501)", gAdd.status === 201 && Boolean(gAdd.body.id), `got ${gAdd.status}`);
+    if (gAdd.body?.id) {
+      s.onCleanup(() => api("DELETE", `/api/accounts/gst-returns/${gAdd.body.id}`, null, T).catch(() => {}));
+      const gList = await api("GET", "/api/accounts/gst-returns", null, T);
+      const gRow = (gList.body || []).find((x) => x.id === gAdd.body.id);
+      s.check("S18.16 GST row lists with net_payable 150", gRow && num(gRow.net_payable) === 150, gRow ? `net=${gRow.net_payable}` : "row missing");
+      const gUpd = await api("PUT", `/api/accounts/gst-returns/${gAdd.body.id}`, { status: "Filed", gstPaid: 180, filedOn: today }, T);
+      const gRow2 = ((await api("GET", "/api/accounts/gst-returns", null, T)).body || []).find((x) => x.id === gAdd.body.id);
+      s.check("S18.17 GST update round-trips (Filed, net recomputed 0)", gUpd.status === 200 && gRow2 && gRow2.status === "Filed" && num(gRow2.net_payable) === 0, gRow2 ? `status=${gRow2.status} net=${gRow2.net_payable}` : "row missing");
+    } else { s.check("S18.16 GST row lists with net_payable 150", false, "no add id"); s.check("S18.17 GST update round-trips (Filed, net recomputed 0)", false, "no add id"); }
+
+    // --- cleanup: remove the manual legs; the bill + its 2 settlements are
+    //     deleted straight from the DB (no API route drops a bill). Deleting
+    //     the bill takes its pending-bill income rows down with it, so nothing
+    //     leaks into other suites' pending-bill / dashboard reads.
+    for (const id of [inc.body?.id, exp.body?.id]) { if (id) await api("DELETE", `/api/accounts/transactions/${id}`, null, T).catch(() => {}); }
+    if (billId) {
+      const { execSync } = require("child_process");
+      const dbName = process.env.DB_NAME_TEST || "hotel_management_hag54";
+      try {
+        execSync(`"C:\\xampp\\mysql\\bin\\mysql.exe" -h 127.0.0.1 -u root ${dbName} -e "DELETE FROM payments WHERE bill_id=${billId}; DELETE FROM bills WHERE id=${billId};"`, { stdio: "ignore" });
+      } catch {
+        // the suite runs on a floor where this shell can't reach mysql; the
+        // settle-pending-bill legs then remain (completed payments) — tolerated.
+      }
+    }
+  } catch (e) {
+    s.check("S18 journey ran without crashing", false, e.message);
+  }
+
+  await s.runCleanup();
+  return summarize(s);
+}
+
+// ---------------------------------------------------------------------------
+
+// -----------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
@@ -1529,6 +1659,7 @@ async function main() {
     journeyIncomeSecondWave,
     journeyUniformCollationClose,
     journeyBookingEditRoundTrip,
+    journeyAccountsLedgerAndPayments,
   ];
 
   const summaries = [];

@@ -82,6 +82,12 @@ const ACCOUNTS_MIGRATIONS = [
   // by customer name or phone could never match anything.
   ["transactions", "customer_name", "VARCHAR(200) NULL"],
   ["transactions", "customer_mobile", "VARCHAR(30) NULL"],
+  // HAG-54 D7: the ledger's double-entry journal only distinguishes two asset
+  // accounts (Cash 1000 / Bank 1010), so UPI / Card / Cheque all re-opened
+  // as "Bank Transfer". The ORIGINAL payment method is persisted on the
+  // transactions header so edits keep their true method; legacy rows stay
+  // NULL and the read falls back to the old asset-code derivation.
+  ["transactions", "payment_mode", "VARCHAR(30) NULL"],
 ];
 
 let accountsSchemaReady = null;

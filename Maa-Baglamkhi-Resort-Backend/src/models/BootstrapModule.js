@@ -192,6 +192,13 @@ const ensureMigratedColumns = async () => {
   // restaurant table capacity: the controller INSERTs it on every new table,
   // so a fresh install 500s without it (production DBs already carry it).
   await ensureColumnSafe("restaurant_tables", "guestCount", "INT DEFAULT 4");
+  // HAG-54 D7: the accounts ledger's double-entry journal stores money on
+  // two asset accounts only (Cash 1000 / Bank 1010), so UPI / Card / Cheque
+  // all re-opened as "Bank Transfer". Persist the ORIGINAL payment method on
+  // the transactions header so edits keep their true method. Nullable column
+  // -> legacy rows (NULL) still derive exactly as before; no existing data
+  // is touched, only a column added.
+  await ensureColumnSafe("transactions", "payment_mode", "VARCHAR(30) NULL");
 };
 
 // Default payment method rows for fresh installs (HAG-18). The accounts

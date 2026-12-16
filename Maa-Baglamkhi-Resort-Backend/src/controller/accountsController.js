@@ -274,6 +274,7 @@ const LEDGER_ROW_SELECT = `
     t.reference_type,
     t.created_by,
     t.created_at,
+    t.payment_mode,
     SUM(CASE WHEN ca.type = 'revenue' THEN e.amount ELSE 0 END) AS revenue_amount,
     SUM(CASE WHEN ca.type = 'expense' THEN e.amount ELSE 0 END) AS expense_amount,
     SUBSTRING_INDEX(
@@ -382,7 +383,13 @@ const ledgerRowToRecord = (row) => {
     description: row.description || "",
     narration: row.entry_narration || "",
     amount: round2(amount),
-    paymentMode: row.asset_account ? (row.asset_account === "Cash" ? "Cash" : "Bank Transfer") : "Cash",
+    // HAG-54 D7: the ORIGINAL payment method. New rows carry it on the
+    // transactions.payment_mode header (persisted at post + edit). Legacy
+    // rows predate the column (NULL) and fall back to the historical
+    // asset-code derivation, so they render exactly as they do today.
+    paymentMode:
+      row.payment_mode ||
+      (row.asset_account ? (row.asset_account === "Cash" ? "Cash" : "Bank Transfer") : "Cash"),
     customerName: row.customer_name || null,
     customerMobile: row.customer_mobile || null,
   };
@@ -444,82 +451,133 @@ const getTransactions = async (req, res) => {
 // pagination and expects a bare array (see Accounts.jsx fetchRecords). The
 // paginated envelope previously returned here broke `.map`/`.filter`; the flat
 // array above is the contract.
+// The ONE canonical income basis the whole accounts surface shares (HAG-54
+// D2/D3/D4/D6). Income = money in through EITHER channel:
+//   · the manual double-entry ledger (revenue accounts) — the /accounts/income
+//     and /accounts/expense writes, previously missing from this figure, and
+//   · the operational `payments` rows (booking advances, restaurant bill
+//     payments, banquet, walk-ins) — summed across EVERY completed leg so a
+//     bill paid 600 + 400 counts as 1000, not a single deduped leg.
+// Refunds are collected on their own so `net` is the true bottom line
+// (income - refunds - expense) rather than a gross figure. This is additive:
+// the same fields the FE already reads, just corrected so the Accounts page
+// and the Accounts dashboard can both read THIS number and agree.
+const getCanonicalIncomeBasis = async (from, to) => {
+  const fromD = from ? normalizeDateInput(from) : null;
+  const toD = to ? normalizeDateInput(to) : null;
+
+  // Manual double-entry ledger income (revenue accounts). The window matches
+  // on t.transaction_date exactly as it always did.
+  let ledgerWhere = "WHERE ca.type IN ('revenue', 'expense')";
+  const ledgerParams = [];
+  if (fromD) {
+    ledgerWhere += " AND t.transaction_date >= ?";
+    ledgerParams.push(fromD);
+  }
+  if (toD) {
+    ledgerWhere += " AND t.transaction_date <= ?";
+    ledgerParams.push(toD);
+  }
+  const [ledger] = await query(
+    `SELECT
+       COALESCE(SUM(CASE WHEN ca.type = 'revenue' THEN e.amount ELSE 0 END), 0) AS revenue,
+       COALESCE(SUM(CASE WHEN ca.type = 'expense' THEN e.amount ELSE 0 END), 0) AS expense
+     FROM transaction_entries e
+     JOIN transactions t ON t.id = e.transaction_id
+     JOIN chart_of_accounts ca ON ca.id = e.account_id
+     ${ledgerWhere}`,
+    ledgerParams,
+  );
+
+  // Operational money collected: SUM every completed non-refund leg (booking,
+  // bill, standalone). The D4 multi-payment fix lives here — a bill's 600 +
+  // 400 both count. Standalone (bill_id NULL) legs are included, as before.
+  let payWhere = "WHERE p.status = 'completed' AND p.payment_type <> 'refund'";
+  const payParams = [];
+  if (fromD) {
+    payWhere += " AND DATE(p.created_at) >= ?";
+    payParams.push(fromD);
+  }
+  if (toD) {
+    payWhere += " AND DATE(p.created_at) <= ?";
+    payParams.push(toD);
+  }
+  const operational = await queryOne(
+    `SELECT COALESCE(SUM(p.amount), 0) AS total
+       FROM payments p
+      ${payWhere}`,
+    payParams,
+  );
+
+  // Money returned to guests (refunds) — netted into the bottom line.
+  let refundWhere = "WHERE p.status = 'completed' AND p.payment_type = 'refund'";
+  const refundParams = [];
+  if (fromD) {
+    refundWhere += " AND DATE(p.created_at) >= ?";
+    refundParams.push(fromD);
+  }
+  if (toD) {
+    refundWhere += " AND DATE(p.created_at) <= ?";
+    refundParams.push(toD);
+  }
+  const refunds = await queryOne(
+    `SELECT COALESCE(SUM(p.amount), 0) AS total
+       FROM payments p
+      ${refundWhere}`,
+    refundParams,
+  );
+
+  const manualIncome = toNumber(ledger?.[0]?.revenue);
+  const grossIncome = round2(toNumber(operational?.total) + manualIncome);
+  const expense = round2(toNumber(ledger?.[0]?.expense));
+  const refundTotal = round2(toNumber(refunds?.total));
+  const net = round2(grossIncome - refundTotal - expense);
+
+  return { grossIncome, refundTotal, expense, net, manualIncome };
+};
+
 const getSummary = async (req, res) => {
   const { from, to } = req.query;
 
   try {
-    const params = [];
-    let rangeClause = "";
-    if (from) {
-      rangeClause += " AND t.transaction_date >= ?";
-      params.push(normalizeDateInput(from));
-    }
-    if (to) {
-      rangeClause += " AND t.transaction_date <= ?";
-      params.push(normalizeDateInput(to));
-    }
-
-    // Income / expense from the double-entry ledger.
-    const [ledger] = await query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN ca.type = 'revenue' THEN e.amount ELSE 0 END), 0) AS revenue,
-         COALESCE(SUM(CASE WHEN ca.type = 'expense' THEN e.amount ELSE 0 END), 0) AS expense
-       FROM transaction_entries e
-       JOIN transactions t ON t.id = e.transaction_id
-       JOIN chart_of_accounts ca ON ca.id = e.account_id
-       WHERE ca.type IN ('revenue', 'expense')${rangeClause}`,
-      params,
-    );
-
-    // Operational payments (money actually collected) — the authoritative
-    // income figure. Bills carry duplicate payment rows (bill 1 has 36
-    // identical ones), so one row per bill is deduped. Standalone payments
-    // (advance at booking, walk-in) have bill_id NULL and must be included
-    // too — they represent money collected outside any bill context.
-    const payments = await queryOne(
-      `SELECT COALESCE(SUM(amount), 0) AS total
-         FROM (
-           SELECT MAX(id) AS last_id FROM payments
-           WHERE status = 'completed'
-             AND payment_type <> 'refund'
-           GROUP BY bill_id HAVING bill_id IS NOT NULL
-           UNION ALL
-           SELECT id FROM payments
-           WHERE status = 'completed'
-             AND payment_type <> 'refund'
-             AND bill_id IS NULL
-         ) dedup
-         JOIN payments p ON p.id = dedup.last_id`,
-    );
-
-    // Money returned to guests, tracked separately so the UI can show it.
-    const refunds = await queryOne(
-      `SELECT COALESCE(SUM(amount), 0) AS total
-         FROM payments
-        WHERE status = 'completed' AND payment_type = 'refund'`,
-    );
+    const basis = await getCanonicalIncomeBasis(from, to);
 
     // GST payable from invoices whose tax is not yet fully settled.
     // v4 invoices have payment_status (unpaid/partial/paid/overdue/refunded)
     // but not a reliable balance column, so use status to identify unsettled.
+    // The date window (when given) matches on invoice_date, consistent with
+    // the payments/refunds window above (D5).
+    let gstWhere = "WHERE i.tax_amount > 0 AND i.payment_status NOT IN ('paid', 'refunded')";
+    const gstParams = [];
+    if (from) {
+      gstWhere += " AND i.invoice_date >= ?";
+      gstParams.push(normalizeDateInput(from));
+    }
+    if (to) {
+      gstWhere += " AND i.invoice_date <= ?";
+      gstParams.push(normalizeDateInput(to));
+    }
     const gst = await queryOne(
-      `SELECT COALESCE(SUM(tax_amount), 0) AS gst_payable
-         FROM invoices
-        WHERE tax_amount > 0
-          AND payment_status NOT IN ('paid', 'refunded')`,
+      `SELECT COALESCE(SUM(i.tax_amount), 0) AS gst_payable
+         FROM invoices i
+        ${gstWhere}`,
+      gstParams,
     );
 
-    const income = round2(toNumber(payments?.total));
-    const expense = round2(toNumber(ledger?.[0]?.expense));
-    const net = round2(income - expense);
-
-    // FLAT shape — Accounts.jsx reads res.data.income / .expense / .net / .gstPayable
+    // FLAT shape — Accounts.jsx + AccountsDashboard.jsx read income / .expense
+    // / .net / .gstPayable / .refunds. `income` is the gross collected figure
+    // (both channels); `refunds` and `net` are carried additively so the UI
+    // can show the netted bottom line. Both the page and the dashboard read
+    // THIS endpoint, so they now show the same numbers (D2/D3).
     res.json({
-      income,
-      expense,
-      net,
+      income: basis.grossIncome,
+      expense: basis.expense,
+      net: basis.net,
+      grossIncome: basis.grossIncome,
+      manualIncome: round2(basis.manualIncome),
+      operationalIncome: round2(basis.grossIncome - basis.manualIncome),
+      refunds: basis.refundTotal,
       gstPayable: round2(toNumber(gst?.gst_payable)),
-      refunds: round2(toNumber(refunds?.total)),
     });
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch summary", error: error.message });
@@ -593,9 +651,9 @@ const recordLedgerTransaction = async ({
   const [header] = await query(
     `INSERT INTO transactions (
        transaction_no, transaction_date, description, reference_type, created_by,
-       customer_name, customer_mobile
+       customer_name, customer_mobile, payment_mode
      )
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       transactionNo,
       entryDate,
@@ -604,6 +662,10 @@ const recordLedgerTransaction = async ({
       createdBy || null,
       customerName ? String(customerName).slice(0, 200) : null,
       customerMobile ? String(customerMobile).slice(0, 30) : null,
+      // Persist the ORIGINAL payment method (UPI / Card / Cheque / Cash /
+      // Bank Transfer). The journal legs only carry the asset code, so this
+      // header column is the source of truth the read-back prefers.
+      paymentMode ? String(paymentMode).trim().slice(0, 30) : null,
     ],
   );
 
@@ -650,23 +712,43 @@ const updateTransaction = async (req, res) => {
   } = req.body;
   const id = req.params.id;
 
+  // The header update and the leg rebuild (DELETE then INSERT) are ONE
+  // atomic unit: if any leg fails mid-way the whole edit rolls back, so a
+  // failure can NEVER leave a transaction with its journal legs deleted.
+  // This was the ledger-loss defect: the old code ran DELETE + INSERT on the
+  // shared pool with no transaction, so a DB error after the DELETE (or a
+  // crash) committed the delete and the re-insert never happened -> the row
+  // was left with 0 entries. Every write here goes on a single dedicated
+  // connection wrapped in BEGIN/COMMIT with ROLLBACK on any failure.
+  const conn = await db.getConnection();
+  const connQuery = (sql, params = []) => conn.query(sql, params);
   try {
-    const existing = await queryOne("SELECT id FROM transactions WHERE id = ?", [id]);
-    if (!existing) return res.status(404).json({ message: "Transaction not found" });
+    await connQuery("START TRANSACTION");
+
+    const [existing] = await connQuery("SELECT id FROM transactions WHERE id = ? FOR UPDATE", [id]);
+    if (!existing || !existing[0]) {
+      await connQuery("ROLLBACK");
+      return res.status(404).json({ message: "Transaction not found" });
+    }
 
     // Header fields (date/description/customer) are directly updatable.
-    await query(
+    // payment_mode carries the ORIGINAL method (HAG-54 D7): when the caller
+    // supplies one it is persisted; when omitted (a partial edit) COALESCE
+    // keeps the stored value, so legacy NULL rows never gain a phantom mode.
+    await connQuery(
       `UPDATE transactions SET
          transaction_date = COALESCE(?, transaction_date),
          description = COALESCE(?, description),
          customer_name = COALESCE(?, customer_name),
-         customer_mobile = COALESCE(?, customer_mobile)
+         customer_mobile = COALESCE(?, customer_mobile),
+         payment_mode = COALESCE(?, payment_mode)
        WHERE id = ?`,
       [
         normalizeDateInput(date),
         description ? String(description).slice(0, 255) : null,
         customerName || customer_name ? String(customerName || customer_name).slice(0, 200) : null,
         customerMobile || customer_mobile ? String(customerMobile || customer_mobile).slice(0, 30) : null,
+        paymentMode ? String(paymentMode).trim().slice(0, 30) : null,
         id,
       ],
     );
@@ -698,8 +780,19 @@ const updateTransaction = async (req, res) => {
             narration !== undefined
               ? narration
               : legs.find((l) => l.description)?.description ?? null;
-          await query("DELETE FROM transaction_entries WHERE transaction_id = ?", [id]);
-          await query(
+          await connQuery("DELETE FROM transaction_entries WHERE transaction_id = ?", [id]);
+
+          // Test/fault-injection hook: a forced failure on the LEG RE-INSERT
+          // (or anywhere after the DELETE) must leave the ledger intact. The
+          // env-gated throw simulates exactly the mid-edit DB error the user
+          // hit; it sits AFTER the DELETE and BEFORE the COMMIT, so the
+          // ROLLBACK below restores the original legs. It only ever fires
+          // under the opt-in flag (never on a normal edit).
+          if (process.env.ACCOUNTS_UPDATE_INJECT_FAILURE_AFTER_DELETE === "1") {
+            throw new Error("HAG-54 simulated DB failure after entry delete (fault injection)");
+          }
+
+          await connQuery(
             `INSERT INTO transaction_entries (transaction_id, account_id, entry_type, amount, description)
              VALUES (?, ?, 'debit', ?, ?), (?, ?, 'credit', ?, ?)`,
             [
@@ -711,9 +804,18 @@ const updateTransaction = async (req, res) => {
       }
     }
 
+    await connQuery("COMMIT");
     res.json({ message: "Transaction updated" });
   } catch (error) {
+    try {
+      await connQuery("ROLLBACK");
+    } catch {
+      // connection already broken — nothing to roll back; the original legs
+      // are untouched because the DELETE was never committed.
+    }
     res.status(500).json({ message: "Failed to update transaction", error: error.message });
+  } finally {
+    conn.release();
   }
 };
 
@@ -1593,10 +1695,51 @@ const getBankLedgerBySource = async (req, res) => {
 };
 
 // ---------------------------------------------------------------------------
-// GST returns — derived by month from `invoices.tax_amount`. No writable v4
-// GST table exists, so create/update/delete return 501 (documented) while the
-// GET derives honest numbers from real invoices.
+// GST returns — the writable `gst_return_records` table + the invoice-derived
+// monthly view.
+//
+// The GET used to be a pure invoice-derived view and the create/update/delete
+// endpoints answered 501 "unsupported" (HAG-54 D9: "GST return write ops
+// unsupported"). The v4 schema ships a `gst_return_records` table (canonical
+// utf8mb4_unicode_ci closer), so the writes are wired against it now. The
+// list is the UNION of the derived per-invoice-month rows (id = period key,
+// unchanged — existing readers keep their shape) and the explicit
+// gst_return_records rows the GST Tracker form persists (numeric id, editable
+// status / gst_paid / net_payable).
 // ---------------------------------------------------------------------------
+const ensureGstReturnTable = async () => {
+  await query(`
+    CREATE TABLE IF NOT EXISTS gst_return_records (
+      id INT NOT NULL AUTO_INCREMENT,
+      filing_period VARCHAR(20) NOT NULL,
+      return_type VARCHAR(50) NOT NULL,
+      taxable_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+      gst_collected DECIMAL(12,2) NOT NULL DEFAULT 0,
+      gst_paid DECIMAL(12,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(12,2) NOT NULL DEFAULT 0,
+      status VARCHAR(50) NOT NULL DEFAULT 'Draft',
+      filed_on DATE NULL,
+      notes TEXT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY idx_gst_period (filing_period),
+      KEY idx_gst_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+};
+
+const gstReturnRow = (r) => ({
+  ...r,
+  filing_period: r.filing_period,
+  return_type: r.return_type,
+  taxable_amount: round2(r.taxable_amount),
+  gst_collected: round2(r.gst_collected),
+  gst_paid: round2(r.gst_paid),
+  net_payable: round2(r.net_payable),
+  status: r.status,
+  filed_on: toInputDate(r.filed_on),
+  notes: r.notes || null,
+});
+
 const listGstReturns = async (req, res) => {
   const { from, to } = req.query;
 
@@ -1623,8 +1766,12 @@ const listGstReturns = async (req, res) => {
   sql += " GROUP BY period_key ORDER BY period_key DESC";
 
   try {
+    // Ensure the explicit GST book exists before the read (IF NOT EXISTS: a
+    // running install is untouched).
+    await ensureGstReturnTable();
+
     const rows = await queryRows(sql, params);
-    const records = rows.map((row) => {
+    const derived = rows.map((row) => {
       const gstCollected = round2(row.gst_collected);
       const gstPaid = 0;
       const netPayable = round2(gstCollected - gstPaid);
@@ -1641,9 +1788,130 @@ const listGstReturns = async (req, res) => {
         notes: null,
       };
     });
-    res.json(records);
+
+    // The explicit GST return records the tracker form writes. Their
+    // filing_period is a display label ("Mar-2026"), not an ISO date, so the
+    // invoice-date window above does not apply to them; the tracker lists
+    // them without a date filter (the form's own period picker does).
+    const explicit = await queryRows(
+      `SELECT id, filing_period, return_type, taxable_amount, gst_collected, gst_paid, net_payable, status, filed_on, notes
+         FROM gst_return_records ORDER BY filing_period DESC, id DESC`,
+    );
+
+    res.json([...derived, ...explicit.map(gstReturnRow)]);
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch GST returns", error: error.message });
+  }
+};
+
+const addGstReturn = async (req, res) => {
+  const { filingPeriod, returnType, taxableAmount, gstCollected, gstPaid, netPayable, status, filedOn, notes } = req.body;
+  try {
+    if (!filingPeriod) return res.status(400).json({ message: "filingPeriod is required" });
+    await ensureGstReturnTable();
+
+    // net_payable is derived (collected - input paid) unless the caller
+    // supplies an explicit value — matches the tracker form, which computes
+    // it client-side and sends it.
+    const collected = round2(gstCollected);
+    const paid = round2(gstPaid);
+    const net = netPayable !== undefined && netPayable !== null ? round2(netPayable) : round2(collected - paid);
+
+    const [result] = await query(
+      `INSERT INTO gst_return_records (filing_period, return_type, taxable_amount, gst_collected, gst_paid, net_payable, status, filed_on, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        String(filingPeriod).slice(0, 20),
+        returnType || "GSTR-3B",
+        round2(taxableAmount),
+        collected,
+        paid,
+        net,
+        status || "Draft",
+        filedOn ? normalizeDateInput(filedOn) : null,
+        notes ? String(notes) : null,
+      ],
+    );
+    res.status(201).json({ message: "GST return saved", id: result.insertId });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to save GST return", error: error.message });
+  }
+};
+
+const updateGstReturn = async (req, res) => {
+  const { filingPeriod, returnType, taxableAmount, gstCollected, gstPaid, netPayable, status, filedOn, notes } = req.body;
+  try {
+    // The derived invoice-month rows carry a period-key id (e.g. "2026-12"),
+    // not a numeric one — those are computed, not editable (405-style 400),
+    // only the explicit gst_return_records rows accept edits.
+    const numId = Number(req.params.id);
+    const existing = Number.isInteger(numId)
+      ? await queryOne("SELECT id FROM gst_return_records WHERE id = ?", [numId])
+      : null;
+    if (!existing) return res.status(404).json({ message: "GST return record not found" });
+
+    const collected = gstCollected !== undefined && gstCollected !== null ? round2(gstCollected) : null;
+    const paid = gstPaid !== undefined && gstPaid !== null ? round2(gstPaid) : null;
+    const net =
+      netPayable !== undefined && netPayable !== null
+        ? round2(netPayable)
+        : collected !== null || paid !== null
+          ? null // recomputed below from the merged values
+          : null;
+
+    await query(
+      `UPDATE gst_return_records SET
+         filing_period = COALESCE(?, filing_period),
+         return_type = COALESCE(?, return_type),
+         taxable_amount = COALESCE(?, taxable_amount),
+         gst_collected = COALESCE(?, gst_collected),
+         gst_paid = COALESCE(?, gst_paid),
+         net_payable = COALESCE(?, net_payable),
+         status = COALESCE(?, status),
+         filed_on = ?,
+         notes = ?
+       WHERE id = ?`,
+      [
+        filingPeriod || null,
+        returnType || null,
+        taxableAmount !== undefined && taxableAmount !== null ? round2(taxableAmount) : null,
+        collected,
+        paid,
+        net,
+        status || null,
+        filedOn ? normalizeDateInput(filedOn) : null,
+        notes !== undefined ? String(notes || null) : null,
+        numId,
+      ],
+    );
+
+    // If the caller moved collected/paid without sending an explicit
+    // netPayable, recompute net = collected - paid from the stored rows.
+    if (net === null && (collected !== null || paid !== null)) {
+      const after = await queryOne(
+        "SELECT gst_collected, gst_paid FROM gst_return_records WHERE id = ?",
+        [numId],
+      );
+      await query(
+        "UPDATE gst_return_records SET net_payable = ? WHERE id = ?",
+        [round2(toNumber(after?.gst_collected) - toNumber(after?.gst_paid)), numId],
+      );
+    }
+
+    res.json({ message: "GST return updated" });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to update GST return", error: error.message });
+  }
+};
+
+const deleteGstReturn = async (req, res) => {
+  try {
+    const numId = Number(req.params.id);
+    if (!Number.isInteger(numId)) return res.status(404).json({ message: "GST return record not found" });
+    await query("DELETE FROM gst_return_records WHERE id = ?", [numId]);
+    res.json({ message: "GST return deleted" });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to delete GST return", error: error.message });
   }
 };
 
@@ -2325,53 +2593,188 @@ const deletePaymentGatewaySetting = async (req, res) => {
 };
 
 // ---------------------------------------------------------------------------
-// Petty cash — no v4 petty-cash table exists. Reads derive from completed cash
-// payments (a real table); writes return a documented 501.
+// Petty cash — writable `petty_cash_entries` table + the derived payments view.
+//
+// The list was previously a derived read-only view over completed cash
+// payments, and the write endpoints answered 501 "unsupported" (HAG-54 D8:
+// "petty-cash + GST write operations unsupported"). Both module tables
+// actually exist in the v4 schema (petty_cash_entries / gst_return_records,
+// canonical utf8mb4_unicode_ci closer), so the writes are wired against them
+// now. The list is the UNION of the derived cash-movement view (unchanged
+// fields, so the existing readers keep their shape) and the explicit
+// petty_cash_entries rows the Add/Edit/Delete forms persist.
 // ---------------------------------------------------------------------------
+const ensurePettyCashTable = async () => {
+  await query(`
+    CREATE TABLE IF NOT EXISTS petty_cash_entries (
+      id INT NOT NULL AUTO_INCREMENT,
+      entry_date DATE NOT NULL,
+      entry_type VARCHAR(20) NOT NULL,
+      category VARCHAR(120) NOT NULL,
+      description VARCHAR(255) NOT NULL,
+      amount DECIMAL(12,2) NOT NULL,
+      approved_by VARCHAR(255) NULL,
+      notes TEXT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY idx_petty_cash_date (entry_date),
+      KEY idx_petty_cash_type (entry_type)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+};
+
+const pettyCashRow = (r) => ({
+  ...r,
+  id: r.id,
+  entry_date: toInputDate(r.entry_date),
+  entry_type: r.entry_type,
+  category: r.category,
+  description: r.description,
+  amount: round2(r.amount),
+  approved_by: r.approved_by || null,
+  notes: r.notes || null,
+});
+
 const listPettyCash = async (req, res) => {
   const { from, to } = req.query;
-  let sql = `
-    SELECT
-      p.id,
-      DATE_FORMAT(p.created_at, '%Y-%m-%d') AS entry_date,
-      CASE WHEN p.payment_type = 'refund' THEN 'Out' ELSE 'In' END AS entry_type,
-      p.payment_type AS payment_type,
-      COALESCE(pm.name, 'Cash') AS category,
-      COALESCE(p.transaction_details, CONCAT('Cash payment #', p.id)) AS description,
-      p.amount,
-      NULL AS approved_by,
-      NULL AS notes
-    FROM payments p
-    LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
-    WHERE p.status = 'completed'
-  `;
-  const params = [];
-  if (from) {
-    sql += " AND DATE(p.created_at) >= ?";
-    params.push(normalizeDateInput(from));
-  }
-  if (to) {
-    sql += " AND DATE(p.created_at) <= ?";
-    params.push(normalizeDateInput(to));
-  }
-  sql += " ORDER BY p.created_at DESC, p.id DESC";
-
   try {
-    const rows = await queryRows(sql, params);
-    res.json(rows.map((r) => ({ ...r, amount: round2(r.amount) })));
+    // Make sure the explicit petty-cash book exists (IF NOT EXISTS: a running
+    // install is untouched). If a pre-v4-schema floor lacks it, the derived
+    // cash view above still lists and the writes simply create the table on
+    // first use.
+    await ensurePettyCashTable();
+
+    // The derived view over completed cash payments (the original source,
+    // untouched fields — payment-derived rows still render as before).
+    let sql = `
+      SELECT
+        p.id,
+        DATE_FORMAT(p.created_at, '%Y-%m-%d') AS entry_date,
+        CASE WHEN p.payment_type = 'refund' THEN 'Out' ELSE 'In' END AS entry_type,
+        p.payment_type AS payment_type,
+        COALESCE(pm.name, 'Cash') AS category,
+        COALESCE(p.transaction_details, CONCAT('Cash payment #', p.id)) AS description,
+        p.amount,
+        NULL AS approved_by,
+        NULL AS notes
+      FROM payments p
+      LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
+      WHERE p.status = 'completed'
+    `;
+    const params = [];
+    if (from) {
+      sql += " AND DATE(p.created_at) >= ?";
+      params.push(normalizeDateInput(from));
+    }
+    if (to) {
+      sql += " AND DATE(p.created_at) <= ?";
+      params.push(normalizeDateInput(to));
+    }
+    const derived = await queryRows(sql, params);
+
+    // The explicit petty-cash book (what the Add/Edit/Delete forms write).
+    let exp = `SELECT id, entry_date, entry_type, category, description, amount, approved_by, notes FROM petty_cash_entries WHERE 1 = 1`;
+    const expParams = [];
+    if (from) {
+      exp += " AND entry_date >= ?";
+      expParams.push(normalizeDateInput(from));
+    }
+    if (to) {
+      exp += " AND entry_date <= ?";
+      expParams.push(normalizeDateInput(to));
+    }
+    const explicit = await queryRows(exp, expParams);
+
+    res.json([
+      ...explicit.map(pettyCashRow),
+      // Derived rows keep their payment fields but carry a namespaced id
+      // ("pay-<payment_id>") so they can never be mistaken for an editable
+      // petty_cash_entries id by the update/delete handlers.
+      ...derived.map((r) => ({ ...r, id: `pay-${r.id}`, amount: round2(r.amount) })),
+    ]);
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch petty cash", error: error.message });
   }
 };
 
-const pettyCashWriteUnsupported = async (req, res) =>
-  res.status(501).json({ message: "Petty cash is a derived read-only view over the v4 payments table; no writable petty_cash table exists in v4." });
+// (The 501 `pettyCashWriteUnsupported` / `gstReturnWriteUnsupported` stubs
+// are gone — the real handlers above are now wired to the exports.)
 
-// ---------------------------------------------------------------------------
-// GST writes also unsupported (see listGstReturns).
-// ---------------------------------------------------------------------------
-const gstReturnWriteUnsupported = async (req, res) =>
-  res.status(501).json({ message: "GST returns are derived read-only from invoices.tax_amount; no writable gst_returns table exists in v4." });
+const addPettyCash = async (req, res) => {
+  const { entryDate, entryType, category, description, amount, approvedBy, notes } = req.body;
+  try {
+    if (!category) return res.status(400).json({ message: "category is required" });
+    if (toNumber(amount) <= 0) return res.status(400).json({ message: "A positive amount is required" });
+    await ensurePettyCashTable();
+    const [result] = await query(
+      `INSERT INTO petty_cash_entries (entry_date, entry_type, category, description, amount, approved_by, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        normalizeDateInput(entryDate, toInputDate(new Date())),
+        normalizeText(entryType) === "in" ? "In" : "Out",
+        String(category).slice(0, 120),
+        String(description || "Petty cash entry").slice(0, 255),
+        round2(amount),
+        approvedBy ? String(approvedBy).slice(0, 255) : null,
+        notes ? String(notes) : null,
+      ],
+    );
+    res.status(201).json({ message: "Petty cash entry added", id: result.insertId });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to add petty cash entry", error: error.message });
+  }
+};
+
+const updatePettyCash = async (req, res) => {
+  const { entryDate, entryType, category, description, amount, approvedBy, notes } = req.body;
+  try {
+    // Derived payment-view rows are namespaced ids ("pay-12"); only the
+    // explicit petty_cash_entries rows (numeric ids) are editable.
+    if (!/^\d+$/.test(String(req.params.id))) {
+      return res.status(404).json({ message: "Only explicit petty-cash entries can be updated" });
+    }
+    const existing = await queryOne("SELECT id FROM petty_cash_entries WHERE id = ?", [Number(req.params.id)]);
+    if (!existing) return res.status(404).json({ message: "Petty cash entry not found" });
+
+    await query(
+      `UPDATE petty_cash_entries SET
+         entry_date = COALESCE(?, entry_date),
+         entry_type = COALESCE(?, entry_type),
+         category = COALESCE(?, category),
+         description = COALESCE(?, description),
+         amount = COALESCE(?, amount),
+         approved_by = COALESCE(?, approved_by),
+         notes = COALESCE(?, notes)
+       WHERE id = ?`,
+      [
+        entryDate ? normalizeDateInput(entryDate) : null,
+        entryType ? (normalizeText(entryType) === "in" ? "In" : "Out") : null,
+        category || null,
+        description ? String(description).slice(0, 255) : null,
+        amount !== undefined && amount !== null && amount !== "" ? round2(amount) : null,
+        approvedBy !== undefined && approvedBy !== null && approvedBy !== "" ? String(approvedBy).slice(0, 255) : null,
+        notes !== undefined && notes !== null && notes !== "" ? String(notes) : null,
+        req.params.id,
+      ],
+    );
+    res.json({ message: "Petty cash entry updated" });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to update petty cash entry", error: error.message });
+  }
+};
+
+const deletePettyCash = async (req, res) => {
+  try {
+    // Namespaced "pay-*" ids are the derived read-only view — nothing to
+    // delete there; only explicit petty_cash_entries rows are removable.
+    if (!/^\d+$/.test(String(req.params.id))) {
+      return res.status(404).json({ message: "Only explicit petty-cash entries can be deleted" });
+    }
+    await query("DELETE FROM petty_cash_entries WHERE id = ?", [Number(req.params.id)]);
+    res.json({ message: "Petty cash entry deleted" });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to delete petty cash entry", error: error.message });
+  }
+};
 
 // ---------------------------------------------------------------------------
 // Module / source-module helpers kept for route compatibility.
@@ -2572,14 +2975,14 @@ exports.deleteBankLedger = deleteBankLedger;
 exports.getBankLedgerBySource = getBankLedgerBySource;
 
 exports.listPettyCash = listPettyCash;
-exports.addPettyCash = pettyCashWriteUnsupported;
-exports.updatePettyCash = pettyCashWriteUnsupported;
-exports.deletePettyCash = pettyCashWriteUnsupported;
+exports.addPettyCash = addPettyCash;
+exports.updatePettyCash = updatePettyCash;
+exports.deletePettyCash = deletePettyCash;
 
 exports.listGstReturns = listGstReturns;
-exports.addGstReturn = gstReturnWriteUnsupported;
-exports.updateGstReturn = gstReturnWriteUnsupported;
-exports.deleteGstReturn = gstReturnWriteUnsupported;
+exports.addGstReturn = addGstReturn;
+exports.updateGstReturn = updateGstReturn;
+exports.deleteGstReturn = deleteGstReturn;
 
 exports.listVendorPayments = listVendorPayments;
 exports.addVendorPayment = addVendorPayment;
