@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   FaCoins,
   FaHistory,
@@ -20,7 +20,7 @@ import API, { getErrorMessage } from "../api";
  * (CollectPayment.jsx) — this screen is for standalone captures.
  *
  * payment_method_id is a real FK into the accounts payment_methods table,
- * so the method picker is fed from GET /accounts/payment-settings (the
+ * so the method picker is fed from GET /payment/methods (the
  * same list Accounts.jsx edits) instead of free text.
  */
 const inr = (n) => `₹ ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -35,6 +35,7 @@ const field = (row, ...keys) => {
 const PaymentDesk = () => {
   const [methods, setMethods] = useState([]);
   const [form, setForm] = useState({ booking_ref: "", total: "", method: "" });
+  const pendingCapture = useRef(null);
   const [capturing, setCapturing] = useState(false);
   const [flash, setFlash] = useState({ type: "", text: "" });
   const [history, setHistory] = useState([]);
@@ -47,13 +48,12 @@ const PaymentDesk = () => {
 
   const loadMethods = async () => {
     try {
-      const res = await API.get("/accounts/payment-settings");
+      const res = await API.get("/payment/methods");
       const rows = Array.isArray(res.data) ? res.data : [];
-      // The gateway-settings list returns the label under `payment_mode`
-      // (fresh installs) or `name`/`payment_method` (older shapes).
-      setMethods(rows.map((m) => ({ id: m.id, name: field(m, "name", "payment_method", "payment_mode", "title") })));
+      setMethods(rows);
     } catch {
       setMethods([]);
+      setFlash({type:"error",text:"Could not load payment methods. Refresh the page to retry."});
     }
   };
 
@@ -65,6 +65,7 @@ const PaymentDesk = () => {
     } catch (err) {
       console.error("Failed to load payment history:", err);
       setHistory([]);
+      setFlash({type:"error",text:"Payment history is unavailable. Refresh to retry."});
     } finally {
       if (!silent) setHistoryLoading(false);
     }
@@ -91,11 +92,18 @@ const PaymentDesk = () => {
     }
     setCapturing(true);
     try {
-      await API.post("/payment", {
+      const payload = {
         table: form.booking_ref.trim() || "FRONT",
         total: Number(form.total),
         method: Number(form.method),
-      });
+      };
+      const signature = JSON.stringify(payload);
+      if (pendingCapture.current?.signature !== signature) {
+        const key = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+        pendingCapture.current = {signature, key};
+      }
+      await API.post("/payment", {...payload, idempotencyKey: pendingCapture.current.key});
+      pendingCapture.current = null;
       flashMsg("success", "Payment captured.");
       setForm((f) => ({ ...f, booking_ref: "", total: "" }));
       loadHistory(true);

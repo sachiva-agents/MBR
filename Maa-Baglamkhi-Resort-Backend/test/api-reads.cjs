@@ -9,6 +9,8 @@ const fs=require("fs");
 async function main(){
   const [[admin]]=await db.query("SELECT u.id,u.session_version version,r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE r.name='admin' LIMIT 1");
   const token=require("jsonwebtoken").sign(admin,process.env.JWT_SECRET);
+  const ready=await request.get("/api/health?ready=1");
+  if(ready.status!==200 || ready.body.status!=="ready") throw Error("DB readiness failed");
   const results=[];
   const count = async status => (await db.query("SELECT COUNT(*) AS n FROM print_queue WHERE status=?",[status]))[0][0].n;
 

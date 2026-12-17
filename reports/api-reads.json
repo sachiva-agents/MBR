@@ -164,6 +164,7 @@
   "/api/token/table/:table": 200,
   "/api/token/items/:tokenId": 200,
   "/api/payment": 200,
+  "/api/payment/methods": 200,
   "/api/invoices/all": 200,
   "/api/invoices/by-booking/:bookingId": 200,
   "/api/invoices/:customerId/pdf": 200,

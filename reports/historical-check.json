@@ -1,0 +1,238 @@
+{
+  "snapshot": "2026-11-02",
+  "transactions": 38,
+  "entries": 30,
+  "orphan": 0,
+  "missingEntries": 23,
+  "unbalanced": 13,
+  "absoluteDifferenceINR": 39000,
+  "payments": 224,
+  "completed": 219,
+  "totalsByTypeINR": {
+    "advance": 50295,
+    "payment": 8318.5,
+    "refund": 8510
+  },
+  "repeatedNonemptyReferenceGroups": 0,
+  "sameSecondPaymentGroups": 0,
+  "folioRows": 98,
+  "sameSecondFolioGroups": 0,
+  "exceptions": [
+    {
+      "transactionId": 83,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 84,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 85,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 86,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 87,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 88,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 89,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 90,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 91,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 92,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 93,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 94,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 96,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 100,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 104,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 105,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 106,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 107,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 115,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 124,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 125,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 126,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 130,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 131,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 132,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 133,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 134,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 135,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 136,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 137,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 139,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 140,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 143,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 144,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0
+    },
+    {
+      "transactionId": 146,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    },
+    {
+      "transactionId": 147,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000
+    }
+  ]
+}

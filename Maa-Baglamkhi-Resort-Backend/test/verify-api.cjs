@@ -28,7 +28,7 @@ for (const aliases of [false,true]) {
   for(const file of ["staff-access","additional-flows","extended-flows","workflow-checks"])run(file,{aliases});
   run("extended-flows",{aliases,blocks:true});
 }
-for(const file of ["operations-flows","device-contract","backend-calculations","delivery-flow","accounts-rollback"])run(file);
+for(const file of ["parallel-writes","operations-flows","device-contract","backend-calculations","delivery-flow","accounts-rollback"])run(file);
 run("api-reads",{trace:false});
 run("role-gates",{trace:false});
 const entries=[...new Set(fs.readFileSync(scratch,"utf8").trim().split(/\r?\n/))].sort();

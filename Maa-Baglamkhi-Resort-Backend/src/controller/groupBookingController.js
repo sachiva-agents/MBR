@@ -88,7 +88,7 @@ exports.create = async (req, res) => {
     const query=async(sql,params)=>(await conn.query(sql,params))[0];
     const locked=await query("SELECT id FROM rooms WHERE room_number IN (?) ORDER BY id FOR UPDATE",[numbers]);
     if(locked.length!==numbers.length)throw Object.assign(new Error("Room not found"),{status:404});
-    const availability=await roomInventoryModel.validateRoomAvailability({roomNumbers:numbers,checkIn:guest.checkIn,checkOut:guest.checkOut});
+    const availability=await roomInventoryModel.validateRoomAvailability({roomNumbers:numbers,checkIn:guest.checkIn,checkOut:guest.checkOut}, query);
     if(!availability.available)throw Object.assign(new Error("Room unavailable"),{status:409});
 
     // ── Step 1: Create master booking (v4) ───────────────────────────────

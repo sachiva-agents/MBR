@@ -69,9 +69,6 @@ Kitchen and room service | GET | /api/room-service/order/:roomNumber, /api/rooms
 Kitchen and room service | PUT | /api/chef/orders/:id/cancel
 Kitchen and room service | PUT | /api/chef/orders/:id/save
 Kitchen and room service | PUT | /api/room-service/order/:orderId/status, /api/roomservice/order/:orderId/status
-Permissions administration | GET | /api/roles/:id/permissions
-Permissions administration | GET | /api/roles/permissions
-Permissions administration | PUT | /api/roles/:id/permissions
 Personal payroll | GET | /api/salary/me
 Personal payroll | GET | /api/salary/me/attendance
 Reporting and export | GET | /api/accounts/dashboard

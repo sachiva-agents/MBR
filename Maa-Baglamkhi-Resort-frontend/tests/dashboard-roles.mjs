@@ -110,7 +110,7 @@ try {
       const routes = {
         admin: ['/employees','/payroll','/settings','/backup-settings','/zk-attendance','/inventory','/inventory/items'],
         manager: ['/banquet','/attendance'],
-        reception: ['/hotel/guest','/hotel/booking-history','/hotel/guest'],
+        reception: ['/payment-desk','/hotel/guest','/hotel/booking-history','/hotel/guest'],
         accounts: ['/accounts','/accounts/bank-reconciliation'],
         housekeeping: ['/housekeeping','/housekeeping/notifications'],
         chef: ['/kitchen','/chef/inventory'],
@@ -122,6 +122,42 @@ try {
       await p.setViewportSize({width:1440,height:960});
       for (const path of routes[role]) {
         await p.goto(base+path,{waitUntil:'networkidle'});
+        if (path === '/payment-desk') {
+          await p.getByPlaceholder('e.g. 42 or booking id').fill('PW'+Date.now());
+          await p.getByRole('spinbutton').first().fill('12.50');
+          await p.locator('select').filter({hasText:'Select method'}).selectOption({label:'Cash'});
+          await p.getByRole('button',{name:'Capture Payment'}).click();
+          await p.getByText('Payment captured.',{exact:true}).waitFor({timeout:5000});
+        }
+        if (path === '/payroll') {
+          const name = 'qaeditor'+Date.now();
+          const api = base+'/api/roles';
+          const headers = {Authorization:'Bearer '+token};
+          const created = await p.request.post(api,{headers,data:{name, display_name:name}});
+          assert.equal(created.status(),201);
+          const {role:probe} = await created.json();
+          try {
+            await p.reload({waitUntil:'networkidle'});
+            await p.getByRole('button',{name:'Roles & Permissions'}).click({timeout:6000});
+            const edit = p.getByRole('row').filter({hasText:name}).getByRole('button',{name:/Permissions/});
+            await edit.click({timeout:6000});
+            const dialog = p.getByRole('dialog');
+            await dialog.getByRole('checkbox').first().check({timeout:5000});
+            await dialog.getByRole('button',{name:'Save permissions'}).click();
+            await dialog.waitFor({state:'detached',timeout:5000});
+            const url = api+'/'+probe.id+'/permissions';
+            const current = await (await p.request.get(url,{headers})).json();
+            assert.equal(current.permissionIds.length,1);
+            const stale = await p.request.put(url,{headers,data:{permissionIds:[],expectedPermissionIds:[]}});
+            assert.equal(stale.status(),409);
+            await edit.click({timeout:6000});
+            assert.ok(await dialog.getByRole('checkbox').first().isChecked({timeout:5000}));
+            await dialog.getByRole('button',{name:'Cancel'}).click();
+            console.log('Verified permission save, reopen and stale edit');
+          } finally {
+            assert.ok((await p.request.delete(api+'/'+probe.id,{headers})).ok());
+          }
+        }
         const actual = new URL(p.url()).pathname;
         if(actual!==path) problems.push(path+' redirected to '+actual);
         if(!await p.locator('body').innerText()) problems.push(path+' empty');

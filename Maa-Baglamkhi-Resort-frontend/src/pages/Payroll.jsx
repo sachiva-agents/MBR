@@ -102,6 +102,7 @@ const Payroll = () => {
 
   // Role create/edit UI state lives here so the roles table's Edit button
   // and the RoleManager card stay in sync.
+  const [grantRole,setGrantRole] = useState(null);
   const [roleEditing, setRoleEditing] = useState(null); // role row or "create"
 
   const pickEmployee = (id) => {
@@ -490,6 +491,7 @@ const Payroll = () => {
       {tab === "roles" && (
         <>
           {/* Role create + edit (HAG-12): POST /api/roles, PATCH /api/roles/:id */}
+          {grantRole && <PermissionEditor role={grantRole} close={()=>setGrantRole(null)} saved={()=>{setGrantRole(null); flash("success","Permissions saved"); refreshRoles();}} />}
           <RoleManager
             mode={roleEditing}
             onModeChange={setRoleEditing}
@@ -538,7 +540,9 @@ const Payroll = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3.5 font-semibold text-slate-600">
-                      {r.permission_count || 0}
+                      {r.custom ? <button onClick={()=>setGrantRole(r)} className="rounded-lg border border-blue-200 px-3 py-1 text-blue-700 hover:bg-blue-50">
+                        Permissions ({r.permission_count || 0})
+                      </button> : r.permission_count || 0}
                     </td>
                     <td className="px-4 py-3.5 text-slate-500">{r.description || "—"}</td>
                     <td className="px-4 py-3.5">
@@ -695,3 +699,83 @@ const RoleManager = ({ mode, onModeChange, onChanged, input, label, flash }) => 
 };
 
 export default Payroll;
+
+function PermissionEditor({ role, close, saved }) {
+  const ref = React.useRef(null);
+  const [data,setData] = useState(null);
+  const [selected,setSelected] = useState([]);
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
+
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    let active = true;
+    Promise.all([API.get("/roles/permissions"), API.get(`/roles/${role.id}/permissions`)])
+      .then(([catalogue, current]) => {
+        if (!active) return;
+        const initial = current.data.permissionIds.map(Number);
+        const groups = new Map();
+        for (const permission of catalogue.data) {
+          if (!groups.has(permission.module)) groups.set(permission.module, []);
+          groups.get(permission.module).push(permission);
+        }
+        setSelected(initial);
+        setData({groups,initial});
+      }).catch(() => { if (active) setError("Could not load permissions. Close and reopen to retry."); });
+    return () => { active = false; dialog.close(); };
+  },[role.id]);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      await API.put(`/roles/${role.id}/permissions`, {
+        permissionIds:selected, expectedPermissionIds:data.initial
+      });
+      saved();
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not save permissions.");
+      setSaving(false);
+    }
+  }
+
+  const changed = data && (selected.length !== data.initial.length || selected.some(id => !data.initial.includes(id)));
+  return (
+    <dialog ref={ref} aria-labelledby="grants-heading" onCancel={event => {
+      event.preventDefault();
+      if (!saving) close();
+    }} className="m-auto w-[min(94vw,680px)] rounded-2xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
+      <div className="border-b border-slate-200 p-5">
+        <h2 id="grants-heading" className="text-xl font-bold">Permissions for {role.display_name || role.name}</h2>
+        <p className="mt-1 text-sm text-slate-600">Changes affect everyone assigned to this role. Admin-only actions stay restricted.</p>
+      </div>
+      <div className="max-h-[50vh] overflow-auto p-5">
+        {!data && !error && <p role="status">Loading permissions...</p>}
+        {data && [...data.groups].map(([module,permissions]) => (
+          <fieldset key={module} disabled={saving} className="mb-4">
+            <legend className="font-bold capitalize">{module}</legend>
+            <div className="grid gap-2 pt-2 sm:grid-cols-2">
+              {permissions.map(p => {
+                const id = Number(p.id);
+                return <label key={id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 p-3">
+                  <input type="checkbox" checked={selected.includes(id)} onChange={() =>
+                    setSelected(ids => ids.includes(id) ? ids.filter(i=>i!==id) : [...ids,id])} />
+                  {p.action}
+                </label>;
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+      {error && <p role="alert" className="px-5 py-2 text-red-700">{error}</p>}
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 p-4">
+        <span className="mr-auto">{selected.length} selected</span>
+        <button onClick={close} disabled={saving} className="px-3 py-2">Cancel</button>
+        <button onClick={save} disabled={!changed || saving} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">
+          {saving ? "Saving..." : "Save permissions"}
+        </button>
+      </div>
+    </dialog>
+  );
+}

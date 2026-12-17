@@ -10,5 +10,6 @@ router.use(authMiddleware, roleMiddleware(["admin", "manager", "accounts", "rece
 
 router.post("/", controller.createPayment);
 router.get("/", controller.getPayments);
+router.get("/methods", controller.getMethods);
 
 module.exports = router;

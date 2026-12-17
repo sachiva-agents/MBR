@@ -279,8 +279,8 @@ const updateRoomOperationalState = async ({
 // ─── validateRoomAvailability ──────────────────────────────────────────────────
 // Checks whether the given rooms are available for the provided date range.
 // Returns { available: true } or { available: false, conflicts: [...] }.
-const validateRoomAvailability = async ({ roomNumbers, checkIn, checkOut, excludeBookingId = null }) => {
-  await ensureSchema();
+const validateRoomAvailability = async ({ roomNumbers, checkIn, checkOut, excludeBookingId = null }, execute = runQuery) => {
+  if (execute === runQuery) await ensureSchema();
   const safeCheckIn = normalizeDateValue(checkIn);
   const safeCheckOut = normalizeDateValue(checkOut) || safeCheckIn;
 
@@ -292,15 +292,15 @@ const validateRoomAvailability = async ({ roomNumbers, checkIn, checkOut, exclud
   const uniqueRooms = [...new Set(roomNumbers.map((r) => String(r || "").trim()).filter(Boolean))];
 
   // Keep dated maintenance blocks separate from live occupancy.
-  if (await tableExists("hotel_room_blocks")) {
-    const blocks = await runQuery(
+  if ((await execute("SHOW TABLES LIKE ?", ["hotel_room_blocks"])).length) {
+    const blocks = await execute(
       "SELECT room_number AS roomNumber, block_type AS reason, blocked_from AS check_in, blocked_until AS check_out, 'Blocked' AS booking_status FROM hotel_room_blocks WHERE room_number IN (?) AND status='Active' AND blocked_from<=? AND blocked_until>=?",
       [uniqueRooms,safeCheckOut,safeCheckIn]
     );
     conflicts.push(...blocks);
   }
   for (const roomNumber of uniqueRooms) {
-    const overlapping = await runQuery(
+    const overlapping = await execute(
       `
         SELECT
           b.id AS bookingId,

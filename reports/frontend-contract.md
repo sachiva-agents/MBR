@@ -6,7 +6,7 @@ Method | Route | Coverage | Frontend references
 ---|---|---|---
 POST | /api/auth/login | Matched | pages/Login.jsx:118 /auth/login, pages/Login.jsx:136 /auth/login
 POST | /api/auth/register | Matched | pages/Register.jsx:48 /auth/register
-GET | /api/auth/me | Matched | App.jsx:410 /auth/me, components/ProtectedRoute.jsx:36 /auth/me, components/RoleHomeRedirect.jsx:25 /auth/me, pages/User.jsx:46 /auth/me
+GET | /api/auth/me | Matched | App.jsx:408 /auth/me, components/ProtectedRoute.jsx:36 /auth/me, components/RoleHomeRedirect.jsx:25 /auth/me, pages/User.jsx:46 /auth/me
 GET | /api/users/me | Matched | pages/Profile.jsx:54 /users/me
 PUT | /api/users/me | No direct caller |
 PUT | /api/users/me/phone | Matched | pages/Profile.jsx:276 /users/me/phone
@@ -256,7 +256,7 @@ GET | /api/accounts/profit-centers | Matched | pages/Accounts.jsx:817 /accounts/
 POST | /api/accounts/profit-centers | Matched | pages/Accounts.jsx:930 /accounts/profit-centers
 PUT | /api/accounts/profit-centers/:id | Matched | pages/Accounts.jsx:943 /accounts/profit-centers/:param
 DELETE | /api/accounts/profit-centers/:id | Matched | pages/Accounts.jsx:956 /accounts/profit-centers/:param
-GET | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:818 /accounts/payment-settings, pages/CustomerInvoicePage.jsx:88 /accounts/payment-settings, pages/PaymentDesk.jsx:50 /accounts/payment-settings
+GET | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:818 /accounts/payment-settings, pages/CustomerInvoicePage.jsx:88 /accounts/payment-settings
 GET | /api/accounts/payment-settings/:id | No direct caller |
 POST | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:1639 /accounts/payment-settings
 PUT | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1641 /accounts/payment-settings/:param
@@ -360,8 +360,9 @@ GET | /api/token/items/:tokenId | Matched | components/Restaurant/EditToken.jsx:
 PUT | /api/token/item | Matched | services/restaurantService.js:234 /token/item, components/Restaurant/EditToken.jsx:297 /token/item
 DELETE | /api/token/item/:id | Matched | services/restaurantService.js:239 /token/item/:param, components/Restaurant/EditToken.jsx:273 /token/item/:param
 PUT | /api/token/close/:table | Matched | components/Restaurant/Payment.jsx:1698 /token/close/:param
-POST | /api/payment | Matched | pages/PaymentDesk.jsx:94 /payment
+POST | /api/payment | Matched | pages/PaymentDesk.jsx:105 /payment
 GET | /api/payment | Matched | pages/PaymentDesk.jsx:63 /payment
+GET | /api/payment/methods | Matched | pages/PaymentDesk.jsx:51 /payment/methods
 POST | /api/invoices/create | Matched | pages/Accounts.jsx:1574 /invoices/create, components/Accounts/forms/InvoiceForm.jsx:150 /invoices/create
 GET | /api/invoices/all | Matched | pages/Accounts.jsx:731 /invoices/all, pages/AccountsCustomerInvoices.jsx:144 /invoices/all, pages/reports/SalesReport.jsx:104 /invoices/all
 GET | /api/invoices/by-booking/:bookingId | Alias |
@@ -543,21 +544,21 @@ GET | /api/employee/:id | Alias |
 PUT | /api/employee/:id | No direct caller |
 PATCH | /api/employee/:id | Alias |
 DELETE | /api/employee/:id | No direct caller |
-GET | /api/roles/permissions | No direct caller |
+GET | /api/roles/permissions | Matched | pages/Payroll.jsx:714 /roles/permissions
 GET | /api/roles | Matched | pages/Employees.jsx:85 /roles, pages/Payroll.jsx:66 /roles, pages/Payroll.jsx:96 /roles
-POST | /api/roles | Matched | pages/Payroll.jsx:618 /roles
+POST | /api/roles | Matched | pages/Payroll.jsx:622 /roles
 GET | /api/roles/:id | No direct caller |
-PATCH | /api/roles/:id | Matched | pages/Payroll.jsx:606 /roles/:param
+PATCH | /api/roles/:id | Matched | pages/Payroll.jsx:610 /roles/:param
 PUT | /api/roles/:id | No direct caller |
 DELETE | /api/roles/:id | No direct caller |
-GET | /api/roles/:id/permissions | No direct caller |
-PUT | /api/roles/:id/permissions | No direct caller |
-GET | /api/payroll/payments | Matched | pages/Payroll.jsx:64 /payroll/payments, pages/Payroll.jsx:129 /payroll/payments, pages/Payroll.jsx:141 /payroll/payments
-POST | /api/payroll/payments | Matched | pages/Payroll.jsx:120 /payroll/payments
+GET | /api/roles/:id/permissions | Matched | pages/Payroll.jsx:714 /roles/:param/permissions
+PUT | /api/roles/:id/permissions | Matched | pages/Payroll.jsx:733 /roles/:param/permissions
+GET | /api/payroll/payments | Matched | pages/Payroll.jsx:64 /payroll/payments, pages/Payroll.jsx:130 /payroll/payments, pages/Payroll.jsx:142 /payroll/payments
+POST | /api/payroll/payments | Matched | pages/Payroll.jsx:121 /payroll/payments
 GET | /api/payroll/payments/:id | No direct caller |
 PATCH | /api/payroll/payments/:id | No direct caller |
-POST | /api/payroll/payments/:id/mark-paid | Matched | pages/Payroll.jsx:140 /payroll/payments/:param/mark-paid
-GET | /api/payroll/estimate/:employeeId | Matched | pages/Payroll.jsx:156 /payroll/estimate/:param
+POST | /api/payroll/payments/:id/mark-paid | Matched | pages/Payroll.jsx:141 /payroll/payments/:param/mark-paid
+GET | /api/payroll/estimate/:employeeId | Matched | pages/Payroll.jsx:157 /payroll/estimate/:param
 POST | /api/print/queue | Matched | services/printService.js:5 /print/queue
 POST | /api/print/reprint | Matched | services/printService.js:14 /print/reprint
 GET | /api/print/history | Matched | services/printService.js:23 /print/history

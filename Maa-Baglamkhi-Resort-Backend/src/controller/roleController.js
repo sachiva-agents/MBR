@@ -32,7 +32,7 @@ exports.listRoles = async (req, res) => {
   try {
     await db.query("SELECT COUNT(*) FROM roles").catch(() => null);
     const [rows] = await db.query(ROLE_LIST_QUERY);
-    return res.json((rows || []).map((role) => ({ ...role, display_name: displayForRole(role) })));
+    return res.json((rows || []).map((role) => ({ ...role, custom: !isSystem(role), display_name: displayForRole(role) })));
   } catch (err) {
     console.error("listRoles error:", err.message || err);
     return res.status(500).json({ message: "Failed to fetch roles" });
@@ -215,6 +215,19 @@ exports.setRolePermissions = async (req, res) => {
     const conn = await db.getConnection();
     try {
       await conn.beginTransaction();
+      const [[locked]] = await conn.query("SELECT id FROM roles WHERE id=? FOR UPDATE",[id]);
+      if (!locked) {
+        await conn.rollback();
+        return res.status(404).json({message:"Role not found"});
+      }
+      if (Array.isArray(body.expectedPermissionIds)) {
+        const [current] = await conn.query("SELECT permission_id FROM role_permissions WHERE role_id=?", [id]);
+        const expected = new Set(body.expectedPermissionIds.map(Number));
+        if (expected.size !== current.length || current.some(row=>!expected.has(Number(row.permission_id)))) {
+          await conn.rollback();
+          return res.status(409).json({message:"Permissions changed. Reopen the editor to review the latest settings."});
+        }
+      }
       await conn.query("UPDATE roles SET permissions_configured=1 WHERE id=?", [id]);
       await conn.query("DELETE FROM role_permissions WHERE role_id=?", [id]);
       if (cleaned.length) await conn.query("INSERT IGNORE INTO role_permissions (role_id,permission_id) VALUES ?", [cleaned.map(pid => [id,pid])]);

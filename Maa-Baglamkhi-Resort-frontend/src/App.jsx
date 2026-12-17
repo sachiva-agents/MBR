@@ -2,15 +2,13 @@ import { BrowserRouter as Router, Navigate, Route, Routes, useLocation, Outlet }
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import API from "./api";
-import { RestaurantProvider } from "./Context/RestaurantContext.jsx";
+const RestaurantProvider = lazy(() => import("./Context/RestaurantContext.jsx").then(m => ({default:m.RestaurantProvider})));
 import DashboardFooter from "./components/Dashboard/DashboardFooter";
 import Header from "./components/Header/Header";
-import InventoryDashboard from "./components/Inventory/InventoryDashboard";
-import InventoryProcurementPage from "./pages/InventoryProcurementPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Sidebar from "./components/Sidebar/Sidebar";
 import RoleHomeRedirect from "./components/RoleHomeRedirect";
-import Stayover from "./components/Dashboard/Stayover";
+const Stayover = lazy(() => import("./components/Dashboard/Stayover"));
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import NotFound from "./pages/NotFound";
@@ -347,7 +345,7 @@ function AppRoutes({ isAuthenticated, setIsAuthenticated, protect }) {
             path="/employees"
             element={protect(<Employees />, ["admin", "manager", "accountant"])}
           />
-          <Route path="/payment-desk" element={protect(<PaymentDesk />, ROLES.HOTEL)} />
+          <Route path="/payment-desk" element={protect(<PaymentDesk />, ["admin","manager","receptionist","accountant"])} />
           <Route path="/print" element={protect(<PrintManagement />, ["admin"])} />
           <Route path="/backup-settings" element={protect(<BackupSettings />, ROLES.ADMIN_ONLY)} />
           <Route path="/settings" element={protect(<Settings />, ROLES.ADMIN_ONLY)} />

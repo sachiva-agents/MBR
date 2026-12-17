@@ -82,6 +82,20 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
 app.use("/api", (req, res, next) => {
+  if (isProd || process.env.API_SLOW_MS) {
+    const start = performance.now();
+    const limit = Number(process.env.API_SLOW_MS) || 1500;
+    res.once("finish", () => {
+      const durationMs = Math.round(performance.now() - start);
+      if (res.statusCode < 500 && durationMs < limit) return;
+      // Log only registered patterns. Raw URLs and bodies may contain guest data.
+      console.warn(JSON.stringify({
+        event: res.statusCode >= 500 ? "api_error" : "slow_request",
+        method: req.method, route: req.route?.path || "unmatched",
+        status: res.statusCode, durationMs
+      }));
+    });
+  }
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   res.set("Pragma", "no-cache");
   res.set("Expires", "0");
@@ -141,7 +155,21 @@ app.use("/api/print", require("./routes/printRoutes"));
 // Start print queue processor (moved to index.js — starts only after DB init)
 // try/catch block intentionally removed to avoid silent failures; consumer in index.js handles it
 
-app.get("/api/health", (req, res) => {
+app.get("/api/health", async (req, res) => {
+  if (req.query.ready === "1") {
+    let timer;
+    try {
+      await Promise.race([
+        require("./config/db").query("SELECT 1"),
+        new Promise((_,reject) => { timer = setTimeout(() => reject(new Error("Readiness timeout")), 2000); })
+      ]);
+      return res.json({status:"ready"});
+    } catch {
+      return res.status(503).json({status:"unavailable"});
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   res.json({
     status: "ok",
     message: "Backend is reachable",
