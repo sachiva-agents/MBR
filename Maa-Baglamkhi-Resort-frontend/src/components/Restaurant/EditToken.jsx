@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import API from "../../api";
-import { restaurantService } from "../../services/restaurantService";
 import { getCurrentActor, namesMatch } from "../../utils/currentActor";
 
 const ACTIVE_INVOICE_KEY = "restaurant-active-invoice";
@@ -138,7 +137,7 @@ const EditToken = () => {
   const entityType = location.state?.entityType || localStorage.getItem(`entityType:${table}`) || "Table";
   const roomData = location.state?.roomData || null;
   const actor = getCurrentActor();
-  const currentRole = actor.role;
+
   const isWaiter = actor.isWaiter;
 
   const [tokenId, setTokenId] = useState(null);
@@ -146,7 +145,6 @@ const EditToken = () => {
   const [kitchenOrder, setKitchenOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [waiterName, setWaiterName] = useState(actor.name || "Waiter");
-  const [actionRequests, setActionRequests] = useState([]);
   const [modalConfig, setModalConfig] = useState(null);
   const readySound = useRef(null);
   const lastReadyKey = useRef("");
@@ -155,9 +153,7 @@ const EditToken = () => {
     setModalConfig({ kind: "alert", variant, title, message });
   };
 
-  const showPrompt = ({ variant = "info", title, message, submitLabel, requireInput = true, defaultValue = "", onSubmit }) => {
-    setModalConfig({ kind: "prompt", variant, title, message, submitLabel, requireInput, defaultValue, onSubmit });
-  };
+
 
   useEffect(() => {
     readySound.current = new Audio("/order.mp3");
@@ -190,23 +186,7 @@ const EditToken = () => {
     loadTokenItems();
   }, [table]);
 
-  useEffect(() => {
-    const loadActionRequests = async () => {
-      try {
-        const rows = await restaurantService.getItemActionRequests();
-        setActionRequests(
-          (rows || []).filter((row) => String(row.table_number || "") === String(table)),
-        );
-      } catch (error) {
-        console.log("Action request load failed:", error);
-        setActionRequests([]);
-      }
-    };
 
-    loadActionRequests();
-    window.addEventListener("tokenUpdated", loadActionRequests);
-    return () => window.removeEventListener("tokenUpdated", loadActionRequests);
-  }, [table]);
 
   useEffect(() => {
     let active = true;
@@ -388,75 +368,6 @@ const EditToken = () => {
     navigate("/restaurant/payment", { state: invoicePayload });
   };
 
-  const requestItemAction = (item, actionType) => {
-    showPrompt({
-      variant: "info",
-      title: `${actionType} reason`,
-      message: `Why should "${item.item_name}" be marked ${actionType.toLowerCase()}?`,
-      submitLabel: "Send Request",
-      requireInput: true,
-      onSubmit: async (reason) => {
-        try {
-          await restaurantService.createItemActionRequest({
-            tokenItemId: item.id,
-            tableNumber: table,
-            actionType,
-            reason,
-            requestedBy: localStorage.getItem("name") || waiterName || "Staff",
-          });
-          const rows = await restaurantService.getItemActionRequests();
-          setActionRequests((rows || []).filter((row) => String(row.table_number || "") === String(table)));
-          showAlert(`${actionType} request sent for manager approval.`, "success");
-        } catch (error) {
-          showAlert(error.response?.data?.message || "Request could not be sent.", "error");
-        }
-      },
-    });
-  };
-
-  const reviewItemAction = (request, status) => {
-    showPrompt({
-      variant: status === "Approved" ? "success" : "warning",
-      title: `${status} note`,
-      message: `Add an optional note for request #${request.id}.`,
-      submitLabel: status,
-      requireInput: false,
-      onSubmit: async (managerNote) => {
-        try {
-          await restaurantService.reviewItemActionRequest(request.id, {
-            status,
-            managerNote,
-            approvedBy: localStorage.getItem("name") || "Manager",
-          });
-
-          if (status === "Approved") {
-            const targetItem = items.find((item) => Number(item.id) === Number(request.token_item_id));
-            if (targetItem && request.action_type === "Complimentary") {
-              await API.put("/token/item", {
-                id: targetItem.id,
-                qty: Number(targetItem.qty),
-                rate: 0,
-              });
-              setItems((current) =>
-                current.map((item) => (item.id === targetItem.id ? { ...item, rate: 0 } : item)),
-              );
-            }
-
-            if (targetItem && request.action_type === "Void") {
-              await API.delete(`/token/item/${targetItem.id}`);
-              setItems((current) => current.filter((item) => item.id !== targetItem.id));
-            }
-          }
-
-          const rows = await restaurantService.getItemActionRequests();
-          setActionRequests((rows || []).filter((row) => String(row.table_number || "") === String(table)));
-        } catch (error) {
-          showAlert(error.response?.data?.message || "Review could not be saved.", "error");
-        }
-      },
-    });
-  };
-
   if (loading) {
     return <div className="min-h-screen bg-white p-6 text-lg text-slate-600">Loading token...</div>;
   }
@@ -571,20 +482,7 @@ const EditToken = () => {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {/*
-                      <button
-                        onClick={() => requestItemAction(item, "Complimentary")}
-                        className="rounded-xl bg-sky-500 px-3 py-2 text-lg font-bold text-white"
-                      >
-                        Complimentary
-                      </button>
-                      <button
-                        onClick={() => requestItemAction(item, "Void")}
-                        className="rounded-xl bg-amber-500 px-3 py-2 text-lg font-bold text-white"
-                      >
-                        Void
-                      </button>
-                      */}
+
                       {!isWaiter ? (
                         <button
                           onClick={() => deleteItem(item.id)}
@@ -618,20 +516,7 @@ const EditToken = () => {
                     <div className="text-center text-lg font-bold text-slate-900">Rs. {Number(item.qty) * Number(item.rate)}</div>
                     <div className="flex justify-center">
                       <div className="flex flex-wrap justify-center gap-2">
-                      {/*
-                      <button
-                        onClick={() => requestItemAction(item, "Complimentary")}
-                        className="rounded-xl bg-sky-500 px-3 py-2 text-lg font-bold text-white"
-                      >
-                        Complimentary
-                      </button>
-                      <button
-                        onClick={() => requestItemAction(item, "Void")}
-                        className="rounded-xl bg-amber-500 px-3 py-2 text-lg font-bold text-white"
-                      >
-                        Void
-                      </button>
-                      */}
+
                       {!isWaiter ? (
                         <button
                           onClick={() => deleteItem(item.id)}
@@ -651,41 +536,7 @@ const EditToken = () => {
               ) : null}
             </div>
 
-            {/* <div className="rounded-[24px] border border-slate-200/70 bg-white p-4 shadow-[0_14px_36px_rgba(15,23,42,0.09)]">
-              <p className="text-lg font-semibold uppercase tracking-[0.26em] text-amber-600">Manager Approval</p>
-              <h3 className="mt-2 text-2xl font-black text-slate-900">Complimentary / void requests</h3>
-              <div className="mt-3 space-y-3">
-                {actionRequests.length ? actionRequests.slice(0, 6).map((request) => (
-                  <div key={request.id} className="rounded-[18px] bg-slate-50 px-4 py-4 text-lg">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="font-bold text-slate-900">{request.action_type}</div>
-                      <div className="text-base font-semibold text-slate-500">{request.status}</div>
-                    </div>
-                    <div className="mt-2 text-slate-600">{request.reason}</div>
-                    {["manager", "admin"].includes(currentRole) && request.status === "Pending" ? (
-                      <div className="mt-3 flex gap-2">
-                        <button
-                          onClick={() => reviewItemAction(request, "Approved")}
-                          className="rounded-xl bg-emerald-600 px-3 py-2 text-lg font-bold text-white"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          onClick={() => reviewItemAction(request, "Rejected")}
-                          className="rounded-xl bg-rose-600 px-3 py-2 text-lg font-bold text-white"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                )) : (
-                  <div className="rounded-[18px] bg-slate-50 px-4 py-4 text-xl text-slate-500">
-                    Koi complimentary/void request pending nahi hai.
-                  </div>
-                )}
-              </div>
-            </div> */}
+
           </div>
 
           <div className="space-y-5">

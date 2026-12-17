@@ -129,8 +129,8 @@ exports.sendInvoiceWhatsApp = async (req, res) => {
       // Build booking confirmation message
       const guestName = booking.guestName || "Valued Guest";
       const bookingNo = booking.bookingNo || booking.booking_code || `#${bookingId}`;
-      const checkIn = booking.checkIn ? formatDateShort(booking.checkIn) : "";
-      const checkOut = booking.checkOut ? formatDateShort(booking.checkOut) : "";
+      const checkIn = booking.checkIn ? WhatsAppService.formatDateShort(booking.checkIn) : "";
+      const checkOut = booking.checkOut ? WhatsAppService.formatDateShort(booking.checkOut) : "";
       const roomType = booking.roomCategory || booking.roomType || "";
       const total = Number(booking.totalAmount || 0);
       const advance = Number(booking.advanceAmount || booking.paidAmount || 0);

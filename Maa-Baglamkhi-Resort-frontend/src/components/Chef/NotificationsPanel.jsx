@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import { FiCheckCircle, FiXCircle, FiTrash2, FiClock } from "react-icons/fi";
 
 const getTypeConfig = (type) => {
@@ -36,7 +36,6 @@ const formatTime = (timestamp) => {
 const NotificationsPanel = ({ notifications, onMarkRead, onMarkAllRead, onDelete, onClose }) => {
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const [activeTab, setActiveTab] = useState("all");
-  const [deleteConfirm, setDeleteConfirm] = useState(null);
 
   const filtered = activeTab === "unread"
     ? notifications.filter((n) => !n.is_read)

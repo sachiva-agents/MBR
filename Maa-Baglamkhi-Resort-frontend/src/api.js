@@ -6,11 +6,21 @@ const ENV =
 // Single base URL for every request.
 // Default "/api" keeps the browser same-origin with the dev server, so Vite's
 // proxy forwards /api to the backend on 5002 — no CORS, no mixed transport.
-const API_BASE =
+const configuredBase =
   ENV.VITE_API_BASE_URL ||
   ENV.VITE_API_BASE ||
   ENV.VITE_API_URL ||
   "/api";
+
+// A build made with a developer's local API URL must still work on guest devices.
+export function resolveApiBase(base, hostname) {
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
+  if (hostname && !loopback.test(hostname) && /^https?:\/\//i.test(base) &&
+      loopback.test(new URL(base).hostname)) return "/api";
+  return base;
+}
+
+const API_BASE = resolveApiBase(configuredBase, globalThis.location?.hostname);
 
 const API = axios.create({
   baseURL: API_BASE,

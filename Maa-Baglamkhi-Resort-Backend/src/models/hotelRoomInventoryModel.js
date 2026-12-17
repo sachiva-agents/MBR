@@ -137,6 +137,19 @@ const getRoomSetup = async ({ checkIn = null, checkOut = null } = {}) => {
     ]),
   );
 
+  if (await tableExists("hotel_room_blocks")) {
+    const blocks = await runQuery(
+      "SELECT room_number,blocked_from,blocked_until FROM hotel_room_blocks WHERE status='Active' " +
+      "AND blocked_from<=COALESCE(?,CURRENT_DATE) AND blocked_until>=COALESCE(?,CURRENT_DATE)",
+      [selectedCheckOut,selectedCheckIn]
+    );
+    for (const block of blocks) {
+      occupiedByRoom.set(String(block.room_number).trim(), {
+        status:"Blocked",checkIn:block.blocked_from,checkOut:block.blocked_until
+      });
+    }
+  }
+
   return categories.map((category) => {
     const categoryRooms = rooms.filter(
       (room) => Number(room.categoryId) === Number(category.id),
@@ -278,6 +291,14 @@ const validateRoomAvailability = async ({ roomNumbers, checkIn, checkOut, exclud
   const conflicts = [];
   const uniqueRooms = [...new Set(roomNumbers.map((r) => String(r || "").trim()).filter(Boolean))];
 
+  // Keep dated maintenance blocks separate from live occupancy.
+  if (await tableExists("hotel_room_blocks")) {
+    const blocks = await runQuery(
+      "SELECT room_number AS roomNumber, block_type AS reason, blocked_from AS check_in, blocked_until AS check_out, 'Blocked' AS booking_status FROM hotel_room_blocks WHERE room_number IN (?) AND status='Active' AND blocked_from<=? AND blocked_until>=?",
+      [uniqueRooms,safeCheckOut,safeCheckIn]
+    );
+    conflicts.push(...blocks);
+  }
   for (const roomNumber of uniqueRooms) {
     const overlapping = await runQuery(
       `

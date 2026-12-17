@@ -21,7 +21,7 @@ const KitchenDashboard = () => {
       setError("");
       const data = await restaurantService.getKitchenOrders({dashboard:"today"});
       setOrders(Array.isArray(data) ? data : []);
-    } catch (err) {
+    } catch {
       setError("Kitchen dashboard data could not be loaded.");
     } finally {
       if (!silent) setLoading(false);
@@ -34,15 +34,15 @@ const KitchenDashboard = () => {
 
   useDashboardAutoRefresh(load);
 
-  const byStatus = (needle) =>
-    orders.filter((item) => String(item.status || "").toLowerCase().includes(needle)).length;
+  const byStatus = useCallback((needle) =>
+    orders.filter((item) => String(item.status || "").toLowerCase().includes(needle)).length, [orders]);
 
   const stats = useMemo(() => [
     { label: "Pending Orders", value: byStatus("pending"), note: "Orders waiting for kitchen pickup.", icon: FaClipboardList, tone: "amber" },
     { label: "Preparing", value: byStatus("prepar"), note: "Orders actively being prepared.", icon: FaFire, tone: "rose" },
     { label: "Ready Orders", value: byStatus("ready"), note: "KOT items ready to dispatch.", icon: FaCheckCircle, tone: "emerald" },
-    { label: "Completed", value: byStatus("complete") + byStatus("served") + byStatus("saved"), note: "Closed or fully served kitchen orders.", icon: FaUtensils, tone: "cyan" },
-  ], [orders]);
+    { label: "Completed", value: orders.filter(order => /^(completed?|served|saved|closed)$/i.test(order.status)).length, note: "Closed or fully served kitchen orders.", icon: FaUtensils, tone: "cyan" },
+  ], [orders, byStatus]);
 
   const insights = useMemo(() => [
     {
@@ -60,7 +60,7 @@ const KitchenDashboard = () => {
       value: byStatus("ready"),
       note: "Ready items waiting for handover to service staff.",
     },
-  ], [orders]);
+  ], [orders, byStatus]);
 
   const table = useMemo(() => ({
     eyebrow: "Kitchen Status Board",
@@ -80,8 +80,8 @@ const KitchenDashboard = () => {
   return (
     <RoleDashboardShell
       badge="Kitchen Queue"
-      title="Kitchen dashboard for order flow control"
-      description="Pending, preparing, ready aur completed kitchen tickets ko ek focused pass-through dashboard mein monitor karein."
+      title="Kitchen orders"
+      description="Track tickets from preparation to handover."
       stats={stats}
       quickActions={[
         { label: "Open Kitchen", helper: "Full kitchen order workspace aur status actions dekhein.", route: "/kitchen", icon: FaFire, tone: "rose" },
@@ -91,6 +91,7 @@ const KitchenDashboard = () => {
       ]}
       insights={insights}
       table={table}
+      onRefresh={load}
       loading={loading}
       error={error}
     />

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useState } from "react";
+import React, {  useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FiFileText, FiHome, FiPlusCircle, FiSearch, FiTrendingUp, FiUser } from "react-icons/fi";
 
@@ -47,7 +47,7 @@ const isOccupiedRoomStatus = (room, booking) => {
 const Roomitem = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setSelectedTable } = useContext(RestaurantContext);
+
 
   const [rooms, setRooms] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -55,10 +55,10 @@ const Roomitem = () => {
   const [tokenSnapshots, setTokenSnapshots] = useState({});
   const [billByRoom, setBillByRoom] = useState({});
   const [roomPage, setRoomPage] = useState(1);
-  const [addonForms, setAddonForms] = useState({});
+
 
   const [search, setSearch] = useState("");
-  const [menuItems, setMenuItems] = useState([]);
+  const [, setMenuItems] = useState([]);
 
   /* Room-service order actions (HAG-12, gap 5):
      PUT  /api/room-service/order/:roomNumber/pay  -> mark the pending order paid
@@ -93,22 +93,18 @@ const Roomitem = () => {
   const createRoomServiceBill = async (room) => {
     const roomRef = String(room.roomNo);
     const snapshot = tokenSnapshots[roomRef];
-    const items = snapshot?.items || [];
-    const subtotal = items.reduce(
-      (sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0),
-      0,
-    );
-    const gst = subtotal * 0.05;
+    if (!snapshot?.tokenId || !snapshot.items?.length) {
+      sayRoomService("No active room token with billable items. Refresh orders.");
+      return;
+    }
     setRoomServiceBusy(`${roomRef}:bill`);
     try {
       const res = await API.post("/room-service/bill", {
         roomNumber: roomRef,
-        subtotal,
-        gst,
-        total: subtotal + gst,
+        tokenId: snapshot.tokenId,
         paymentMethod: "Cash",
       });
-      sayRoomService(`Room bill created${res.data?.id ? ` (bill #${res.data.id})` : ""} for room ${roomRef}.`);
+      sayRoomService(`${res.data.message || "Room bill"}${res.data?.id ? ` (bill #${res.data.id})` : ""} for room ${roomRef}.`);
     } catch (error) {
       console.error(error);
       sayRoomService(error.response?.data?.message || "Could not create room bill.");
@@ -361,86 +357,6 @@ const Roomitem = () => {
   };
 
   /* ---------- inline add-on (per-card quick add) ---------- */
-
-  const updateAddonForm = (roomNo, patch) => {
-    setAddonForms((current) => ({
-      ...current,
-      [roomNo]: {
-        open: false,
-        menuItemId: "",
-        qty: 1,
-        submitting: false,
-        ...current[roomNo],
-        ...patch,
-      },
-    }));
-  };
-
-  const toggleAddonForm = (roomNo) => {
-    setAddonForms((current) => {
-      const existing = current[roomNo] || { open: false, menuItemId: "", qty: 1, submitting: false };
-      return { ...current, [roomNo]: { ...existing, open: !existing.open } };
-    });
-  };
-
-  const handleAddToBill = async (room) => {
-    const roomRef = String(room.roomNo);
-    const form = addonForms[roomRef];
-    const menuItem = menuItems.find((item) => String(item.id) === String(form?.menuItemId));
-    if (!menuItem) {
-      alert("Menu item select kijiye.");
-      return;
-    }
-    const qty = Math.max(1, Number(form?.qty || 1));
-    updateAddonForm(roomRef, { submitting: true });
-    try {
-      let snapshot = tokenSnapshots[roomRef];
-      let tokenId = snapshot?.tokenId;
-
-      if (!tokenId) {
-        // NOTE: adjust this endpoint/payload if your backend's token-create route differs.
-        const createdToken = await API.post("/token/create", {
-          tableNumber: roomRef,
-          waiter: "Room Service",
-        });
-        tokenId = createdToken.data?.tokenId || null;
-      }
-
-      if (!tokenId) {
-        throw new Error("Token could not be created.");
-      }
-
-      // NOTE: adjust this endpoint/payload if your backend's add-item route differs.
-      await API.post("/token/item", {
-        tokenId,
-        name: menuItem.name,
-        qty,
-        rate: menuItem.price,
-      });
-
-      const [itemsRes, tokenRes] = await Promise.all([
-        API.get(`/token/items/${tokenId}`),
-        API.get(`/token/table/${roomRef}`),
-      ]);
-
-      setTokenSnapshots((current) => ({
-        ...current,
-        [roomRef]: {
-          tokenId,
-          tokenCode: tokenRes.data?.token_code || tokenRes.data?.tokenCode || snapshot?.tokenCode || null,
-          items: itemsRes.data || [],
-        },
-      }));
-
-      // Add-ons stay on the token until the cashier selects Charge To Room.
-      updateAddonForm(roomRef, { open: false, menuItemId: "", qty: 1, submitting: false });
-      window.dispatchEvent(new Event("tokenUpdated"));
-    } catch (error) {
-      console.error(error);
-      alert(error.response?.data?.message || error.message || "Add-on could not be added.");
-      updateAddonForm(roomRef, { submitting: false });
-    }
-  };
 
   /* ---------- navigation / invoice / pay-now (unchanged logic) ---------- */
 

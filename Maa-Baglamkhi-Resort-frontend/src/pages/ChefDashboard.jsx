@@ -1,3 +1,4 @@
+import useDashboardAutoRefresh from "../hooks/useDashboardAutoRefresh";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { FiRefreshCw } from "react-icons/fi";
@@ -47,19 +48,8 @@ const ChefDashboard = () => {
     loadNotifications();
   }, [loadOrders, loadNotifications]);
 
-  // Auto-refresh every 30s, also on tab focus
-  useEffect(() => {
-    const interval = setInterval(() => loadOrders(true), 30000);
-    const onFocus = () => {
-      loadOrders(true);
-      loadNotifications();
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [loadOrders, loadNotifications]);
+  const refresh = useCallback(() => Promise.all([loadOrders(true), loadNotifications()]), [loadOrders, loadNotifications]);
+  useDashboardAutoRefresh(refresh);
 
   const handleStatusUpdate = async (orderId, payload) => {
     try {

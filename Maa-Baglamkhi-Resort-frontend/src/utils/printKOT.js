@@ -37,15 +37,6 @@
  * which was causing the print dialog to pop up more than once.
  */
 
-const getBackendBaseURL = () => {
-  try {
-    const mod = require("../../api");
-    const fn = mod?.getBackendBaseURL || mod?.default?.getBackendBaseURL;
-    return typeof fn === "function" ? fn() : "";
-  } catch {
-    return "";
-  }
-};
 
 const escapeHtml = (value) => {
   return String(value ?? "")
@@ -93,7 +84,9 @@ const buildKOTHtml = ({ table, waiter, entityType, items, prepTimeMinutes, kotNo
     <div class="kot-sub-row">Auto-printed from Restaurant POS</div>
     <div class="kot-line"></div>
     <table class="kot-info">
-      <tr><td class="kot-lbl">Table:</td><td class="kot-val">${tableLabel}</td></tr>
+      <tr><td class="kot-lbl">${escapeHtml(String(entityType || "Table"))}:</td><td class="kot-val">${tableLabel}</td></tr>
+      ${kotNo ? '<tr><td class="kot-lbl">KOT:</td><td class="kot-val">' + escapeHtml(String(kotNo)) + '</td></tr>' : ""}
+      ${orderNo ? '<tr><td class="kot-lbl">Order:</td><td class="kot-val">' + escapeHtml(String(orderNo)) + '</td></tr>' : ""}
       <tr><td class="kot-lbl">Waiter:</td><td class="kot-val">${waiterLabel}</td></tr>
       <tr><td class="kot-lbl">Date:</td><td class="kot-val">${dateLabel}</td></tr>
       <tr><td class="kot-lbl">Time:</td><td class="kot-val">${timeLabel}</td></tr>

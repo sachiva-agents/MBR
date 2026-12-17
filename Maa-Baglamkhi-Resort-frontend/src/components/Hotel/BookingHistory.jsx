@@ -49,8 +49,8 @@ const BookingHistory = () => {
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
-  const [loadError, setLoadError] = useState("");
-  const [retryKey, setRetryKey] = useState(0);
+  const [, setLoadError] = useState("");
+  const [retryKey] = useState(0);
 
   useEffect(() => {
     const loadHistory = async () => {

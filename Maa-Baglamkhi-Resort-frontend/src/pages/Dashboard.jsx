@@ -1,3 +1,4 @@
+import useDashboardAutoRefresh from "../hooks/useDashboardAutoRefresh";
 import {
   FaBed,
   FaCalendarAlt,
@@ -160,11 +161,12 @@ const Dashboard = () => {
   );
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [availableTypeOpen, setAvailableTypeOpen] = useState("");
-  const [activeDashboardTab, setActiveDashboardTab] = useState("main");
+  const [activeDashboardTab] = useState("main");
   const [housekeepers, setHousekeepers] = useState([]);
   const [selectedAssignee, setSelectedAssignee] = useState("");
   const [selectedCleaningMinutes, setSelectedCleaningMinutes] = useState(30);
   const [assigningCleaning, setAssigningCleaning] = useState(false);
+  const [dashboardError, setDashboardError] = useState("");
   const [refreshingDashboard, setRefreshingDashboard] = useState(false);
   const [apiMetrics, setApiMetrics] = useState({
     totalRooms: 0,
@@ -186,7 +188,7 @@ const Dashboard = () => {
     try {
       if (silent) setRefreshingDashboard(true);
 
-      const [metricsRes, roomsRes, roomsSetupRes, bookingsRes, usersRes] = await Promise.all([
+      const results = await Promise.allSettled([
         API.get("/dashboard/metrics"),
         API.get("/housekeeping"),
         API.get("/hotel/rooms/setup"),
@@ -194,7 +196,11 @@ const Dashboard = () => {
         API.get("/users"),
       ]);
 
-      setApiMetrics({
+      const sources = ["metrics", "housekeeping", "room setup", "bookings", "users"];
+      const missing = sources.filter((_, i) => results[i].status === "rejected");
+      setDashboardError(missing.length ? "Could not refresh " + missing.join(", ") + ". Figures may be incomplete." : "");
+      const [metricsRes, roomsRes, roomsSetupRes, bookingsRes, usersRes] = results.map(result => result.value);
+      if (metricsRes?.data) setApiMetrics({
         totalRooms: metricsRes.data.totalRooms || 0,
         occupiedRooms: metricsRes.data.occupiedRooms || 0,
         todayRevenue: metricsRes.data.todayRevenue || 0,
@@ -206,10 +212,10 @@ const Dashboard = () => {
         expectedCheckoutDetails: metricsRes.data.expectedCheckoutDetails || [],
         todayCheckinDetails: metricsRes.data.todayCheckinDetails || [],
       });
-      setRooms(normalizeRooms(roomsRes.data));
-      setRoomsSetup(Array.isArray(roomsSetupRes.data) ? roomsSetupRes.data : []);
-      setBookings(expandBookings(bookingsRes.data));
-      setHousekeepers(getHousekeepingUsers(usersRes.data));
+      if (roomsRes?.data) setRooms(normalizeRooms(roomsRes.data));
+      if (roomsSetupRes?.data) setRoomsSetup(Array.isArray(roomsSetupRes.data) ? roomsSetupRes.data : []);
+      if (bookingsRes?.data) setBookings(expandBookings(bookingsRes.data));
+      if (usersRes?.data) setHousekeepers(getHousekeepingUsers(usersRes.data));
     } finally {
       if (silent) setRefreshingDashboard(false);
     }
@@ -270,29 +276,7 @@ const Dashboard = () => {
     };
   }, [loadDashboardData]);
 
-  useEffect(() => {
-    const refreshDashboard = () => {
-      loadDashboardData(true).catch((error) => {
-        console.error("Dashboard refresh failed", error);
-      });
-    };
-
-    const handleVisibilityChange = () => {
-      if (!document.hidden) {
-        refreshDashboard();
-      }
-    };
-
-    const intervalId = globalThis.setInterval(refreshDashboard, 30000);
-    globalThis.addEventListener("focus", refreshDashboard);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      globalThis.clearInterval(intervalId);
-      globalThis.removeEventListener("focus", refreshDashboard);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [loadDashboardData]);
+  useDashboardAutoRefresh(loadDashboardData);
 
   useEffect(() => {
     let mounted = true;
@@ -380,14 +364,6 @@ const Dashboard = () => {
     checkout: [],
   };
 
-  const availableRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.available), [selectedDaySnapshot.available]);
-  const confirmedRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.confirmed), [selectedDaySnapshot.confirmed]);
-  const cleaningRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.cleaning), [selectedDaySnapshot.cleaning]);
-  const pencilRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.pencil), [selectedDaySnapshot.pencil]);
-  const blockedRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.blocked), [selectedDaySnapshot.blocked]);
-  const checkedInRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.checked_in), [selectedDaySnapshot.checked_in]);
-  const checkoutRoomGroups = useMemo(() => groupRoomsByType(selectedDaySnapshot.checkout), [selectedDaySnapshot.checkout]);
-
   const attentionCount = useMemo(
     () =>
       rooms.filter((room) => {
@@ -443,7 +419,6 @@ const Dashboard = () => {
       dirtyRoomCount,
       selectedDate,
       selectedDaySnapshot.checked_in.length,
-      selectedDaySnapshot.cleaning.length,
       selectedDaySnapshot.confirmed.length,
       unassignedHousekeepingCount,
     ],
@@ -500,7 +475,6 @@ const Dashboard = () => {
       pendingSettlementCount,
       selectedDate,
       selectedDaySnapshot.checked_in.length,
-      selectedDaySnapshot.cleaning.length,
       selectedDaySnapshot.confirmed.length,
       unassignedHousekeepingCount,
     ],
@@ -1361,7 +1335,7 @@ const Dashboard = () => {
         </div>
 
         <div className="relative w-full overflow-x-hidden space-y-5 px-3 pb-10 pt-3 sm:space-y-6 sm:px-4 sm:pt-4 lg:px-6 xl:px-8">
-          {/* Page header with gradient background */}
+          {dashboardError && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-950">{dashboardError}</p>}
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-950 via-blue-800 to-blue-500 p-5 shadow-[0_18px_48px_rgba(2,6,23,0.35)] sm:rounded-[2rem] sm:p-6 xl:p-8">
             {/* Animated background orbs */}
             <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/[0.07] blur-2xl" />

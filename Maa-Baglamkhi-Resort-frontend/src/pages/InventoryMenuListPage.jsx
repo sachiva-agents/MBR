@@ -106,7 +106,7 @@ const InventoryMenuListPage = () => {
     try {
       const res = await API.get("/restaurant/menu");
       setItems(Array.isArray(res.data) ? res.data : []);
-    } catch (err) {
+    } catch {
       setToast({ open: true, type: "error", title: "Failed to load", message: "Could not fetch menu." });
       setItems([]);
     } finally {

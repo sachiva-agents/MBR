@@ -1,4 +1,4 @@
-import { getBackendBaseURL } from "../api";
+import { getBackendBaseURL, resolveApiBase } from "../api";
 
 let socketPromise = null;
 let socketInstance = null;
@@ -8,27 +8,16 @@ const SOCKET_CLIENT_VERSION = "proxy-ws-v3";
 const SOCKET_RELEASE_DELAY_MS = 750;
 
 const resolveSocketBaseURL = () => {
-  const explicitOrigin = import.meta.env.VITE_BACKEND_ORIGIN || import.meta.env.VITE_API_URL || "";
+  const explicitOrigin = resolveApiBase(import.meta.env.VITE_BACKEND_ORIGIN || import.meta.env.VITE_API_URL || "", window.location.hostname);
   if (/^https?:\/\//i.test(explicitOrigin)) {
     return explicitOrigin.replace(/\/api\/?$/, "");
   }
   return getBackendBaseURL();
 };
 
-// 127.0.0.1, not localhost: on this dev machine Node/Winsock resolve
-// localhost to ::1 (IPv6) and the backend only listens on IPv4, which broke
-// the socket script fetch with ECONNREFUSED ::1:5002.
-const SOCKET_FALLBACK_ORIGIN = "http://127.0.0.1:5002";
-
-const getSocketScriptURL = () => {
-  const base = (import.meta.env.VITE_BACKEND_ORIGIN || SOCKET_FALLBACK_ORIGIN).replace(/\/$/, "");
-  return `${base}/socket.io/socket.io.js?v=${SOCKET_CLIENT_VERSION}`;
-};
-
-const getSocketServerURL = () => {
-  const base = (import.meta.env.VITE_BACKEND_ORIGIN || SOCKET_FALLBACK_ORIGIN).replace(/\/$/, "");
-  return `${base}/socket.io`;
-};
+// Connect to the default namespace on the configured origin or same-origin proxy.
+const getSocketScriptURL = () =>
+  resolveSocketBaseURL().replace(/\/$/, "") + "/socket.io/socket.io.js?v=" + SOCKET_CLIENT_VERSION;
 
 const loadSocketScript = () =>
   new Promise((resolve, reject) => {
@@ -49,7 +38,10 @@ const loadSocketScript = () =>
     script.async = true;
     script.dataset.socketIoClient = "true";
     script.onload = () => resolve(window.io);
-    script.onerror = reject;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("Restaurant notifications are unavailable"));
+    };
     document.head.appendChild(script);
   });
 
@@ -82,7 +74,7 @@ export const getRestaurantSocket = async () => {
   if (!socketPromise) {
     socketPromise = loadSocketScript().then((ioFactory) => {
       if (!ioFactory) return null;
-      socketInstance = ioFactory(getSocketServerURL(), {
+      socketInstance = ioFactory(resolveSocketBaseURL(), {
         path: "/socket.io",
         transports: ["websocket", "polling"],
         withCredentials: false,
@@ -100,9 +92,9 @@ export const getRestaurantSocket = async () => {
     }
     return socket;
   } catch (error) {
-    socketUsers = Math.max(0, socketUsers - 1);
     socketPromise = null;
-    throw error;
+    console.warn("Restaurant socket unavailable. Using periodic refresh.", error);
+    return null;
   }
 };
 

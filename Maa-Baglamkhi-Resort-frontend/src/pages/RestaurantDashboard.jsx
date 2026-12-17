@@ -27,14 +27,17 @@ const RestaurantDashboard = () => {
     try {
       if (!silent) setLoading(true);
       setError("");
-      const [ordersData, kitchenData] = await Promise.all([
+      const [ordersData, kitchenData] = await Promise.allSettled([
         restaurantService.getOrders(),
         restaurantService.getKitchenOrders(),
       ]);
 
-      setOrders(Array.isArray(ordersData) ? ordersData : []);
-      setKitchenOrders(Array.isArray(kitchenData) ? kitchenData : []);
-    } catch (err) {
+      if (ordersData.status === "fulfilled") setOrders(Array.isArray(ordersData.value) ? ordersData.value : []);
+      if (kitchenData.status === "fulfilled") setKitchenOrders(Array.isArray(kitchenData.value) ? kitchenData.value : []);
+      if (ordersData.status === "rejected" || kitchenData.status === "rejected") {
+        setError("Some orders could not be refreshed. Check the queue before serving.");
+      }
+    } catch {
       setError("Restaurant dashboard data could not be loaded.");
     } finally {
       if (!silent) setLoading(false);
@@ -48,7 +51,6 @@ const RestaurantDashboard = () => {
   useDashboardAutoRefresh(load);
 
   useEffect(() => {
-    let activeSocket = null;
     let unsubscribed = false;
     const currentUserName = normalizeName(localStorage.getItem("name"));
     const currentRole = normalizeName(localStorage.getItem("role"));
@@ -56,7 +58,6 @@ const RestaurantDashboard = () => {
     const setupSocket = async () => {
       const socket = await getRestaurantSocket();
       if (!socket || unsubscribed) return;
-      activeSocket = socket;
 
       const onReady = (payload = {}) => {
         const assignedWaiter = normalizeName(payload.waiter);
@@ -87,36 +88,29 @@ const RestaurantDashboard = () => {
     return () => {
       unsubscribed = true;
       Promise.resolve(teardownPromise).then((teardown) => teardown && teardown());
-      activeSocket = null;
       releaseRestaurantSocket();
     };
   }, [load]);
 
-  const activeTables = useMemo(
-    () =>
-      new Set(
-        orders.map((item) => item.tableNumber || item.table || item.roomNumber).filter(Boolean)
-      ).size,
-    [orders]
-  );
-
-  const runningOrders = useMemo(
-    () =>
-      orders.filter((item) => !String(item.status || "").toLowerCase().includes("paid")).length,
-    [orders]
-  );
+  const activeOrders = useMemo(() => orders.filter(order =>
+    !/^(paid|settled|closed|cancelled|canceled|completed|posted to room)$/i.test(String(order.status).trim())
+  ), [orders]);
+  const activeTables = new Set(activeOrders.map(item =>
+    item.table_number || item.tableNumber || item.table || item.roomNumber
+  ).filter(Boolean)).size;
+  const runningOrders = activeOrders.length;
 
   const stats = useMemo(() => [
     { label: "Active Tables", value: activeTables, note: "Tables or room refs with live order activity.", icon: FaChair, tone: "cyan" },
     { label: "Running Orders", value: runningOrders, note: "Orders not yet fully settled or closed.", icon: FaUtensils, tone: "amber" },
     { label: "Ready KOT", value: kitchenOrders.filter((item) => String(item.status || "").toLowerCase().includes("ready")).length, note: "Kitchen tickets ready for service handover.", icon: FaClipboardCheck, tone: "emerald" },
-    { label: "Billing Shortcut", value: orders.filter((item) => String(item.status || "").toLowerCase().includes("paid")).length, note: "Completed or billed orders visible in the system.", icon: FaReceipt, tone: "violet" },
+    { label: "Settled orders", value: orders.filter(item => /^(paid|settled|posted to room)$/i.test(item.status)).length, note: "Completed or billed orders visible in the system.", icon: FaReceipt, tone: "violet" },
   ], [activeTables, kitchenOrders, orders, runningOrders]);
 
   const insights = useMemo(() => [
     {
       label: "Order Queue",
-      value: orders.length,
+      value: activeOrders.length,
       note: "Restaurant order count currently tracked in the POS layer.",
     },
     {
@@ -129,38 +123,39 @@ const RestaurantDashboard = () => {
       value: kitchenOrders.filter((item) => String(item.status || "").toLowerCase().includes("ready")).length,
       note: "Ready dishes that can move to billing and serving.",
     },
-  ], [kitchenOrders, orders.length]);
+  ], [kitchenOrders, activeOrders.length]);
 
   const table = useMemo(() => ({
     eyebrow: "Service Queue",
     title: "Running order overview",
-    meta: `${orders.length} active records`,
+    meta: `${activeOrders.length} active records`,
     columns: [
-      { key: "ref", label: "Reference", render: (row) => row.tableNumber || row.table || row.roomNumber || "--" },
+      { key: "ref", label: "Reference", render: (row) => row.table_number || row.tableNumber || row.table || row.roomNumber || "--" },
       { key: "orderId", label: "Order ID", render: (row) => row.orderId || row.id || "--" },
       { key: "itemCount", label: "Items", render: (row) => row.itemCount || row.qty || row.items?.length || "--" },
       { key: "status", label: "Status" },
       { key: "amount", label: "Amount", render: (row) => row.totalAmount || row.amount || "--" },
     ],
-    rows: orders.slice(0, 10),
+    rows: activeOrders.slice(0, 10),
     emptyText: "No restaurant orders are currently visible.",
-  }), [orders]);
+  }), [activeOrders]);
 
   return (
     <>
       <RoleDashboardShell
         badge="Restaurant Service"
-        title="Waiter dashboard for tables and running orders"
-        description="Active tables, running orders, KOT readiness aur billing shortcuts ko service team ke liye role-specific tarike se dikhaya gaya hai."
+        title="Tables and orders"
+        description="Review open orders and collect ready dishes from the kitchen."
         stats={stats}
         quickActions={[
           { label: "My Tables", helper: "Assigned ya available tables se waiter flow start karein.", route: "/restaurant", icon: FaCashRegister, tone: "cyan" },
           { label: "My Bills", helper: "Generated aur settled waiter-linked bills dekhein.", route: "/restaurant/payment-bills", icon: FaReceipt, tone: "emerald" },
-          { label: "Running Orders", helper: "Open token items aur service records review karein.", route: "/restaurant", icon: FaClipboardCheck, tone: "amber" },
-          { label: "Kitchen Queue", helper: actor.isWaiter ? "Ready aur preparing KOT updates live dekhein." : "Kitchen workspace kholein.", route: actor.isWaiter ? "/restaurant" : "/kitchen", icon: FaUtensils, tone: "violet" },
+          { label: "Delivery queue", helper: "Review orders ready for delivery.", route: "/waiter-delivery", icon: FaClipboardCheck, tone: "amber" },
+          { label: "Kitchen Queue", helper: actor.isWaiter ? "Ready aur preparing KOT updates live dekhein." : "Kitchen workspace kholein.", route: actor.isWaiter ? "/restaurant/notifications" : "/kitchen", icon: FaUtensils, tone: "violet" },
         ]}
         insights={insights}
         table={table}
+        onRefresh={load}
         loading={loading}
         error={error}
       />

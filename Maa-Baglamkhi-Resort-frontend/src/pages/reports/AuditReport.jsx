@@ -43,15 +43,6 @@ function formatDateTime(value) {
   });
 }
 
-function formatJsonInline(value) {
-  if (!value || (typeof value === "object" && !Object.keys(value).length)) {
-    return "--";
-  }
-
-  const text = JSON.stringify(value);
-  if (!text) return "--";
-  return text.length > 140 ? `${text.slice(0, 140)}...` : text;
-}
 
 function formatJsonPreview(value) {
   if (!value || typeof value !== "object" || !Object.keys(value).length) {

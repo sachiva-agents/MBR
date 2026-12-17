@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { buildBoardInvoices } from "../../utils/paymentBoard";
 import {
   FiUser,
@@ -94,7 +94,7 @@ const normalizeInvoiceStatus = (value) => String(value || "").trim().toLowerCase
 const isPaidInvoice = (value) => normalizeInvoiceStatus(value) === "paid";
 const isPostedToRoomInvoice = (value) => normalizeInvoiceStatus(value) === "posted to room";
 const isSettledInvoice = (value) => isPaidInvoice(value) || isPostedToRoomInvoice(value);
-const getReusableBill = (bill) => (bill && !isSettledInvoice(bill.invoiceStatus) ? bill : null);
+
 const formatVisitId = (tokenCode, tokenId) => tokenCode || (tokenId ? `VIS-${String(tokenId).padStart(6, "0")}` : "--");
 const isIgnorablePostPaymentError = (error) => {
   const status = Number(error?.response?.status || 0);
@@ -162,14 +162,6 @@ const escapeReceiptHtml = (value) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-
-const buildReceiptInvoiceNo = (invoice) => {
-  const billId = Number(invoice?.billId || 0);
-  if (Number.isFinite(billId) && billId > 0) return String(billId);
-  const tokenId = Number(invoice?.tokenId || 0);
-  if (Number.isFinite(tokenId) && tokenId > 0) return `TMP-${String(tokenId)}`;
-  return "----";
-};
 
 const buildReceiptHtml = ({
   invoice,
@@ -724,7 +716,7 @@ const readStoredInvoice = () => {
       if (parsed?.table && Array.isArray(parsed?.items) && !isSettledInvoice(parsed?.invoiceStatus)) {
         return parsed;
       }
-    } catch {}
+    } catch { /* Skip malformed cached invoices. */ }
   }
   return null;
 };
@@ -779,12 +771,6 @@ const getCustomerFieldErrors = ({ customerName, phone }) => {
   return errors;
 };
 
-const createInvoiceKey = (invoice) => {
-  if (!invoice) return "invoice:unknown";
-  if (invoice.billId) return `bill:${invoice.billId}`;
-  return `${String(invoice.entityType || "Table").toLowerCase()}:${invoice.table || "unknown"}`;
-};
-
 const createSessionKey = (entityType, table, tokenId) =>
   tokenId
     ? `${String(entityType || "Table").toLowerCase()}:token:${Number(tokenId)}`
@@ -792,35 +778,6 @@ const createSessionKey = (entityType, table, tokenId) =>
 
 const createBoardCardKey = (invoice) =>
   createSessionKey(invoice?.entityType, invoice?.table, invoice?.tokenId);
-
-const toBillInvoice = (bill) => ({
-  table: bill.tableNumber,
-  tokenId: bill.tokenId || null,
-  tokenCode: bill.tokenCode || null,
-  waiterName: bill.waiter_name || "Waiter",
-  items: [],
-  subtotal: Number(bill.subtotal || 0),
-  gst: Number(bill.gst || 0),
-  serviceCharge: Number(bill.serviceCharge || 0),
-  total: Number(bill.total || 0),
-  discountAmount: Number(bill.discountAmount || 0),
-  date: bill.created_at || new Date().toISOString(),
-  entityType: bill.entityType || "Table",
-  billId: bill.id,
-  invoiceStatus: bill.invoiceStatus || "Generated",
-  customerName: bill.customerName || "",
-  phone: bill.phone || "",
-  paymentMethod: bill.paymentMethod || "Cash",
-  personCount: Math.max(1, Number(bill.split_count || 1)),
-  splitCount: Math.max(1, Number(bill.split_count || 1)),
-  postedToRoom: Boolean(bill.postedToRoom),
-  postedRoomNumber: bill.postedRoomNumber || "",
-  roomBookingId: bill.roomBookingId || null,
-  roomBookingCode: bill.roomBookingCode || "",
-  folioEntryId: bill.folioEntryId || null,
-  sourceTableNumber: bill.sourceTableNumber || "",
-  postedAt: bill.postedAt || null,
-});
 
 const mapTokenItemsToInvoiceItems = (items) =>
   (Array.isArray(items) ? items : []).map((item) => ({
@@ -1619,7 +1576,7 @@ const recalculateInvoiceTotals = (items) => {
     const returnFocusAndClose = () => {
       try {
         if (win && !win.closed) win.close();
-      } catch {}
+      } catch { /* The print window may already be closed. */ }
       window.focus();
     };
 
@@ -1633,7 +1590,7 @@ const recalculateInvoiceTotals = (items) => {
       try {
         win.focus();
         win.print();
-      } catch {}
+      } catch { alert("Printing failed. Open the saved invoice to retry."); }
       window.clearTimeout(fallbackTimer);
     }, 300);
   };
@@ -1791,10 +1748,6 @@ const recalculateInvoiceTotals = (items) => {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleGenerateBill = async () => {
-    return undefined;
   };
 
   // Result popup state

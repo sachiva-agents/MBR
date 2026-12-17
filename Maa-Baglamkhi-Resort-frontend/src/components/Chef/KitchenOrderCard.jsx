@@ -50,12 +50,6 @@ const toMillis = (value) => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 
-const formatTime = (value) => {
-  const parsed = toMillis(value);
-  if (!parsed) return "--";
-  return new Date(parsed).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-};
-
 const getRemainingMinutes = (expectedReadyAt) => {
   const dueAt = toMillis(expectedReadyAt);
   if (!dueAt) return null;
@@ -88,7 +82,7 @@ const KitchenOrderCard = ({ order, onStatusUpdate }) => {
     ? Math.max(0, Math.ceil((toMillis(expectedAt) - Date.now()) / 1000))
     : null;
   const isOverdue = status !== "ready" && expectedAt && getRemainingMinutes(expectedAt) !== null && getRemainingMinutes(expectedAt) < 0;
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
 
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 1000);

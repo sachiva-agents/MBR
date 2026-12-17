@@ -92,7 +92,7 @@ export default function SalesReport() {
   const [invoices, setInvoices] = useState([]);
   const [bills, setBills] = useState([]);
   const [banquets, setBanquets] = useState([]);
-  const [department, setDepartment] = useState({});
+  const [, setDepartment] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 

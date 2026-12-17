@@ -46,7 +46,7 @@ export default function LostFoundModal({ rooms, onClose, apiBase }) {
       setError("");
       const res = await API.get("/housekeeping/lost-found");
       setItems(res.data);
-    } catch (err) {
+    } catch {
       setItems([]);
       setError("Failed to load lost and found items. Please try again.");
     }
@@ -67,7 +67,7 @@ export default function LostFoundModal({ rooms, onClose, apiBase }) {
       setError("");
       await API.put(`/housekeeping/lost-found/${id}`, { status, ...extra });
       await fetchItems();
-    } catch (err) {
+    } catch {
       setError("Failed to update status. Please try again.");
     }
   };
@@ -95,7 +95,7 @@ export default function LostFoundModal({ rooms, onClose, apiBase }) {
       setForm(prev => ({ ...prev, description: "", guestName: "", storageLocation: "", notes: "" }));
       await fetchItems();
       setTab("list");
-    } catch (err) {
+    } catch {
       setError("Failed to report item. Please try again.");
     } finally {
       setSaving(false);

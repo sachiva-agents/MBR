@@ -84,14 +84,7 @@ const GUEST_BOOKINGS_SELECT = `SELECT
        SELECT booking_id,
               SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paidAmount,
               SUM(CASE WHEN payment_type = 'refund' THEN amount ELSE 0 END) AS refundAmount
-       FROM (
-         SELECT MAX(id) AS last_id FROM payments
-         WHERE status = 'completed' AND bill_id IS NOT NULL
-         GROUP BY bill_id
-         UNION ALL
-         SELECT id FROM payments WHERE status = 'completed' AND bill_id IS NULL
-       ) dedup
-       JOIN payments ON payments.id = dedup.last_id
+       FROM (SELECT * FROM payments WHERE status = 'completed') p
        GROUP BY booking_id
      ) pay ON pay.booking_id = b.id
      LEFT JOIN (
@@ -103,19 +96,12 @@ const GUEST_BOOKINGS_SELECT = `SELECT
        GROUP BY br.booking_id
      ) rms ON rms.booking_id = b.id`;
 
-// The de-duplicated completed-payment total per booking, reused by the browse
+// The completed-payment total per booking, reused by the browse
 // spend aggregation so browse and detail agree on money.
 const BOOKING_PAID_TOTAL_SQL = `
        SELECT booking_id,
               SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paid
-       FROM (
-         SELECT MAX(id) AS last_id FROM payments
-         WHERE status = 'completed' AND bill_id IS NOT NULL
-         GROUP BY bill_id
-         UNION ALL
-         SELECT id FROM payments WHERE status = 'completed' AND bill_id IS NULL
-       ) dedup
-       JOIN payments p ON p.id = dedup.last_id
+       FROM (SELECT * FROM payments WHERE status = 'completed') p
        GROUP BY booking_id`;
 
 // The coalesced "primary guest phone for booking X" — inlined with caller

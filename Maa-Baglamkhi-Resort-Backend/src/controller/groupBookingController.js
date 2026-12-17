@@ -24,7 +24,6 @@
 
 const crypto = require("crypto");
 const db = require("../config/db");
-const BookingsModel = require("../models/BookingsModel");
 const { ensureSchema: ensureGroupBookingSchema, create: createGroupBooking } = require("../models/GroupBookingModel");
 
 const generateBookingCode = () => {
@@ -43,23 +42,7 @@ const isDuplicateCode = (error) =>
 // Delegate schema creation to the v4 model
 const ensureSchema = ensureGroupBookingSchema;
 
-// db.query is a mysql2 promise pool: it resolves [rows, fields]. Callers must
-// destructure or every INSERT here silently drops into a null booking_id.
-const query = async (sql, params = []) => (await db.query(sql, params))[0];
-
 const roomInventoryModel = require("../models/hotelRoomInventoryModel");
-
-const updateRoomOperationalState = async ({ roomNumber, guestName, status, checkIn, checkOut }) => {
-  await roomInventoryModel.updateRoomOperationalState({
-    roomNumber,
-    guestName,
-    status,
-    checkIn,
-    checkOut,
-  });
-};
-
-// ─── POST /hotel/group-booking ────────────────────────────────────────────────
 exports.create = async (req, res) => {
   const { guest, rooms, payment } = req.body;
 
@@ -74,15 +57,44 @@ exports.create = async (req, res) => {
     return res.status(400).json({ error: "checkIn and checkOut are required" });
   }
 
+  let conn;
   try {
     await ensureSchema();
+    const numbers=rooms.map(r=>String(r.roomNumber || "").trim());
+    if (numbers.includes("") || new Set(numbers).size!==rooms.length || guest.checkIn>guest.checkOut) {
+      return res.status(400).json({error:"Invalid room list or dates"});
+    }
+    const discountAmt=Number(payment?.discount || 0);
+    const paidAmount=Number(payment?.amount || 0);
+    let basePaise=0, grossPaise=0;
+    for (const r of rooms) {
+      const nights=Number(r.nights ?? 1), adults=Number(r.adults ?? 1), children=Number(r.children ?? 0);
+      const tariff=Number(r.tariff), gst=Number(r.gst || 0);
+      if (![nights,adults,children].every(Number.isInteger) || nights<1 || adults<1 || children<0 ||
+          ![tariff,gst,discountAmt,paidAmount].every(v=>Number.isFinite(v)&&v>=0)) {
+        return res.status(400).json({error:"Invalid occupancy, tariff or payment"});
+      }
+      const base=Math.round(tariff*100)*nights;
+      const line=base+Math.round(base*gst/100);
+      r.total=line/100;
+      basePaise+=base;
+      grossPaise+=line;
+    }
+    const grandTotal=grossPaise/100;
+    const balance=(grossPaise-Math.round(discountAmt*100)-Math.round(paidAmount*100))/100;
+    if(balance<0)return res.status(400).json({error:"Payment and discount exceed total"});
+    conn=await db.getConnection();
+    await conn.beginTransaction();
+    const query=async(sql,params)=>(await conn.query(sql,params))[0];
+    const locked=await query("SELECT id FROM rooms WHERE room_number IN (?) ORDER BY id FOR UPDATE",[numbers]);
+    if(locked.length!==numbers.length)throw Object.assign(new Error("Room not found"),{status:404});
+    const availability=await roomInventoryModel.validateRoomAvailability({roomNumbers:numbers,checkIn:guest.checkIn,checkOut:guest.checkOut});
+    if(!availability.available)throw Object.assign(new Error("Room unavailable"),{status:409});
 
     // ── Step 1: Create master booking (v4) ───────────────────────────────
     const [firstName, ...restName] = String(guest.guestName || "").trim().split(/\s+/);
     const lastName = restName.join(" ") || null;
 
-    const grandTotal = rooms.reduce((s, r) => s + Number(r.total || 0), 0);
-    const paidAmount  = Number(payment?.amount || 0);
 
     let bookingCode;
     let bookingResult;
@@ -93,19 +105,22 @@ exports.create = async (req, res) => {
           `INSERT INTO bookings
              (booking_code, status, check_in, check_out,
               adults, children, total_rooms, total_guests,
-              subtotal, total_amount, advance_amount, balance_amount)
-           VALUES (?, 'confirmed', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+              subtotal, tax_amount, discount_amount, total_amount, advance_amount, balance_amount)
+           VALUES (?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             bookingCode,
             guest.checkIn,
             guest.checkOut,
             rooms.reduce((s, r) => s + Number(r.adults || 1), 0),
+            rooms.reduce((s,r)=>s+Number(r.children||0),0),
             rooms.length,
             rooms.reduce((s, r) => s + Number(r.adults || 1) + Number(r.children || 0), 0),
-            grandTotal,
+            basePaise/100,
+            (grossPaise-basePaise)/100,
+            discountAmt,
             grandTotal,
             paidAmount,
-            Math.max(grandTotal - paidAmount, 0),
+            balance,
           ],
         );
         break;
@@ -140,12 +155,12 @@ exports.create = async (req, res) => {
       const base   = tariff * nights;
       const total  = Number(room.total || base + (base * gst) / 100);
 
-      const [roomRows] = await db.query(
+      const [roomRows] = await conn.query(
         "SELECT r.id AS room_id, r.category_id FROM rooms r WHERE CAST(r.room_number AS CHAR) = CAST(? AS CHAR) LIMIT 1",
         [roomNumber],
       );
       const resolvedRoom = roomRows[0];
-      if (!resolvedRoom) continue;
+      if (!resolvedRoom) throw new Error('Room disappeared');
 
       await query(
         `INSERT INTO booking_rooms
@@ -167,20 +182,18 @@ exports.create = async (req, res) => {
     }
 
     // ── Step 3 + 4: Record the advance as a v4 payment ────────────────────
-    const discountAmt = Number(payment?.discount || 0);
+
     const paymentMode = payment?.paymentMode || "Cash";
     const remarks     = payment?.remarks || null;
 
     if (paidAmount > 0) {
-      const [methodRows] = await db.query(
+      const [methodRows] = await conn.query(
         "SELECT id FROM payment_methods WHERE LOWER(name) = LOWER(?) LIMIT 1",
         [paymentMode],
       );
-      const [fallbackMethods] = await db.query(
-        "SELECT id FROM payment_methods ORDER BY id ASC LIMIT 1",
-      );
-      const methodId = methodRows[0]?.id || fallbackMethods[0]?.id || null;
-      if (methodId) {
+      const methodId=methodRows[0]?.id;
+      if(!methodId)throw Object.assign(new Error("Unknown payment method"),{status:400});
+      {
         await query(
           `INSERT INTO payments
              (booking_id, amount, payment_method_id, payment_type, reference_no, status)
@@ -197,21 +210,9 @@ exports.create = async (req, res) => {
       total_rooms: rooms.length,
       grand_total: grandTotal,
       paid_amount: paidAmount,
-    });
-
-    // ── Step 6: Mark rooms as Occupied in inventory ───────────────────────
-    await Promise.allSettled(
-      rooms.map((room) =>
-        updateRoomOperationalState({
-          roomNumber: String(room.roomNumber || ""),
-          guestName: guest.guestName,
-          status: "Occupied",
-          checkIn: guest.checkIn,
-          checkOut: guest.checkOut,
-        }),
-      ),
-    );
-
+    }, query);
+    await conn.commit();
+    // A reservation only occupies the room when checked in.
     res.status(201).json({
       message: "Group booking created successfully",
       bookingId,
@@ -219,12 +220,14 @@ exports.create = async (req, res) => {
       totalRooms: rooms.length,
       grandTotal,
       paidAmount,
-      remainingAmount: Math.max(grandTotal - paidAmount - discountAmt, 0),
+      remainingAmount: balance,
     });
   } catch (err) {
+    if(conn)await conn.rollback();
+    if(err.status)return res.status(err.status).json({error:err.message});
     console.error("[groupBooking] create error:", err);
     res.status(500).json({
       error: err.message || "Group booking creation failed",
     });
-  }
+  } finally { conn?.release(); }
 };

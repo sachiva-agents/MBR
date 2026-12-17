@@ -21,6 +21,10 @@ function checkAccess(req, user, grants) {
   if (user.role === "admin") return true;
   if (mod === "attendance" && !["manager","accounts"].includes(user.role)) return false;
   if (mod === "bookings" && !user.custom && !["manager","reception","accounts"].includes(user.role)) {
+    // Housekeeping needs maintenance dates to plan room cleaning.
+    if (read && user.role === "housekeeping" && /^\/room-blocks?\/?$/.test(path)) {
+      return !user.configured || grants.includes("bookings.read") || grants.includes("bookings.manage");
+    }
     if (!read || !["/all-bookings","/rooms","/room-categories"].includes(path)) return false;
   }
   if (["staff","cleaner"].includes(user.role) && !user.configured)

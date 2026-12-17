@@ -223,8 +223,8 @@ async function probeUsers() {
     role: "not-a-real-role",
   });
   check(
-    "unknown role name falls back instead of inserting NaN",
-    [200, 201].includes(bogus.status),
+    "unknown role is rejected without changing the stored role",
+    bogus.status === 400 && (await api("GET", "/api/users")).body.find(u => u.id === id)?.role === "reception",
     `got ${bogus.status} ${JSON.stringify(bogus.body).slice(0, 120)}`
   );
 

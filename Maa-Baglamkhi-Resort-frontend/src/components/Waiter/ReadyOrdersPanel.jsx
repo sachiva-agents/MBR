@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { FiBell, FiClock, FiCheckCircle, FiAlertCircle } from "react-icons/fi";
 
 import { useWaiterOrders } from "../../hooks/useWaiterOrders";
-import { restaurantService } from "../../services/restaurantService";
-import { getCurrentActor } from "../../utils/currentActor";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-IN")}`;
 const formatTime = (value) => {
@@ -14,7 +12,7 @@ const formatTime = (value) => {
 };
 
 const ReadyOrdersPanel = ({ onNavigateToKitchen }) => {
-  const actor = getCurrentActor();
+
   const { readyOrders, loading, pickupOrder, markServed, activeOrders, error } = useWaiterOrders();
   const [pickingUp, setPickingUp] = useState(null);
   const [serving, setServing] = useState(null);

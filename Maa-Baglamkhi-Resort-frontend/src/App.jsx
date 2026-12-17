@@ -1,89 +1,90 @@
 import { BrowserRouter as Router, Navigate, Route, Routes, useLocation, Outlet } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import API from "./api";
 import { RestaurantProvider } from "./Context/RestaurantContext.jsx";
 import DashboardFooter from "./components/Dashboard/DashboardFooter";
 import Header from "./components/Header/Header";
 import InventoryDashboard from "./components/Inventory/InventoryDashboard";
-import InventoryHubPage from "./pages/InventoryHubPage";
-import InventoryMastersModulePage from "./pages/InventoryMastersModulePage";
 import InventoryProcurementPage from "./pages/InventoryProcurementPage";
-import InventoryItemsPage from "./pages/InventoryItemsPage";
-import InventoryVendorsPage from "./pages/InventoryVendorsPage";
-import InventoryPurchasesPage from "./pages/InventoryPurchasesPage";
-import InventoryReportsPage from "./pages/InventoryReportsPage";
-import InventoryUnitsPage from "./pages/InventoryUnitsPage";
-import InventoryCategoriesPage from "./pages/InventoryCategoriesPage";
-import InventoryStockCategoriesPage from "./pages/InventoryStockCategoriesPage";
-import InventoryMenuItemsPage from "./pages/InventoryMenuItemsPage";
-import InventoryMenuListPage from "./pages/InventoryMenuListPage";
-import MenuRecipeModulePage from "./pages/MenuRecipeModulePage";
 import ProtectedRoute from "./components/ProtectedRoute";
-import AddMenuItemPage from "./components/Restaurant/AddMenuItemPage";
-import EditToken from "./components/Restaurant/EditToken";
-import MenuPage from "./components/Restaurant/MenuPage";
-import Payment from "./components/Restaurant/Payment";
-import PaymentBills from "./components/Restaurant/PaymentBills";
-import PayNowPage from "./components/Restaurant/PayNowPage";
-import Roomitem from "./components/Restaurant/Roomitem";
-import TablePage from "./components/Restaurant/TablePage";
-import TokenItemsPage from "./components/Restaurant/TokenItempage";
-import TokenPage from "./components/Restaurant/TokenPage";
 import Sidebar from "./components/Sidebar/Sidebar";
 import RoleHomeRedirect from "./components/RoleHomeRedirect";
 import Stayover from "./components/Dashboard/Stayover";
-import Accounts from "./pages/Accounts";
-import BankReconciliation from "./pages/BankReconciliation";
-import ReconciliationDataPage from "./pages/ReconciliationDataPage";
-import AccountsCustomerInvoices from "./pages/AccountsCustomerInvoices";
-import AccountsDashboard from "./pages/AccountsDashboard";
-import AuditLogs from "./pages/AuditLogs";
-import BackupSettings from "./pages/BackupSettings";
-import Settings from "./pages/Settings";
-import Assignment from "./pages/Assignments";
-import AssignmentNotification from "./pages/assignmentnotification";
-import Attendance from "./pages/Attendance";
-import ZkAttendance from "./pages/ZkAttendance";
-import Payroll from "./pages/Payroll";
-import SalaryManagement from "./pages/SalaryManagement";
-import MyAttendance from "./pages/MyAttendance";
-import Banquet from "./pages/Banquet";
-import CustomerInvoicePage from "./pages/CustomerInvoicePage";
-import Dashboard from "./pages/Dashboard";
-import Hotel from "./pages/Hotel";
-import Housekeeping from "./pages/Housekeeping";
-import HousekeepingDashboard from "./pages/HousekeepingDashboard";
-import HousekeeperNotification from "./pages/housekeepernotification";
-import Kitchen from "./pages/Kitchen";
-import KitchenDashboard from "./pages/KitchenDashboard";
-import ChefDashboard from "./pages/ChefDashboard";
-import ChefInventoryPage from "./pages/ChefInventoryPage";
-import AdminChefIssuePage from "./pages/AdminChefIssuePage";
-import WaiterDeliveryQueue from "./pages/WaiterDeliveryQueue";
 import Login from "./pages/Login";
-import Employees from "./pages/Employees";
-import ManagerDashboard from "./pages/ManagerDashboard";
-import PaymentDesk from "./pages/PaymentDesk";
-import Profile from "./pages/Profile";
-import ReceptionDashboard from "./pages/ReceptionDashboard";
 import Register from "./pages/Register";
-import Reports from "./pages/Reports";
-import RestaurantDashboard from "./pages/RestaurantDashboard";
-import RestaurantPOS from "./pages/RestaurantPOS";
-import WaiterNotifications from "./pages/WaiterNotifications";
-import LiveBoard from "./pages/LiveBoard";
-import PrintManagement from "./pages/PrintManagement";
-import StaffDashboard from "./pages/StaffDashboard";
-import User from "./pages/User";
 import NotFound from "./pages/NotFound";
 import ErrorBoundary from "./components/ErrorBoundary";
-import AuditReport from "./pages/reports/AuditReport";
-import CollectionReport from "./pages/reports/CollectionReport";
-import DaywiseCollection from "./pages/reports/DaywiseCollection";
-import IncomeExpenditure from "./pages/reports/IncomeExpenditure";
-import SalesReport from "./pages/reports/SalesReport";
-import ReportsSuite from "./pages/reports/ReportsSuite";
+
+const InventoryHubPage = lazy(() => import("./pages/InventoryHubPage"));
+const InventoryMastersModulePage = lazy(() => import("./pages/InventoryMastersModulePage"));
+const InventoryItemsPage = lazy(() => import("./pages/InventoryItemsPage"));
+const InventoryVendorsPage = lazy(() => import("./pages/InventoryVendorsPage"));
+const InventoryPurchasesPage = lazy(() => import("./pages/InventoryPurchasesPage"));
+const InventoryReportsPage = lazy(() => import("./pages/InventoryReportsPage"));
+const InventoryUnitsPage = lazy(() => import("./pages/InventoryUnitsPage"));
+const InventoryCategoriesPage = lazy(() => import("./pages/InventoryCategoriesPage"));
+const InventoryStockCategoriesPage = lazy(() => import("./pages/InventoryStockCategoriesPage"));
+const InventoryMenuItemsPage = lazy(() => import("./pages/InventoryMenuItemsPage"));
+const InventoryMenuListPage = lazy(() => import("./pages/InventoryMenuListPage"));
+const MenuRecipeModulePage = lazy(() => import("./pages/MenuRecipeModulePage"));
+const AddMenuItemPage = lazy(() => import("./components/Restaurant/AddMenuItemPage"));
+const EditToken = lazy(() => import("./components/Restaurant/EditToken"));
+const MenuPage = lazy(() => import("./components/Restaurant/MenuPage"));
+const Payment = lazy(() => import("./components/Restaurant/Payment"));
+const PaymentBills = lazy(() => import("./components/Restaurant/PaymentBills"));
+const PayNowPage = lazy(() => import("./components/Restaurant/PayNowPage"));
+const Roomitem = lazy(() => import("./components/Restaurant/Roomitem"));
+const TablePage = lazy(() => import("./components/Restaurant/TablePage"));
+const TokenItemsPage = lazy(() => import("./components/Restaurant/TokenItempage"));
+const TokenPage = lazy(() => import("./components/Restaurant/TokenPage"));
+const Accounts = lazy(() => import("./pages/Accounts"));
+const BankReconciliation = lazy(() => import("./pages/BankReconciliation"));
+const ReconciliationDataPage = lazy(() => import("./pages/ReconciliationDataPage"));
+const AccountsCustomerInvoices = lazy(() => import("./pages/AccountsCustomerInvoices"));
+const AccountsDashboard = lazy(() => import("./pages/AccountsDashboard"));
+const AuditLogs = lazy(() => import("./pages/AuditLogs"));
+const BackupSettings = lazy(() => import("./pages/BackupSettings"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Assignment = lazy(() => import("./pages/Assignments"));
+const AssignmentNotification = lazy(() => import("./pages/assignmentnotification"));
+const Attendance = lazy(() => import("./pages/Attendance"));
+const ZkAttendance = lazy(() => import("./pages/ZkAttendance"));
+const Payroll = lazy(() => import("./pages/Payroll"));
+const SalaryManagement = lazy(() => import("./pages/SalaryManagement"));
+const MyAttendance = lazy(() => import("./pages/MyAttendance"));
+const Banquet = lazy(() => import("./pages/Banquet"));
+const CustomerInvoicePage = lazy(() => import("./pages/CustomerInvoicePage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Hotel = lazy(() => import("./pages/Hotel"));
+const Housekeeping = lazy(() => import("./pages/Housekeeping"));
+const HousekeepingDashboard = lazy(() => import("./pages/HousekeepingDashboard"));
+const HousekeeperNotification = lazy(() => import("./pages/housekeepernotification"));
+const Kitchen = lazy(() => import("./pages/Kitchen"));
+const KitchenDashboard = lazy(() => import("./pages/KitchenDashboard"));
+const ChefDashboard = lazy(() => import("./pages/ChefDashboard"));
+const ChefInventoryPage = lazy(() => import("./pages/ChefInventoryPage"));
+const AdminChefIssuePage = lazy(() => import("./pages/AdminChefIssuePage"));
+const WaiterDeliveryQueue = lazy(() => import("./pages/WaiterDeliveryQueue"));
+const Employees = lazy(() => import("./pages/Employees"));
+const ManagerDashboard = lazy(() => import("./pages/ManagerDashboard"));
+const PaymentDesk = lazy(() => import("./pages/PaymentDesk"));
+const Profile = lazy(() => import("./pages/Profile"));
+const ReceptionDashboard = lazy(() => import("./pages/ReceptionDashboard"));
+const Reports = lazy(() => import("./pages/Reports"));
+const RestaurantDashboard = lazy(() => import("./pages/RestaurantDashboard"));
+const RestaurantPOS = lazy(() => import("./pages/RestaurantPOS"));
+const WaiterNotifications = lazy(() => import("./pages/WaiterNotifications"));
+const LiveBoard = lazy(() => import("./pages/LiveBoard"));
+const PrintManagement = lazy(() => import("./pages/PrintManagement"));
+const StaffDashboard = lazy(() => import("./pages/StaffDashboard"));
+const User = lazy(() => import("./pages/User"));
+const AuditReport = lazy(() => import("./pages/reports/AuditReport"));
+const CollectionReport = lazy(() => import("./pages/reports/CollectionReport"));
+const DaywiseCollection = lazy(() => import("./pages/reports/DaywiseCollection"));
+const IncomeExpenditure = lazy(() => import("./pages/reports/IncomeExpenditure"));
+const SalesReport = lazy(() => import("./pages/reports/SalesReport"));
+const ReportsSuite = lazy(() => import("./pages/reports/ReportsSuite"));
 
 function isValidSession(data) {
   return Boolean(
@@ -210,7 +211,9 @@ function Layout({ children, setIsAuthenticated, fullWidth }) {
                 : undefined
             }
           >
-            {children}
+            <Suspense fallback={<div role="status" className="p-6 text-slate-600">Loading page...</div>}>
+              {children}
+            </Suspense>
           </div>
         </div>
       </div>

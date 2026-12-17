@@ -70,17 +70,17 @@ const AccountsDashboard = () => {
       ] = results;
 
       if (summaryRes.status === "fulfilled") setSummary(summaryRes.value.data || {});
-      setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value.data || {} : {});
+      if (metricsRes.status === "fulfilled") setMetrics(metricsRes.value.data || {});
       if (transactionRes.status === "fulfilled") setTransactions(transactionRes.value.data || []);
-      setBookings(bookingRes.status === "fulfilled" ? bookingRes.value.data || [] : []);
-      setBookingHistory(historyRes.status === "fulfilled" ? historyRes.value.data || [] : []);
-      setBanquets(banquetRes.status === "fulfilled" ? banquetRes.value.data || [] : []);
-      setRestaurantBills(billsRes.status === "fulfilled" ? billsRes.value.data || [] : []);
-      setAssignments(assignmentsRes.status === "fulfilled" ? assignmentsRes.value.data || [] : []);
+      if (bookingRes.status === "fulfilled") setBookings(bookingRes.value.data || []);
+      if (historyRes.status === "fulfilled") setBookingHistory(historyRes.value.data || []);
+      if (banquetRes.status === "fulfilled") setBanquets(banquetRes.value.data || []);
+      if (billsRes.status === "fulfilled") setRestaurantBills(billsRes.value.data || []);
+      if (assignmentsRes.status === "fulfilled") setAssignments(assignmentsRes.value.data || []);
 
-      if (summaryRes.status !== "fulfilled" || transactionRes.status !== "fulfilled") {
-        setError("Some account totals or transactions could not be refreshed.");
-      }
+      const sources = ["summary","metrics","transactions","bookings","history","banquets","restaurant bills","assignments"];
+      const missing = sources.filter((_, i) => results[i].status === "rejected");
+      setError(missing.length ? "Could not refresh " + missing.join(", ") + ". Figures may be incomplete." : "");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -95,7 +95,7 @@ const AccountsDashboard = () => {
   const pendingDues = useMemo(
     () =>
       bookings.reduce(
-        (sum, item) => sum + (Number(item.remainingAmount || item.balanceAmount || 0) || 0),
+        (sum, item) => sum + (Math.max(0, Number(item.remainingAmount ?? item.balanceAmount ?? 0) || 0)),
         0
       ),
     [bookings]
@@ -152,7 +152,7 @@ const AccountsDashboard = () => {
       tone: "cyan",
     },
     {
-      label: "Total Payments",
+      label: "Total Income",
       value: formatINR(summary.income),
       note: "Combined income captured in accounts summary.",
       icon: FaMoneyBillWave,
@@ -270,18 +270,19 @@ const AccountsDashboard = () => {
   return (
     <RoleDashboardShell
       badge="Accounts Overview"
-      title="Accounts dashboard for billing and collections"
-      description="Access payments, guest balances, banquet invoices, restaurant collections, and transaction history—all organized in one centralized finance dashboard."
+      title="Billing and collections"
+      description="Review income, outstanding guest balances and recent transactions."
       stats={stats}
       quickActions={[
         { label: "Open Accounts", helper: "Income, expense aur invoices manage karein.", route: "/accounts", icon: FaMoneyBillWave, tone: "emerald" },
         { label: "My Assignments", helper: "Manager ya admin ke diye finance tasks dekhein.", route: "/assignments", icon: FaClipboardCheck, tone: "slate" },
         { label: "Reports", helper: "Collections aur finance reports ko review karein.", route: "/reports", icon: FaHistory, tone: "cyan" },
         { label: "Hotel Billing", helper: "Guest booking balances ko reconcile karein.", route: "/hotel/all-bookings", icon: FaHotel, tone: "amber" },
-        { label: "Restaurant Bills", helper: "Food billing aur outlet settlement review karein.", route: "/restaurant/payment-bills", icon: FaUtensils, tone: "violet" },
+        { label: "Bank reconciliation", helper: "Match payments with bank records.", route: "/accounts/bank-reconciliation", icon: FaUtensils, tone: "violet" },
       ]}
       insights={insights}
       table={table}
+      onRefresh={load}
       loading={loading}
       error={error}
     />

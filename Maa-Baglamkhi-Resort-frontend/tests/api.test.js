@@ -1,8 +1,13 @@
 import { jest } from "@jest/globals";
-import API, { getBackendBaseURL } from "../src/api.js";
+import API, { getBackendBaseURL, resolveApiBase } from "../src/api.js";
 import { frontendSeed } from "./fixtures/frontendSeed.js";
 
 describe("frontend API client", () => {
+  test("remote browsers never use a developer's loopback API", () => {
+    expect(resolveApiBase("http://localhost:5002/api", "resort.example")).toBe("/api");
+    expect(resolveApiBase("http://localhost:5002/api", "localhost")).toBe("http://localhost:5002/api");
+    expect(resolveApiBase("https://api.example/api", "resort.example")).toBe("https://api.example/api");
+  });
   test("request interceptor injects auth and audit headers for create requests", async () => {
     localStorage.setItem("token", frontendSeed.auth.token);
     localStorage.setItem("email", frontendSeed.auth.email);

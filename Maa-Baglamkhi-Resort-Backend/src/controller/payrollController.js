@@ -64,7 +64,7 @@ async function resolveEmployee(userIdOrEmployeeId) {
     userIdOrEmployeeId,
   ]);
   const byId = rows && rows[0];
-  if (byId && byId.user_id !== null && byId.user_id !== undefined) {
+  if (byId) {
     return byId.id;
   }
   const [byUser] = await db.query("SELECT id FROM employees WHERE user_id = ? LIMIT 1", [
@@ -72,9 +72,6 @@ async function resolveEmployee(userIdOrEmployeeId) {
   ]);
   if (byUser && byUser[0]) {
     return byUser[0].id;
-  }
-  if (byId) {
-    return byId.id;
   }
   return null;
 }
@@ -157,10 +154,14 @@ exports.listPayments = async (req, res) => {
 
 // POST /api/payroll/payments — admin only.
 // { employee_id|user_id, month: 'YYYY-MM', basic_salary, allowances, deductions, payment_method }
+function validAmount(n) {
+  return Number.isFinite(n) && n >= 0 && Math.abs(n * 100 - Math.round(n * 100)) < 0.00001;
+}
+
 exports.createPayment = async (req, res) => {
   const body = req.body || {};
   const month = String(body.month || "").slice(0, 7);
-  if (!/^\d{4}-\d{2}$/.test(month)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     return res.status(400).json({ message: "month (YYYY-MM) is required" });
   }
 
@@ -170,18 +171,10 @@ exports.createPayment = async (req, res) => {
   }
 
   try {
-    employeeId = await requireEmployeeRow(employeeId);
-    if (!employeeId) {
-      // The id may be a users.id whose employees row was never created
-      // (older createUser / pre-backfill deployment): mint it, same as the
-      // salary save path, instead of dead-ending the payment.
-      employeeId = await ensureEmployeeRow(employeeId);
-      if (!employeeId) {
-        return res.status(404).json({
-          message: "Employee not found — no user or employee matches this id",
-        });
-      }
-    }
+    const key = body.employee_id ? "id" : "user_id";
+    const [employees] = await db.query("SELECT id FROM employees WHERE " + key + " = ? LIMIT 1", [employeeId]);
+    employeeId = employees[0]?.id ?? (key === "user_id" ? await ensureEmployeeRow(employeeId) : null);
+    if (!employeeId) return res.status(404).json({ message: "Employee not found" });
 
     if (body.basic_salary === undefined) {
       const [empRows] = await db.query(
@@ -190,14 +183,14 @@ exports.createPayment = async (req, res) => {
       );
       const emp = empRows && empRows[0];
       if (!emp) return res.status(404).json({ message: "Employee not found" });
-      if (body.salary === undefined) body.basic_salary = emp.base_salary;
+      body.basic_salary = body.salary ?? emp.base_salary;
     }
 
     const basic = Number(body.basic_salary || 0);
     const allowances = Number(body.allowances || 0);
     const deductions = Number(body.deductions || 0);
-    if (basic < 0 || allowances < 0 || deductions < 0) {
-      return res.status(400).json({ message: "Salary amounts must be >= 0" });
+    if (![basic, allowances, deductions].every(validAmount) || deductions > basic + allowances) {
+      return res.status(400).json({ message: "Invalid salary amounts or deductions exceed gross pay" });
     }
     const net = Number((basic + allowances - deductions).toFixed(2));
     const status = String(body.status || "draft").toLowerCase();
@@ -222,7 +215,7 @@ exports.createPayment = async (req, res) => {
     const paidAmount = paidNow ? net : 0;
 
     await SalaryPaymentsModel.ensureSchema();
-    await db.query(
+    const [insert] = await db.query(
       `INSERT INTO salary_payments (employee_id, month, basic_salary, allowances, deductions,
                                     net_salary, paid_amount, payment_date, payment_method,
                                     status, approved_by, paid_by)
@@ -244,7 +237,7 @@ exports.createPayment = async (req, res) => {
     );
 
     const [created] = await db.query(
-      PAYMENTS_LIST_QUERY + " ORDER BY sp.id DESC LIMIT 1"
+      PAYMENTS_LIST_QUERY + " WHERE sp.id = ?", [insert.insertId]
     );
     return res.status(201).json({
       message: paidNow ? "Salary paid" : "Salary payment created",
@@ -275,11 +268,21 @@ exports.updatePayment = async (req, res) => {
     const assignments = ["updated_at = NOW()"];
     const values = [];
 
-    for (const col of ["basic_salary", "allowances", "deductions"]) {
+    const fields = ["basic_salary", "allowances", "deductions"];
+    const amounts = fields.map(key => Number(body[key] ?? payment[key] ?? 0));
+    const [base, extra, deduction] = amounts.map(n => Math.round(n * 100));
+    if (!amounts.every(validAmount) || deduction > base + extra ||
+        (body.paid_amount !== undefined && !validAmount(Number(body.paid_amount)))) {
+      return res.status(400).json({ message: "Invalid salary amounts or deductions exceed gross pay" });
+    }
+    for (const col of fields) {
       if (body[col] !== undefined) {
         assignments.push(`${col} = ?`);
-        values.push(Number(body[col] || 0));
+        values.push(Number(body[col] ?? payment[col] ?? 0));
       }
+    }
+    if (fields.some(key => body[key] !== undefined)) {
+      assignments.push("net_salary = basic_salary + allowances - deductions");
     }
     if (body.status !== undefined) {
       const status = String(body.status).toLowerCase();
@@ -386,12 +389,12 @@ exports.estimateSalary = async (req, res) => {
   }
 
   const now = new Date();
-  let year = Number(String(req.query && req.query.year || "").slice(0, 4)) || now.getFullYear();
-  let month = Number(String(req.query && req.query.month || "").slice(0, 7).split("-")[1]) || now.getMonth() + 1;
-  if (req.query && req.query.month && !req.query.year) {
-    const [y, m] = String(req.query.month).split("-").map(Number);
-    year = y;
-    month = m;
+  const period = String(req.query.month ?? now.getMonth() + 1);
+  const match = /^(?:([0-9]{4})-)?([0-9]{1,2})$/.exec(period);
+  const year = Number(match?.[1] ?? req.query.year ?? now.getFullYear());
+  const month = Number(match?.[2]);
+  if (!Number.isInteger(year) || year < 1000 || year > 9998 || !(month >= 1 && month <= 12)) {
+    return res.status(400).json({ message: "Invalid salary month" });
   }
 
   try {
@@ -442,8 +445,14 @@ exports.estimateSalary = async (req, res) => {
       [employeeId, monthFrom, monthTo]
     );
 
+    let weightedDays = 0;
+    let earnedPaise = 0;
     const attendanceRecords = (records || []).map((record) => {
-      const daySalary = Number((dailyRate * statusMultiplier(record.status, payPct)).toFixed(2));
+      // Round the cumulative entitlement so a full month pays the exact base.
+      weightedDays += statusMultiplier(record.status, payPct);
+      const nextPaise = Math.round(baseSalary * 100 * weightedDays / totalDays);
+      const daySalary = (nextPaise - earnedPaise) / 100;
+      earnedPaise = nextPaise;
       return {
         id: record.id,
         date: record.date,
@@ -473,7 +482,7 @@ exports.estimateSalary = async (req, res) => {
       month: `${year}-${String(month).padStart(2, "0")}`,
       baseSalary,
       totalDays,
-      daysPresent: attendanceRecords.length,
+      daysPresent: attendanceRecords.filter(r => ["present", "late", "half_day"].includes(r.status)).length,
       dailyRate,
       totalEarned,
       netPayable: allowedAmount,

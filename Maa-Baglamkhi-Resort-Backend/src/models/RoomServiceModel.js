@@ -37,6 +37,7 @@ exports.ensureSchema = async () => {
   for (const col of [
     "waiter_name VARCHAR(100) DEFAULT NULL",
     "order_id INT DEFAULT NULL",
+    "delivery_eta_minutes SMALLINT UNSIGNED DEFAULT NULL",
   ]) {
     try {
       const colName = col.split(" ")[0].toLowerCase();
@@ -91,6 +92,10 @@ exports.ensureSchema = async () => {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
+  const columns = await runQuery("SHOW COLUMNS FROM room_bills LIKE 'source_ref'");
+  if (!columns.length) {
+    await runQuery("ALTER TABLE room_bills ADD COLUMN source_ref VARCHAR(64) NULL UNIQUE");
+  }
 };
 
 /* ================= ROOMS ================= */
@@ -212,19 +217,6 @@ exports.getOrderWithItemsByRoom = (roomNumber, callback) => {
 
 /* ================= BILL ================= */
 
-exports.createBill = (data, callback) => {
-  const sql = `
-    INSERT INTO room_bills
-    (roomNumber, subtotal, gst, total, paymentMethod)
-    VALUES (?,?,?,?,?)
-  `;
-
-  db.query(
-    sql,
-    [data.roomNumber, data.subtotal, data.gst, data.total, data.paymentMethod],
-    callback
-  );
-};
 
 exports.markOrderPaid = (orderId, callback) => {
   db.query("UPDATE room_orders SET status='paid' WHERE id=?", [orderId], callback);

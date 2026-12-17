@@ -752,6 +752,9 @@ const printPdfToPrinter = async (filePath, printerName, paperSize = null) => {
       options.paperSize = paperSize;
     }
 
+    if (process.env.NODE_ENV === "test") {
+      return { success: true, simulated: true, output: "Test mode, no physical dispatch" };
+    }
     await ptpPrint(filePath, options);
 
     return { success: true, output: `Sent to printer: ${printerName}` };

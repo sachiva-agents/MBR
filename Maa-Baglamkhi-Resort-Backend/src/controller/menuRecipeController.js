@@ -1,6 +1,7 @@
 const db = require("../config/db");
 const MenuItemIngredientsModel = require("../models/MenuItemIngredientsModel");
-const InventoryModel = require("../models/InventoryCategoriesModel");
+const stockTotal = "(SELECT COALESCE(SUM(s.quantity),0) FROM inventory_stock s WHERE s.inventory_item_id=i.id AND s.quantity>0 AND (s.expiry_date IS NULL OR s.expiry_date>=CURRENT_DATE))";
+const unitName = "(SELECT u.abbreviation FROM inventory_units u WHERE u.id=i.unit_id)";
 
 const normalizeRecipeRow = (row, index = 0) => ({
   menuItemId: Number(row.menuItemId || row.menu_item_id || 0),
@@ -33,14 +34,14 @@ const withRecipeSchema = async (res, task) => {
 
 exports.getMenuItems = async (req, res) => {
   return withRecipeSchema(res, async () => {
-    const rows = await InventoryModel.findAll();
+    const [rows] = await db.query("SELECT id,name,price,category_id FROM menu_items ORDER BY name");
     res.json(rows);
   });
 };
 
 exports.getInventoryItems = async (req, res) => {
   return withRecipeSchema(res, async () => {
-    const rows = await InventoryModel.findAll();
+    const [rows] = await db.query(`SELECT i.id,i.name,${stockTotal} AS stock,${unitName} AS unit FROM inventory_items i WHERE i.is_active=1 ORDER BY i.name`);
     res.json(rows);
   });
 };
@@ -61,7 +62,7 @@ exports.getRecipeCatalogue = async (req, res) => {
              mir.sort_order AS sortOrder
       FROM menu_item_ingredients mir
       INNER JOIN menu_items m ON m.id = mir.menu_item_id
-      INNER JOIN inventory i ON i.id = mir.inventory_item_id
+      INNER JOIN inventory_items i ON i.id = mir.inventory_item_id
       ORDER BY m.name ASC, mir.sort_order ASC, i.name ASC
     `);
     res.json(recipeRows);
@@ -77,8 +78,8 @@ exports.getRecipeByMenuItem = async (req, res) => {
                m.name AS menuItemName,
                mir.inventory_item_id AS inventoryItemId,
                i.name AS inventoryItemName,
-               i.stock AS currentStock,
-               i.unit AS inventoryUnit,
+               ${stockTotal} AS currentStock,
+               ${unitName} AS inventoryUnit,
                mir.quantity,
                mir.unit,
                mir.wastage_percent AS wastagePercent,
@@ -87,7 +88,7 @@ exports.getRecipeByMenuItem = async (req, res) => {
                mir.sort_order AS sortOrder
         FROM menu_item_ingredients mir
         INNER JOIN menu_items m ON m.id = mir.menu_item_id
-        INNER JOIN inventory i ON i.id = mir.inventory_item_id
+        INNER JOIN inventory_items i ON i.id = mir.inventory_item_id
         WHERE mir.menu_item_id = ?
         ORDER BY mir.sort_order ASC, i.name ASC
       `,
@@ -99,8 +100,10 @@ exports.getRecipeByMenuItem = async (req, res) => {
 
 exports.replaceRecipe = async (req, res) => {
   const recipeRows = (Array.isArray(req.body?.ingredients) ? req.body.ingredients : [])
-    .map((row, index) => normalizeRecipeRow(row, index))
-    .filter((row) => row.inventoryItemId > 0 && row.quantity > 0);
+    .map((row, index) => normalizeRecipeRow(row, index));
+  if (recipeRows.some(row => !(row.inventoryItemId > 0 && row.quantity > 0 && row.wastagePercent >= 0))) {
+    return res.status(400).json({message:"Invalid ingredient, quantity or wastage"});
+  }
 
   if (!recipeRows.length) {
     return res.status(400).json({ message: "At least one valid ingredient row is required." });
@@ -154,7 +157,7 @@ exports.replaceRecipe = async (req, res) => {
 exports.updateRecipeRow = async (req, res) => {
   return withRecipeSchema(res, async () => {
     const payload = normalizeRecipeRow(req.body);
-    if (!payload.inventoryItemId || !payload.quantity) {
+    if (!payload.inventoryItemId || !(payload.quantity > 0) || !(payload.wastagePercent >= 0)) {
       return res.status(400).json({ message: "A valid recipe row payload is required." });
     }
 
@@ -197,7 +200,7 @@ exports.previewConsumption = async (req, res) => {
   const menuItemId = Number(req.body?.menuItemId || 0);
   const orderQuantity = Number(req.body?.orderQuantity || 0);
 
-  if (!menuItemId || orderQuantity <= 0) {
+  if (!menuItemId || !Number.isFinite(orderQuantity) || orderQuantity <= 0) {
     return res.status(400).json({ message: "menuItemId and orderQuantity are required." });
   }
 
@@ -208,15 +211,15 @@ exports.previewConsumption = async (req, res) => {
                mir.menu_item_id AS menuItemId,
                mir.inventory_item_id AS inventoryItemId,
                i.name AS inventoryItemName,
-               i.stock AS currentStock,
-               i.unit AS inventoryUnit,
+               ${stockTotal} AS currentStock,
+               ${unitName} AS inventoryUnit,
                mir.quantity,
                mir.unit,
                mir.wastage_percent AS wastagePercent,
                mir.is_optional AS isOptional,
                mir.notes
         FROM menu_item_ingredients mir
-        INNER JOIN inventory i ON i.id = mir.inventory_item_id
+        INNER JOIN inventory_items i ON i.id = mir.inventory_item_id
         WHERE mir.menu_item_id = ?
         ORDER BY mir.sort_order ASC, i.name ASC
       `,
@@ -248,7 +251,7 @@ exports.applyConsumption = async (req, res) => {
   const menuItemId = Number(req.body?.menuItemId || 0);
   const orderQuantity = Number(req.body?.orderQuantity || 0);
 
-  if (!menuItemId || orderQuantity <= 0) {
+  if (!menuItemId || !Number.isFinite(orderQuantity) || orderQuantity <= 0) {
     return res.status(400).json({ message: "menuItemId and orderQuantity are required." });
   }
 
@@ -265,10 +268,10 @@ exports.applyConsumption = async (req, res) => {
                  mir.unit,
                  mir.wastage_percent AS wastagePercent,
                  i.name AS inventoryItemName,
-                 i.stock AS currentStock,
-                 i.unit AS inventoryUnit
+                 ${stockTotal} AS currentStock,
+                 ${unitName} AS inventoryUnit
           FROM menu_item_ingredients mir
-          INNER JOIN inventory i ON i.id = mir.inventory_item_id
+          INNER JOIN inventory_items i ON i.id = mir.inventory_item_id
           WHERE mir.menu_item_id = ?
           ORDER BY mir.sort_order ASC, i.name ASC
           FOR UPDATE
@@ -285,7 +288,11 @@ exports.applyConsumption = async (req, res) => {
       const results = [];
       for (const row of rows) {
         const requiredQuantity = computeRequiredQuantity(row.quantity, orderQuantity, row.wastagePercent);
-        const currentStock = Number(row.currentStock || 0);
+        const [batches] = await connection.query(
+          "SELECT id,quantity FROM inventory_stock WHERE inventory_item_id=? AND quantity>0 AND (expiry_date IS NULL OR expiry_date>=CURRENT_DATE) ORDER BY expiry_date IS NULL, expiry_date, id FOR UPDATE",
+          [row.inventoryItemId]
+        );
+        const currentStock = Number(batches.reduce((sum,b)=>sum+Number(b.quantity),0).toFixed(3));
 
         if (currentStock < requiredQuantity) {
           const error = new Error(
@@ -295,7 +302,13 @@ exports.applyConsumption = async (req, res) => {
           throw error;
         }
 
-        await connection.query("UPDATE inventory SET stock = stock - ? WHERE id = ?", [requiredQuantity, row.inventoryItemId]);
+        let remaining = requiredQuantity;
+        for (const batch of batches) {
+          const take = Math.min(remaining, Number(batch.quantity));
+          await connection.query("UPDATE inventory_stock SET quantity=quantity-? WHERE id=?", [take,batch.id]);
+          remaining = Number((remaining-take).toFixed(3));
+          if (!remaining) break;
+        }
 
         // v4 migration: persist to `inventory_consumption` (the legacy
         // `inventory_consumption_log` table was retired). `reference_type='recipe'`

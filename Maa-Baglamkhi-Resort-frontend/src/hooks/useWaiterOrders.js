@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
 import API from "../api";
-import { getCurrentActor } from "../utils/currentActor";
+
 import { getRestaurantSocket, releaseRestaurantSocket } from "../utils/restaurantSocket";
 
 const POLL_INTERVAL = 5000; // 5 seconds
 
 export const useWaiterOrders = () => {
-  const actor = getCurrentActor();
+
   const [readyOrders, setReadyOrders] = useState([]);
   const [activeOrders, setActiveOrders] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -50,7 +50,6 @@ export const useWaiterOrders = () => {
   // Listen to the shared socket.io event for real-time updates (the
   // window "kitchen-order-ready" event was never dispatched by any code)
   useEffect(() => {
-    let activeSocket = null;
     let unsubscribed = false;
 
     const handleKitchenReady = (payload = {}) => {
@@ -90,7 +89,6 @@ export const useWaiterOrders = () => {
     const setupSocket = async () => {
       const socket = await getRestaurantSocket();
       if (!socket || unsubscribed) return;
-      activeSocket = socket;
       socket.on("kitchen-order-ready", handleKitchenReady);
       return () => {
         socket.off("kitchen-order-ready", handleKitchenReady);
@@ -102,7 +100,6 @@ export const useWaiterOrders = () => {
     return () => {
       unsubscribed = true;
       Promise.resolve(teardownPromise).then((teardown) => teardown && teardown());
-      activeSocket = null;
       releaseRestaurantSocket();
     };;
   }, [playAlertSound]);

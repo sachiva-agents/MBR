@@ -106,7 +106,7 @@ function ReportTable({ columns, rows, summary, totalRows = null, filtered = fals
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2.5">
-            {Object.entries(summary).filter(([k, v]) => typeof v === "string" ? v.length <= 60 : true).map(([k, v]) => (
+            {Object.entries(summary).filter(([, v]) => typeof v === "string" ? v.length <= 60 : true).map(([k, v]) => (
               <div key={k} className="rounded-xl border border-[#CFE0FC] bg-[#EAF2FE] px-4 py-2.5">
                 <div className="text-[12px] font-bold uppercase tracking-wide text-[#425273]">{k.replace(/_/g, " ")}</div>
                 <div className="text-[18px] font-bold text-[#0B1E4D]">
@@ -115,7 +115,7 @@ function ReportTable({ columns, rows, summary, totalRows = null, filtered = fals
               </div>
             ))}
           </div>
-          {Object.entries(summary).filter(([k, v]) => typeof v === "string" && v.length > 60).map(([k, v]) => (
+          {Object.entries(summary).filter(([, v]) => typeof v === "string" && v.length > 60).map(([k, v]) => (
             <div key={k} className="rounded-xl border border-[#CFE0FC] bg-[#EAF2FE] px-4 py-2.5">
               <div className="text-[12px] font-bold uppercase tracking-wide text-[#425273]">{k.replace(/_/g, " ")}</div>
               <div className="text-[13px] font-medium leading-snug text-[#1f2a44]">{v}</div>
@@ -238,7 +238,7 @@ export default function ReportsSuite() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [downloading, setDownloading] = useState(false);
+  const [, setDownloading] = useState(false);
   const [printAllData, setPrintAllData] = useState(null);
   const [printAllBusy, setPrintAllBusy] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");

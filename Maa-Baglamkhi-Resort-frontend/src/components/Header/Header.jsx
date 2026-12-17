@@ -311,7 +311,7 @@ const Header = ({
                             </div>
                           </div>
                           <div className="shrink-0 rounded-full bg-slate-50 px-2 py-1 text-[12px] font-semibold uppercase tracking-[0.1em] text-slate-400 sm:px-2.5 sm:text-[15px] sm:tracking-[0.16em]">
-                            {new Date(item.createdAt || Date.now()).toLocaleTimeString("en-IN", {
+                            {item.createdAt && new Date(item.createdAt).toLocaleTimeString("en-IN", {
                               hour: "2-digit",
                               minute: "2-digit",
                             })}

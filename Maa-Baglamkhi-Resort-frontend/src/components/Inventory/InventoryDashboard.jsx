@@ -1101,8 +1101,8 @@ function InventoryHeaderStrip({
                 </button>
               );
             })}
-           
-            
+
+
           </div>
         </div>
         <div className="mt-3 grid gap-2 lg:grid-cols-4">
@@ -1590,7 +1590,7 @@ function ItemsSection({
 
 // ─── Section: Generic Master ──────────────────────────────────────────────────
 
-function GenericMasterSection({ section, records, onSave, onEdit, onDelete, draft, setDraft, editingId, searchQuery, setSearchQuery, setActiveSection, vendorInsights, masterData, vendorInwards = [] }) {
+function GenericMasterSection({ section, records, onSave, onEdit, onDelete, draft, setDraft, editingId, searchQuery, setSearchQuery, vendorInsights, masterData, vendorInwards = [] }) {
   const fields = MASTER_FIELDS[section.id];
   const columns = MASTER_TABLE_COLUMNS[section.id];
   const [workspaceView, setWorkspaceView] = useState("add");
@@ -2545,6 +2545,7 @@ function PurchaseOrderSection({
   inventoryItems,
   vendorInwards,
   refreshVendorInwards,
+  refreshStockFlowReport,
   vendorPayments,
   refreshVendorPayments,
   stockLedgerRows,
@@ -4312,13 +4313,6 @@ export default function InventoryDashboard({ procurementOnly = false }) {
     setStockLedgerRows(Array.isArray(response.data) ? response.data : []);
   }, []);
 
-  const refreshConsumptionLog = useCallback(async () => {
-    const response = await API.get("/menu-recipes/consumption-log", {
-      params: { limit: 500 },
-    });
-    setConsumptionLogRows(Array.isArray(response.data) ? response.data : []);
-  }, []);
-
   const refreshStockFlowReport = useCallback(async (nextFilters = stockFlowFilters) => {
     const params = {};
     if (nextFilters?.dateFrom) params.dateFrom = nextFilters.dateFrom;
@@ -4465,7 +4459,7 @@ export default function InventoryDashboard({ procurementOnly = false }) {
   const reportRows = useMemo(() => {
     const pi  = masterData["purchase-items"] || [];
     const ps  = masterData["purchase-services"] || [];
-    const st  = masterData["stock-transfer"] || [];
+
     const vds = masterData.vendors || [];
     const inventoryByName = new Map(
       inventoryItems.map((item) => [String(item.name || "").trim().toLowerCase(), item]),
@@ -4836,16 +4830,14 @@ export default function InventoryDashboard({ procurementOnly = false }) {
       }
 
       try {
-        let nextId = editingMenuId;
         if (editingMenuId) {
           await API.put(`/restaurant/menu/${editingMenuId}`, formData, {
             headers: { "Content-Type": "multipart/form-data" },
           });
         } else {
-          const response = await API.post("/restaurant/menu", formData, {
+          await API.post("/restaurant/menu", formData, {
             headers: { "Content-Type": "multipart/form-data" },
           });
-          nextId = response.data?.id || null;
         }
 
         const menuRes = await API.get("/restaurant/menu");
@@ -5000,6 +4992,7 @@ export default function InventoryDashboard({ procurementOnly = false }) {
           inventoryItems={inventoryItems}
           vendorInwards={vendorInwards}
           refreshVendorInwards={refreshVendorInwards}
+          refreshStockFlowReport={refreshStockFlowReport}
           vendorPayments={vendorPayments}
           refreshVendorPayments={refreshVendorPayments}
           stockLedgerRows={stockLedgerRows}
@@ -5108,45 +5101,6 @@ export default function InventoryDashboard({ procurementOnly = false }) {
   return (
     <div className="inventory-ui-scope min-h-screen bg-[linear-gradient(135deg,#f4f8ff_0%,#eef6f8_30%,#fff9f0_66%,#f8fafc_100%)] p-4 sm:p-5">
       <style>{INVENTORY_INTERNAL_CSS}</style>
-      {/* Header */}
-      {false ? (
-      <div className="relative mb-6 overflow-hidden rounded-[30px] border border-slate-900/10 bg-[linear-gradient(120deg,#08203b_0%,#0f5562_42%,#245cc5_100%)] p-5 shadow-[0_26px_70px_rgba(15,23,42,0.16)]">
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute left-[-8%] top-[-18%] h-40 w-40 rounded-full bg-cyan-300/20 blur-3xl" />
-          <div className="absolute right-[-6%] top-[12%] h-44 w-44 rounded-full bg-amber-300/20 blur-3xl" />
-          <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-[size:68px_68px] opacity-35" />
-        </div>
-        <div className="relative z-[1]">
-          <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
-          <div>
-            <h1 className="text-[1.25rem] font-bold text-white md:text-4xl">Inventory Management</h1>
-            <p className="mt-1.5 max-w-2xl text-lg text-slate-300">
-              Full-stack inventory workspace — items, POs, waste logs, stock audits, inter-department transfers and reports.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { l: "Total Items",    v: inventoryItems.length,         c: "border-white/20 bg-white/10 text-white" },
-              { l: "Stock Value",    v: formatCurrency(totalStockValue),c: "border-white/20 bg-white/10 text-white" },
-              { l: "Low Stock",      v: lowStockCount,                  c: "border-amber-300/70 bg-amber-400/10 text-amber-100" },
-              { l: "Expired",        v: expiredCount,                   c: "border-rose-300/60 bg-violet-500/15 text-rose-100" },
-            ].map(({ l, v, c }) => (
-              <div key={l} className={`rounded-2xl border px-4 py-3 ${c}`}>
-                <p className="text-xs font-bold uppercase tracking-[0.18em] opacity-75">{l}</p>
-                <p className="mt-1 text-2xl font-bold">{itemsLoading && l === "Total Items" ? "..." : v}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-          {itemsError ? (
-            <div className="mt-4 rounded-xl border border-red-400/30 bg-red-500/15 px-4 py-3 text-base text-red-200">
-              {itemsError}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      ) : null}
 
       <div className="space-y-5">
         <InventoryHeaderStrip

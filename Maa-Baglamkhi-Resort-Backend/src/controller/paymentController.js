@@ -21,6 +21,15 @@ exports.createPayment = async (req, res) => {
   const referenceNo = isNumericRef ? null : trimmed;
 
   try {
+    if (!trimmed || !Number.isFinite(Number(total)) || Number(total)<=0) {
+      return res.status(400).json({message:"Valid payment reference and positive total required"});
+    }
+    const [[selected]] = await db.query(
+      "SELECT id FROM payment_methods WHERE is_active=1 AND " +
+      (/^[0-9]+$/.test(String(method)) ? "id=?" : "name=?") + " LIMIT 1",
+      [String(method).trim()]
+    );
+    if(!selected) return res.status(400).json({message:"Unknown or inactive payment method"});
     await PaymentsModel.ensureSchema?.();
 
     // M-F07/M-F10 (HAG-30): network retries re-POST the same capture and each
@@ -55,7 +64,7 @@ exports.createPayment = async (req, res) => {
          ORDER BY id DESC LIMIT 1`,
       [dedupRef, Number(total)],
     );
-    if (dup[0]?.length) {
+    if (!idempotencyKey && dup[0]?.length) {
       return res.json({
         message: "Duplicate payment ignored (identical payment within 5 minutes)",
         existing: true,
@@ -69,7 +78,7 @@ exports.createPayment = async (req, res) => {
       [
         bookingId,
         Number(total),
-        Number(method),
+        selected.id,
         "payment",
         idempotencyKey ? `idem:${idempotencyKey}` : referenceNo,
       ]

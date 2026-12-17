@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import API from "../api";
@@ -10,6 +11,9 @@ import { getRestaurantSocket, releaseRestaurantSocket } from "../utils/restauran
 import RestaurantContext from "./restaurantContext";
 
 export const RestaurantProvider = ({ children }) => {
+  const [tokenSnapshots, setTokenSnapshots] = useState({});
+  const [tableError, setTableError] = useState("");
+  const latestRead = useRef(0);
   const [tables, setTables] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
   const [tableStatusByNo, setTableStatusByNo] = useState({});
@@ -17,8 +21,14 @@ export const RestaurantProvider = ({ children }) => {
 
   /* ================= LOAD TABLES ================= */
   const loadTables = useCallback(async () => {
+    const readId = ++latestRead.current;
     try {
-      const rows = (await restaurantService.getTables() || []).map((table) => ({
+      const { data } = await API.get("/restaurant/payment-board", { params: { scope: "tables" } });
+      if (latestRead.current !== readId) return;
+      if (!data.slices?.tables?.ok || !data.slices?.activeTokens?.ok) {
+        throw new Error("Table or active order data unavailable");
+      }
+      const rows = data.tables.map((table) => ({
         id: table.id,
         name: String(table.number),
         floorName: table.floor_name || table.floorName || "",
@@ -27,33 +37,28 @@ export const RestaurantProvider = ({ children }) => {
         statusColor: table.status_color || table.statusColor || "",
       }));
 
+      const snapshots = Object.create(null);
+      // The board orders live tokens newest first.
+      for (const token of data.activeTokens) {
+        const key = String(token.tableNumber);
+        if (snapshots[key]) continue;
+        snapshots[key] = {
+          tokenId: token.id,
+          tokenCode: token.tokenCode,
+          waiterName: token.waiterName,
+          items: token.items || [],
+        };
+      }
       setTables(rows);
-
-      const statuses = {};
-
-      await Promise.all(
-        rows.map(async (t) => {
-          let occupied = false;
-          try {
-            const tokenRes = await API.get(`/token/table/${t.name}`);
-            const tokenId = tokenRes.data?.id || null;
-            const tokenItemsRes = tokenId
-              ? await API.get(`/token/items/${tokenId}`)
-              : { data: [] };
-            const hasTokenItems =
-              Array.isArray(tokenItemsRes.data) && tokenItemsRes.data.length > 0;
-
-            occupied = hasTokenItems;
-          } catch {}
-
-          statuses[t.name] = occupied ? "Occupied" : "Available";
-        })
-      );
-
-      setTableStatusByNo(statuses);
+      setTokenSnapshots(snapshots);
+      setTableStatusByNo(Object.fromEntries(rows.map(({ name }) =>
+        [name, snapshots[name]?.items.length ? "Occupied" : "Available"]
+      )));
+      setTableError("");
     } catch (err) {
-      console.log("Error loading tables:", err);
-      setTables([]);
+      if (latestRead.current !== readId) return;
+      console.error("Error loading tables:", err);
+      setTableError("Could not refresh tables and orders. Reload before taking an order.");
     }
   }, []);
 
@@ -95,13 +100,12 @@ export const RestaurantProvider = ({ children }) => {
   }, [loadTables]);
 
   useEffect(() => {
-    let activeSocket = null;
+
     let unsubscribed = false;
 
     const setupSocket = async () => {
       const socket = await getRestaurantSocket();
       if (!socket || unsubscribed) return;
-      activeSocket = socket;
 
       const refresh = () => loadTables();
       socket.on("kitchen-order-created", refresh);
@@ -119,12 +123,6 @@ export const RestaurantProvider = ({ children }) => {
       unsubscribed = true;
       Promise.resolve(teardownPromise).then((teardown) => teardown && teardown());
 
- if (activeSocket) {
-     activeSocket.disconnect();
-   }
-
-
-      activeSocket = null;
       releaseRestaurantSocket();
     };
   }, [loadTables]);
@@ -288,6 +286,8 @@ export const RestaurantProvider = ({ children }) => {
     <RestaurantContext.Provider
       value={{
         tables,
+        tokenSnapshots,
+        tableError,
         menuItems,
         addTable,
         addMenuItem,

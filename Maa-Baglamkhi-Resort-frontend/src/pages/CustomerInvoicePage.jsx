@@ -38,17 +38,6 @@ const formatDate = (value) => {
   });
 };
 
-const formatTime = (value) => {
-  if (!value) return "--";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-};
-
 const toNumber = (value) => Number(value) || 0;
 
 const CustomerInvoicePage = () => {
@@ -68,7 +57,7 @@ const CustomerInvoicePage = () => {
   const [settleMessage, setSettleMessage] = useState("");
   const [settleStatus, setSettleStatus] = useState("idle");
   const [pdfBusy, setPdfBusy] = useState(false);
-  const [printTimestamp] = useState(() => new Date());
+
 
   useEffect(() => {
     let ignore = false;

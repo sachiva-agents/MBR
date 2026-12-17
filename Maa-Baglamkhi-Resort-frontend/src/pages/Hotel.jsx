@@ -57,18 +57,6 @@ const BOOKING_FLOW_PATHS = [
 // wrapper from this router) — the booking flow pages, plus the new Dashboard.
 const FULL_WIDTH_PATHS = [...BOOKING_FLOW_PATHS, "dashboard"];
 
-const getStepLabel = (pathname) => {
-  if (pathname.includes("/dashboard"))          return "Dashboard";
-  if (pathname.includes("/booking-history"))    return "Booking History";
-  if (pathname.includes("/payment-history"))    return "Payment History";
-  if (pathname.includes("/folio"))              return "Guest Folio";
-  if (pathname.includes("/room-maintenance"))   return "Room Maintenance";
-  if (pathname.includes("/guest-profile"))      return "Guest Profile";
-  if (pathname.includes("/occupancy-forecast")) return "Occupancy Forecast";
-  if (pathname.includes("/group-booking"))      return "Group Booking";
-  return "Booking";
-};
-
 /* ═══════════════════════════════════════════════════════════════════════
    Dashboard (Home) — redesigned overview page.
    Everything below is fetched live from the existing backend — nothing is
@@ -154,7 +142,7 @@ const QuickActionCard = ({ icon: Icon, iconGradient, title, description, buttonL
     <div
       className={`mb-5 flex h-16 w-16 sm:h-[72px] sm:w-[72px] items-center justify-center rounded-2xl shadow-[0_8px_20px_-6px_rgba(37,99,235,0.45)] ring-1 ring-white/40 transition-transform duration-300 group-hover:scale-105 ${iconGradient}`}
     >
-      <Icon className="text-[32px] sm:text-[38px] text-white drop-shadow-sm" />
+      {Icon && <Icon className="text-[32px] sm:text-[38px] text-white drop-shadow-sm" />}
     </div>
     <h3 className="text-xl sm:text-2xl md:text-[28px] font-bold text-slate-900">{title}</h3>
     <p className="mt-2 flex-1 text-[15px] sm:text-[16px] md:text-[17px] leading-relaxed text-slate-500">
@@ -220,21 +208,21 @@ const OccupancyDonut = ({ occupied, available, outOfService, occupiedPct }) => {
   );
 };
 
-const StatCard = ({ icon: Icon, label, value, iconBg, waveBg, accent, cardBg }) => (
+const StatCard = ({ icon: Icon, label, value, iconBg, waveBg, cardBg }) => (
   <div
     className={`group relative flex flex-col items-center overflow-hidden rounded-[26px] border border-slate-100 pb-14 pt-6 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] ${cardBg}`}
   >
     <div
       className={`mb-4 flex lg:h-18 lg:w-18 h-14 w-14 items-center justify-center rounded-2xl shadow-sm ${iconBg}`}
     >
-      <Icon className="lg:text-[28px] text-[22px] text-white" />
+      {Icon && <Icon className="lg:text-[28px] text-[22px] text-white" />}
     </div>
     <div className="text-[32px] sm:text-[36px] font-extrabold leading-none text-slate-900">{value}</div>
     <div className="mt-2 text-[14px] sm:text-[15px] font-semibold text-slate-500">{label}</div>
 
     {/* Wave sits flush against the card's actual bottom edge (no gap) */}
     <div className={`absolute inset-x-[-10%] bottom-0 h-14 rounded-t-[50%] ${waveBg}`} />
-    
+
   </div>
 );
 
@@ -278,13 +266,11 @@ const HotelDashboardHome = () => {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [tick, setTick] = useState(0); // forces a re-render so "X min ago" stays fresh
 
-  const [quickForm, setQuickForm] = useState({ guestName: "", checkIn: "", checkOut: "", roomType: "" });
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickMsg, setQuickMsg] = useState(null);
+
+
   const [showOccupancyForecast, setShowOccupancyForecast] = useState(false);
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [showGuestProfile, setShowGuestProfile] = useState(false);
-  const [selectedGuestId, setSelectedGuestId] = useState(null);
 
   // Handle escape key to close modals
   useEffect(() => {
@@ -309,10 +295,6 @@ const HotelDashboardHome = () => {
   const onOpenBooking = (booking) => {
     if (booking?.bookingId) setStoredBookingId(booking.bookingId);
     navigate("/hotel/all-bookings");
-  };
-
-  const handleCloseOccupancyForecast = () => {
-    setShowOccupancyForecast(false);
   };
 
   /* ---------- load dashboard data ---------- */
@@ -510,42 +492,6 @@ const HotelDashboardHome = () => {
   );
 
   /* ---------- quick guest booking ---------- */
-
-  const submitQuickBooking = async () => {
-    setQuickMsg(null);
-    if (!quickForm.guestName.trim() || !quickForm.checkIn || !quickForm.checkOut) {
-      setQuickMsg({ type: "error", text: "Please fill guest name, check-in and check-out date." });
-      return;
-    }
-    if (quickForm.checkOut < quickForm.checkIn) {
-      setQuickMsg({ type: "error", text: "Check-out date cannot be before check-in date." });
-      return;
-    }
-    setQuickSaving(true);
-    try {
-      await API.post("/hotel/guest", {
-        agentBooking: false,
-        bookingPoint: "Dashboard Quick Book",
-        mobile: "",
-        guestName: quickForm.guestName.trim(),
-        guestEmail: "",
-        checkIn: quickForm.checkIn,
-        checkOut: quickForm.checkOut,
-        arrival: "12:00",
-        departure: "12:00",
-        bookingStatus: "Confirmed",
-        roomType: quickForm.roomType || undefined,
-      });
-      setQuickMsg({ type: "success", text: "Booking created successfully." });
-      setQuickForm({ guestName: "", checkIn: "", checkOut: "", roomType: "" });
-      loadCore();
-    } catch (err) {
-      console.error(err);
-      setQuickMsg({ type: "error", text: err.response?.data?.error || "Could not create booking. Please try again." });
-    } finally {
-      setQuickSaving(false);
-    }
-  };
 
   /* ─────────────────────────── render ─────────────────────────── */
 

@@ -17,7 +17,6 @@ const PrintConfig = require("../PrintConfig");
 const { printQueue, PrintQueue } = require("../services/PrintQueue");
 const { ThermalPrintService } = require("../services/ThermalPrintService");
 const { InvoicePrintService } = require("../services/InvoicePrintService");
-const { RestaurantPrintService } = require("../services/RestaurantPrintService");
 const PrintLogModel = require("../models/PrintLogsModel");
 const { getRequestActor } = require("../utils/requestActor");
 const { printPdfToPrinter, checkPrinterStatus } = require("../services/PrintUtils");
@@ -75,7 +74,7 @@ exports.reprint = async (req, res) => {
     if (printType === "restaurant_pos_bill" || printType === "restaurant_bill_a4") {
       const refNo = invoiceNo || kotNo;
       if (!refNo) return res.status(400).json({ message: "invoiceNo or kotNo is required" });
-      result = await RestaurantPrintService.reprintRestaurantBill(refNo);
+      result = await InvoicePrintService.reprintInvoice(printType, refNo, printedBy);
     } else if (printType === "kot") {
       if (!kotNo) return res.status(400).json({ message: "kotNo is required" });
       const { KitchenPrintService } = require("../services/KitchenPrintService");
@@ -154,7 +153,7 @@ exports.getPrinterStatus = async (req, res) => {
  */
 exports.getQueueStatus = async (req, res) => {
   try {
-    const [queued, processing, completed, failed] = await Promise.all([
+    const [[queued], [processing], [completed], [failed]] = await Promise.all([
       db.query("SELECT COUNT(*) AS cnt FROM print_queue WHERE status = 'queued'"),
       db.query("SELECT COUNT(*) AS cnt FROM print_queue WHERE status = 'processing'"),
       db.query("SELECT COUNT(*) AS cnt FROM print_queue WHERE status = 'completed'"),
@@ -202,7 +201,8 @@ exports.cancelQueueJob = async (req, res) => {
       });
     }
 
-    await db.query("DELETE FROM print_queue WHERE job_id = ?", [jobId]);
+    const [removed] = await db.query("DELETE FROM print_queue WHERE job_id = ? AND status='queued'", [jobId]);
+    if (!removed.affectedRows) return res.status(409).json({message:"Job is no longer queued"});
 
     res.json({ message: "Job cancelled", jobId });
   } catch (err) {

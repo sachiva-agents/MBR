@@ -1,3 +1,4 @@
+const normalizePaymentMethod = require("../utils/restaurantPaymentMethod");
 const db = require("../config/db");
 const PaymentMethodsModel = require("../models/PaymentMethodsModel");
 
@@ -17,6 +18,21 @@ const PaymentMethodsModel = require("../models/PaymentMethodsModel");
 const query = async (sql, params = []) => db.query(sql, params);
 
 // Single-row helper.
+const withLedgerTransaction = async (work) => {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
 const queryOne = async (sql, params = []) => {
   const [rows] = await query(sql, params);
   return Array.isArray(rows) ? rows[0] || null : null;
@@ -109,6 +125,9 @@ const normalizeText = (value) => String(value || "").trim().toLowerCase();
 // so the ledger can classify money properly instead of lumping everything
 // into one "Other Expenses" bucket (the classic single-bucket problem).
 const ACCOUNT_SEEDS = [
+  { code: "PC-CLEAR", name: "Profit Center Clearing", type: "asset" },
+  { code: "4040", name: "Spa Revenue", type: "revenue" },
+  { code: "5100", name: "Spa Expenses", type: "expense" },
   { code: "1000", name: "Cash in Hand", type: "asset" },
   { code: "1010", name: "Bank Account", type: "asset" },
   { code: "2000", name: "Accounts Payable", type: "liability" },
@@ -306,7 +325,7 @@ const LEDGER_ROW_SELECT = `
   FROM transactions t
   LEFT JOIN transaction_entries e ON e.transaction_id = t.id
   LEFT JOIN chart_of_accounts ca ON ca.id = e.account_id
-  WHERE 1 = 1
+  WHERE COALESCE(t.reference_type, '') <> 'profit_center'
 `;
 
 // Department label from the standard chart account name (both legs), so the
@@ -649,43 +668,45 @@ const recordLedgerTransaction = async ({
   const referenceType = "accounts-manual";
   const transactionNo = `TXN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-  const [header] = await query(
-    `INSERT INTO transactions (
-       transaction_no, transaction_date, description, reference_type, created_by,
-       customer_name, customer_mobile, payment_mode
-     )
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      transactionNo,
-      entryDate,
-      String(description).slice(0, 255),
-      referenceType,
-      createdBy || null,
-      customerName ? String(customerName).slice(0, 200) : null,
-      customerMobile ? String(customerMobile).slice(0, 30) : null,
-      // Persist the ORIGINAL payment method (UPI / Card / Cheque / Cash /
-      // Bank Transfer). The journal legs only carry the asset code, so this
-      // header column is the source of truth the read-back prefers.
-      paymentMode ? String(paymentMode).trim().slice(0, 30) : null,
-    ],
-  );
+  return withLedgerTransaction(async connection => {
+    const [header] = await connection.query(
+      `INSERT INTO transactions (
+         transaction_no, transaction_date, description, reference_type, created_by,
+         customer_name, customer_mobile, payment_mode
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        transactionNo,
+        entryDate,
+        String(description).slice(0, 255),
+        referenceType,
+        createdBy || null,
+        customerName ? String(customerName).slice(0, 200) : null,
+        customerMobile ? String(customerMobile).slice(0, 30) : null,
+        // Persist the ORIGINAL payment method (UPI / Card / Cheque / Cash /
+        // Bank Transfer). The journal legs only carry the asset code, so this
+        // header column is the source of truth the read-back prefers.
+        paymentMode ? String(paymentMode).trim().slice(0, 30) : null,
+      ],
+    );
 
-  const transactionId = header.insertId;
+    const transactionId = header.insertId;
 
-  // Income: debit cash/bank, credit revenue. Expense: debit expense, credit cash/bank.
-  const debitAccount = isIncome ? assetAccount : counterAccount;
-  const creditAccount = isIncome ? counterAccount : assetAccount;
+    // Income: debit cash/bank, credit revenue. Expense: debit expense, credit cash/bank.
+    const debitAccount = isIncome ? assetAccount : counterAccount;
+    const creditAccount = isIncome ? counterAccount : assetAccount;
 
-  await query(
-    `INSERT INTO transaction_entries (transaction_id, account_id, entry_type, amount, description)
-     VALUES (?, ?, 'debit', ?, ?), (?, ?, 'credit', ?, ?)`,
-    [
-      transactionId, debitAccount.id, value, narration || null,
-      transactionId, creditAccount.id, value, narration || null,
-    ],
-  );
+    await connection.query(
+      `INSERT INTO transaction_entries (transaction_id, account_id, entry_type, amount, description)
+       VALUES (?, ?, 'debit', ?, ?), (?, ?, 'credit', ?, ?)`,
+      [
+        transactionId, debitAccount.id, value, narration || null,
+        transactionId, creditAccount.id, value, narration || null,
+      ],
+    );
 
-  return { id: transactionId, transaction_no: transactionNo };
+    return { id: transactionId, transaction_no: transactionNo };
+  });
 };
 
 const createTransaction = async (req, res) => {
@@ -837,10 +858,15 @@ const updateTransaction = async (req, res) => {
 
 const deleteTransaction = async (req, res) => {
   try {
-    // transaction_entries has ON DELETE CASCADE, but delete explicitly for
-    // safety against schemas without the FK.
-    await query("DELETE FROM transaction_entries WHERE transaction_id = ?", [req.params.id]);
-    await query("DELETE FROM transactions WHERE id = ?", [req.params.id]);
+    const deleted = await withLedgerTransaction(async connection => {
+      const [rows] = await connection.query("SELECT id FROM transactions WHERE id = ? FOR UPDATE", [req.params.id]);
+      if (!rows.length) return false;
+      await connection.query("DELETE FROM transaction_entries WHERE transaction_id = ?", [req.params.id]);
+      const [result] = await connection.query("DELETE FROM transactions WHERE id = ?", [req.params.id]);
+      if (result.affectedRows !== 1) throw Error("Transaction could not be deleted");
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ message: "Transaction not found" });
     res.json({ message: "Transaction deleted" });
   } catch (error) {
     res.status(500).json({ message: "Failed to delete transaction", error: error.message });
@@ -1215,7 +1241,7 @@ const getExtendedSummary = async (req, res) => {
       openPOs,
       payrollTotal,
       pettyCashBalance,
-      profitRows,
+      [profitRows],
     ] = await Promise.all([
       // Payments not yet reflected in the bank ledger view: pending/failed.
       queryOne("SELECT COUNT(*) AS count FROM payments WHERE status IN ('pending', 'failed')"),
@@ -1231,14 +1257,7 @@ const getExtendedSummary = async (req, res) => {
       // the real payments table; cash is identified via payment_methods.
       queryOne(
         `SELECT COALESCE(SUM(CASE WHEN p.payment_type = 'refund' THEN -p.amount ELSE p.amount END), 0) AS balance
-           FROM (
-             SELECT MAX(id) AS last_id FROM payments
-             WHERE status = 'completed' AND bill_id IS NOT NULL
-             GROUP BY bill_id
-             UNION ALL
-             SELECT id FROM payments WHERE status = 'completed' AND bill_id IS NULL
-           ) dedup
-           JOIN payments p ON p.id = dedup.last_id
+           FROM (SELECT * FROM payments WHERE status = 'completed') p
            LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
           WHERE LOWER(COALESCE(pm.name, '')) LIKE '%cash%'`,
       ),
@@ -1256,6 +1275,7 @@ const getExtendedSummary = async (req, res) => {
       Hotel: { income: 0, expense: 0 },
       Restaurant: { income: 0, expense: 0 },
       Banquet: { income: 0, expense: 0 },
+      Spa: { income: 0, expense: 0 },
       Other: { income: 0, expense: 0 },
     };
     for (const row of safeArray(profitRows)) {
@@ -1265,6 +1285,7 @@ const getExtendedSummary = async (req, res) => {
       if (name.includes("room") || name.includes("hotel")) key = "Hotel";
       else if (name.includes("restaurant")) key = "Restaurant";
       else if (name.includes("banquet")) key = "Banquet";
+      if (name.startsWith("spa ")) key = "Spa";
       if (row.account_type === "revenue") buckets[key].income += total;
       else buckets[key].expense += total;
     }
@@ -1301,13 +1322,7 @@ const getExtendedSummary = async (req, res) => {
 const BANK_LEDGER_SELECT = `
   SELECT
     p.id,
-    DATE_FORMAT(p.created_at, '%Y-%m-%d') AS entry_date,
     DATE(p.created_at) AS entry_date_raw,
-    COALESCE(
-      SUBSTRING_INDEX(SUBSTRING_INDEX(p.transaction_details, 'Bank: ', -1), ' | ', 1),
-      pm.name,
-      'Manual'
-    ) AS bank_name,
     COALESCE(pm.name, 'Manual') AS payment_mode,
     COALESCE(pm.name, 'Manual') AS bank_account,
     p.reference_no,
@@ -1324,15 +1339,15 @@ const BANK_LEDGER_SELECT = `
       ),
       ''
     ) AS description_text,
-    COALESCE(p.entry_date, DATE_FORMAT(p.created_at, '%Y-%m-%d')) AS entry_date,
-    COALESCE(p.bank_name, SUBSTRING_INDEX(SUBSTRING_INDEX(p.transaction_details, 'Bank: ', -1), ' | ', 1), pm.name, 'Manual') AS bank_name,
+    DATE_FORMAT(COALESCE(p.entry_date,p.created_at), '%Y-%m-%d') AS entry_date,
+    COALESCE(p.bank_name, IF(p.transaction_details LIKE '%Bank: %', SUBSTRING_INDEX(SUBSTRING_INDEX(p.transaction_details, 'Bank: ', -1), ' | ', 1), NULL), pm.name, 'Manual') AS bank_name,
     p.amount,
     -- M-F11 (HAG-30): out-flows are written as payment_type='refund' with
     -- status='completed'; 'refunded' is a value no write path ever sets, so
     -- the out-flow detection must cover both forms.
-    CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN 'out' ELSE 'in' END AS direction,
-    CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN p.amount ELSE 0 END AS debit,
-    CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN 0 ELSE p.amount END AS credit,
+    CASE WHEN p.status = 'refunded' OR p.payment_type = 'refund' THEN 'out' ELSE 'in' END AS direction,
+    CASE WHEN p.status = 'refunded' OR p.payment_type = 'refund' THEN p.amount ELSE 0 END AS debit,
+    CASE WHEN p.status = 'refunded' OR p.payment_type = 'refund' THEN 0 ELSE p.amount END AS credit,
     CASE
       WHEN p.status = 'completed' AND p.reconciliation_status IS NOT NULL THEN p.reconciliation_status
       WHEN p.status = 'completed' THEN 'Reconciled'
@@ -1342,12 +1357,17 @@ const BANK_LEDGER_SELECT = `
       ELSE 'Pending'
     END AS reconciliation_status,
     CASE
-      WHEN p.status = 'completed' THEN 'reconciled'
+      WHEN p.bank_source_type = 'unmatched' THEN 'unmatched'
+      WHEN p.bank_source_id IS NOT NULL THEN 'matched'
       WHEN p.invoice_id IS NOT NULL OR p.bill_id IS NOT NULL THEN 'matched'
       ELSE 'unmatched'
     END AS match_status,
-    p.invoice_id AS source_id,
+    CASE WHEN p.bank_source_type IS NOT NULL THEN p.bank_source_id
+         ELSE COALESCE(p.invoice_id,p.bill_id,p.booking_id) END AS source_id,
+    p.notes, p.bank_source_id,
+    p.status AS payment_status,
     CASE
+      WHEN p.bank_source_type IS NOT NULL THEN NULLIF(p.bank_source_type,'unmatched')
       WHEN p.invoice_id IS NOT NULL THEN 'invoice'
       WHEN p.bill_id IS NOT NULL THEN 'restaurant_bill'
       WHEN p.booking_id IS NOT NULL THEN 'booking'
@@ -1371,11 +1391,11 @@ const getReconciliationLedgerRows = async (filters = {}) => {
     params.push(filters.paymentMode);
   }
   if (filters.from) {
-    sql += " AND DATE(p.created_at) >= ?";
+    sql += " AND COALESCE(p.entry_date,DATE(p.created_at)) >= ?";
     params.push(normalizeDateInput(filters.from));
   }
   if (filters.to) {
-    sql += " AND DATE(p.created_at) <= ?";
+    sql += " AND COALESCE(p.entry_date,DATE(p.created_at)) <= ?";
     params.push(normalizeDateInput(filters.to));
   }
 
@@ -1390,13 +1410,13 @@ const getReconciliationItemsFromSources = async ({ from, to } = {}) => {
   const invoiceWhere = [];
   const invoiceParams = [];
   if (from) { invoiceWhere.push("i.invoice_date >= ?"); invoiceParams.push(normalizeDateInput(from)); }
-  if (to)   { invoiceWhere.push("i.invoice_date <= ?"); invoiceParams.push(normalizeDateInput(to)); }
+  if (to)   { invoiceWhere.push("i.invoice_date < DATE_ADD(?, INTERVAL 1 DAY)"); invoiceParams.push(normalizeDateInput(to)); }
   const invoiceFilter = invoiceWhere.length ? "WHERE " + invoiceWhere.join(" AND ") : "";
 
   const billWhere = [];
   const billParams = [];
   if (from) { billWhere.push("b.created_at >= ?"); billParams.push(normalizeDateInput(from)); }
-  if (to)   { billWhere.push("b.created_at <= ?"); billParams.push(normalizeDateInput(to)); }
+  if (to)   { billWhere.push("b.created_at < DATE_ADD(?, INTERVAL 1 DAY)"); billParams.push(normalizeDateInput(to)); }
   const billFilter = billWhere.length ? "WHERE " + billWhere.join(" AND ") : "";
 
   const [invoiceRows] = await query(`
@@ -1432,20 +1452,24 @@ const getReconciliationItemsFromSources = async ({ from, to } = {}) => {
   return [...safeArray(invoiceRows), ...safeArray(billRows)];
 };
 // Pure builder shared by the items list and the summary so both always agree.
-const buildReconciliationItems = async (filters = {}) => {
+const buildReconciliationItems = async (filters = {}, existingLedger) => {
   const { paymentMode, sourceType, matchStatus, from, to } = filters;
 
   const [sources, ledger] = await Promise.all([
     getReconciliationItemsFromSources({ from, to }),
-    getReconciliationLedgerRows({ paymentMode, from, to }),
+    existingLedger ?? getReconciliationLedgerRows({ paymentMode, from, to }),
   ]);
 
-  // Index the most recent bank movement per source.
+  // Keep the latest reference but reconcile all settled movements in paise.
   const ledgerBySource = new Map();
   for (const row of ledger) {
     if (row.source_type && row.source_id != null) {
       const key = `${row.source_type}:${row.source_id}`;
-      if (!ledgerBySource.has(key)) ledgerBySource.set(key, row);
+      if (!["completed","refunded"].includes(row.payment_status) && !(row.payment_status === "pending" && row.bank_source_id)) continue;
+      const previous = ledgerBySource.get(key);
+      const signed = (row.direction === "out" ? -1 : 1) * Math.round(Number(row.amount) * 100);
+      const paise = (previous?.paise || 0) + signed;
+      ledgerBySource.set(key, { ...(previous || row), paise, amount: paise / 100 });
     }
   }
 
@@ -1463,7 +1487,7 @@ const buildReconciliationItems = async (filters = {}) => {
       sourceReference: src.source_reference,
       partyName: src.party_name,
       sourceLabel: src.source_label,
-      paymentMode: src.payment_mode || bank.payment_mode || "Unknown",
+      paymentMode: bank.payment_mode || src.payment_mode || "Unknown",
       sourceAmount,
       bankAmount,
       difference,
@@ -1495,36 +1519,21 @@ const getReconciliationSummary = async (req, res) => {
   const { paymentMode, sourceType, matchStatus, from, to } = req.query;
 
   try {
-    const params = [];
-    let where = " WHERE 1 = 1";
-    if (paymentMode && paymentMode !== "all") {
-      where += " AND COALESCE(pm.name, 'Manual') = ?";
-      params.push(paymentMode);
+    const ledger = await getReconciliationLedgerRows({ paymentMode, from, to });
+    const items = await buildReconciliationItems({ paymentMode, sourceType, matchStatus, from, to }, ledger);
+    const keys = new Set(items.map(item => item.sourceType + ":" + item.sourceId));
+    const filtered = [sourceType, matchStatus].some(value => value && value !== "all");
+    let incoming = 0;
+    let outgoing = 0;
+    for (const row of ledger) {
+      if (!["completed","refunded"].includes(row.payment_status) && !(row.payment_status === "pending" && row.bank_source_id)) continue;
+      if (filtered && !keys.has(row.source_type + ":" + row.source_id)) continue;
+      if (row.direction === "out") outgoing += Math.round(Number(row.amount) * 100);
+      else incoming += Math.round(Number(row.amount) * 100);
     }
-    const [bankTotals] = await query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN 0 ELSE p.amount END), 0) AS total_in,
-         COALESCE(SUM(CASE WHEN p.status = 'refunded' OR (p.payment_type = 'refund' AND p.status = 'completed') THEN p.amount ELSE 0 END), 0) AS total_out
-       FROM (
-         SELECT MAX(id) AS last_id FROM payments
-         WHERE NOT (status = 'refunded' OR (payment_type = 'refund' AND status = 'completed')) AND bill_id IS NOT NULL
-         GROUP BY bill_id
-         UNION ALL
-         SELECT id FROM payments
-         WHERE NOT (status = 'refunded' OR (payment_type = 'refund' AND status = 'completed')) AND bill_id IS NULL
-         UNION ALL
-         SELECT id FROM payments WHERE status = 'refunded' OR (payment_type = 'refund' AND status = 'completed')
-       ) dedup
-       JOIN payments p ON p.id = dedup.last_id
-       LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id${where}`,
-      params,
-    );
-
-    const items = await buildReconciliationItems({ paymentMode, sourceType, matchStatus });
-
     res.json({
-      totalBankIn: round2(bankTotals?.[0]?.total_in),
-      totalBankOut: round2(bankTotals?.[0]?.total_out),
+      totalBankIn: incoming / 100,
+      totalBankOut: outgoing / 100,
       matchedAmount: round2(items.filter((i) => ["matched", "reconciled"].includes(i.matchStatus)).reduce((s, i) => s + i.bankAmount, 0)),
       unmatchedAmount: round2(items.filter((i) => i.matchStatus === "unmatched").reduce((s, i) => s + i.sourceAmount, 0)),
       partialAmount: round2(items.filter((i) => i.matchStatus === "partial").reduce((s, i) => s + Math.abs(i.difference), 0)),
@@ -1539,48 +1548,32 @@ const getReconciliationSummary = async (req, res) => {
   }
 };
 
-// Match a bank movement (a `payments` row) to a source invoice/bill by writing a
-// real reference back onto the payment.
-const matchBankLedger = async (req, res) => {
-  const { bankLedgerId, sourceType, sourceId, matchedAmount } = req.body;
-
-  try {
-    if (!bankLedgerId) return res.status(400).json({ message: "bankLedgerId is required" });
-
-    const payment = await queryOne("SELECT id FROM payments WHERE id = ?", [bankLedgerId]);
-    if (!payment) return res.status(404).json({ message: "Bank ledger entry not found" });
-
-    const details = `Matched ${sourceType || "source"}#${sourceId ?? ""} amount=${round2(matchedAmount)}`.slice(0, 500);
-    await query(
-      "UPDATE payments SET transaction_details = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      [details, bankLedgerId],
-    );
-
-    res.json({ message: "Bank ledger item matched" });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to match bank ledger item", error: error.message });
+// Bank matching is an overlay. Never rewrite a payment's actual bill, invoice or narration.
+const setBankMatch = async (req, res, unlink) => {
+  const { bankLedgerId, sourceId, sourceType } = req.body;
+  if (!bankLedgerId) return res.status(400).json({ message: "bankLedgerId is required" });
+  if (!unlink && (!sourceId || !["invoice","restaurant_bill"].includes(sourceType))) {
+    return res.status(400).json({ message: "Select an invoice or restaurant bill" });
   }
+  const result = await withLedgerTransaction(async connection => {
+    const [payments] = await connection.query("SELECT status FROM payments WHERE id=? FOR UPDATE", [bankLedgerId]);
+    if (!payments.length) return "Payment not found";
+    if (!unlink) {
+      if (!["pending","completed","refunded"].includes(payments[0].status)) return "Payment is inactive";
+      const [sources] = await connection.query(sourceType === "invoice" ?
+        "SELECT id FROM invoices WHERE id=?" : "SELECT id FROM bills WHERE id=?", [sourceId]);
+      if (!sources.length) return "Source not found";
+    }
+    await connection.query(
+      "UPDATE payments SET bank_source_type=?,bank_source_id=?,reconciliation_status=? WHERE id=?",
+      [unlink ? "unmatched" : sourceType, unlink ? null : sourceId, unlink ? "Pending" : "Matched", bankLedgerId]);
+  });
+  if (result) return res.status(400).json({ message:result });
+  res.json({ message:unlink ? "Bank ledger item unmatched" : "Bank ledger item matched" });
 };
+const matchBankLedger = (req,res) => setBankMatch(req,res,false);
+const unmatchBankLedger = (req,res) => setBankMatch(req,res,true);
 
-const unmatchBankLedger = async (req, res) => {
-  const { bankLedgerId } = req.body;
-
-  try {
-    if (!bankLedgerId) return res.status(400).json({ message: "bankLedgerId is required" });
-    const payment = await queryOne("SELECT id FROM payments WHERE id = ?", [bankLedgerId]);
-    if (!payment) return res.status(404).json({ message: "Bank ledger entry not found" });
-
-    await query(
-      "UPDATE payments SET transaction_details = CONCAT('Unmatched payment #', id), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      [bankLedgerId],
-    );
-    res.json({ message: "Bank ledger item unmatched" });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to unmatch bank ledger item", error: error.message });
-  }
-};
-
-// GET /accounts/bank-ledger — derived from `payments`.
 const listBankLedger = async (req, res) => {
   const { from, to, status } = req.query;
   try {
@@ -1603,7 +1596,7 @@ const listBankLedger = async (req, res) => {
       match_status: row.match_status,
       statement_ref: null,
       statement_date: null,
-      notes: null,
+      notes: row.notes,
     }));
 
     const filtered = status
@@ -1626,13 +1619,13 @@ const addBankLedger = async (req, res) => {
     // The reconciliation form lets the user split the value into a debit and a
     // credit column while leaving `amount` at its default of 0. Derive the
     // stored value from whichever the caller actually filled in.
-    const value = round2(amount || debit || credit);
+    const value = round2(Number(amount) || Number(debit) || credit);
     if (value <= 0) return res.status(400).json({ message: "A positive amount is required" });
 
     const methodId = await ensurePaymentMethodId(paymentMode || bankName || "Bank Transfer");
     if (!methodId) return res.status(400).json({ message: "No payment method available" });
 
-    const isOut = normalizeText(direction) === "out";
+    const isOut = Number(debit) > 0 || (normalizeText(direction) === "out" && !Number(credit));
     // The bank-ledger SELECT cannot recover the bank name once it is folded
     // into this free-text field, so keep the description first and append the
     // bank and notes distinctly.
@@ -1665,6 +1658,7 @@ const updateBankLedger = async (req, res) => {
   const { entryDate, bankName, referenceNo, description, paymentMode, amount, direction, reconciliationStatus, notes } = req.body;
 
   try {
+    if (amount !== undefined && round2(amount) <= 0) return res.status(400).json({ message:"Enter a positive amount" });
     const existing = await queryOne("SELECT id FROM payments WHERE id = ?", [req.params.id]);
     if (!existing) return res.status(404).json({ message: "Bank ledger entry not found" });
 
@@ -1678,11 +1672,13 @@ const updateBankLedger = async (req, res) => {
               payment_method_id = COALESCE(?, payment_method_id),
               reference_no = COALESCE(?, reference_no),
               transaction_details = COALESCE(?, transaction_details),
-              payment_type = CASE WHEN ? = 'out' THEN 'refund' ELSE payment_type END,
+              entry_date = COALESCE(?,entry_date), bank_name = COALESCE(?,bank_name),
+              reconciliation_status = COALESCE(?,reconciliation_status), notes = COALESCE(?,notes),
+              payment_type = CASE WHEN ? = 'out' THEN 'refund' WHEN ? = 'in' AND payment_type='refund' THEN 'payment' ELSE payment_type END,
               status = CASE WHEN ? = 'Reconciled' THEN 'completed' ELSE status END,
               updated_at = CURRENT_TIMESTAMP
         WHERE id = ?`,
-      [amount !== undefined ? round2(amount) : null, methodId, referenceNo || null, details, isOut ? "out" : "in", reconciliationStatus || null, req.params.id],
+      [amount !== undefined ? round2(amount) : null, methodId, referenceNo || null, details, entryDate || null, bankName ?? null, reconciliationStatus ?? null, notes ?? null, isOut ? "out" : null, normalizeText(direction), reconciliationStatus || null, req.params.id],
     );
 
     res.json({ message: "Bank ledger entry updated" });
@@ -2317,163 +2313,85 @@ const deletePayrollRecord = async (req, res) => {
 };
 
 // ---------------------------------------------------------------------------
-// Profit centers — derived from the double-entry ledger buckets. There is no
-// v4 `profit_centers` table, so writes return a well-formed 501 (documented);
-// the GET derives honest per-department net figures.
-// ---------------------------------------------------------------------------
-const getProfitCenterRows = async () => {
-  const [rows] = await query(
-    `SELECT ca.name AS account_name, ca.type AS account_type, COALESCE(SUM(e.amount), 0) AS total
-       FROM transaction_entries e JOIN chart_of_accounts ca ON ca.id = e.account_id
-      WHERE ca.type IN ('revenue', 'expense')
-      GROUP BY ca.id, ca.name, ca.type`,
-  );
+// Aggregates belong to extended-summary. This form edits individual journal records only.
+const centerCodes = new Map([
+  ["Hotel", ["4000","5040"]], ["Restaurant", ["4010","5050"]],
+  ["Banquet", ["4020","5060"]], ["Spa", ["4040","5100"]], ["Other", ["4030","5030"]],
+]);
 
-  const buckets = {
-    Hotel: { income: 0, expense: 0 },
-    Restaurant: { income: 0, expense: 0 },
-    Banquet: { income: 0, expense: 0 },
-    Other: { income: 0, expense: 0 },
-  };
-  for (const row of safeArray(rows)) {
-    const name = normalizeText(row.account_name);
-    let key = "Other";
-    if (name.includes("room") || name.includes("hotel")) key = "Hotel";
-    else if (name.includes("restaurant")) key = "Restaurant";
-    else if (name.includes("banquet")) key = "Banquet";
-    if (row.account_type === "revenue") buckets[key].income += round2(row.total);
-    else buckets[key].expense += round2(row.total);
+const listProfitCenters = async (_req, res) => {
+  const rows = await queryRows(`
+    SELECT t.id, SUBSTRING(t.description,15) AS center_name,
+           DATE_FORMAT(t.transaction_date,'%Y-%m-%d') AS entry_date,
+           SUM(CASE WHEN ca.type='revenue' AND e.entry_type='credit' THEN e.amount ELSE 0 END) AS income_amount,
+           SUM(CASE WHEN ca.type='expense' AND e.entry_type='debit' THEN e.amount ELSE 0 END) AS expense_amount,
+           MAX(CASE WHEN ca.code='PC-CLEAR' THEN e.description END) AS notes
+      FROM transactions t JOIN transaction_entries e ON e.transaction_id=t.id
+      JOIN chart_of_accounts ca ON ca.id=e.account_id
+     WHERE t.reference_type='profit_center'
+     GROUP BY t.id,t.description,t.transaction_date
+     ORDER BY t.transaction_date DESC,t.id DESC`);
+  res.json(rows);
+};
+
+const saveProfitEntry = async (req, res) => {
+  const { centerName, entryDate, incomeAmount = 0, expenseAmount = 0, notes } = req.body;
+  const codes = centerCodes.get(centerName);
+  const income = round2(incomeAmount);
+  const expense = round2(expenseAmount);
+  if (!codes || !/^\d{4}-\d{2}-\d{2}$/.test(entryDate) ||
+      !Number.isFinite(Date.parse(entryDate)) || new Date(entryDate).toISOString().slice(0,10) !== entryDate ||
+      ![incomeAmount, expenseAmount].every(v => Number.isFinite(Number(v)) && Number(v)>=0) ||
+      !(income || expense)) {
+    return res.status(400).json({message:"A valid center, date and positive income or expense are required"});
   }
-
-  return Object.entries(buckets).map(([center_name, v], index) => ({
-    id: index + 1,
-    center_name,
-    entry_date: null,
-    income_amount: round2(v.income),
-    expense_amount: round2(v.expense),
-    notes: null,
-  }));
-};
-
-const listProfitCenters = async (req, res) => {
-  try {
-    res.json(await getProfitCenterRows());
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch profit centers", error: error.message });
-  }
-};
-
-// Profit centers are derived from the double-entry ledger, so a "profit entry"
-// becomes a balanced journal transaction: one debit-side entry for income and
-// one credit-side entry for expense against that center's revenue account.
-// `createJournalTransactionForProfitEntry` keeps the books balanced (debits ===
-// credits) instead of inserting only the income side.
-const PROFIT_CENTER_ACCOUNT_TYPES = {
-  Hotel: "revenue",
-  Restaurant: "revenue",
-  Banquet: "revenue",
-  Other: "revenue",
-  Spa: "revenue",
-};
-
-const ensureProfitAccount = async (centerName) => {
-  const [rows] = await query("SELECT id, name, type FROM chart_of_accounts WHERE name = ? ORDER BY id LIMIT 1", [centerName]);
-  if (rows.length > 0) return rows[0];
-
-  const [result] = await query(
-    "INSERT INTO chart_of_accounts (code, name, type, parent_id, is_active) VALUES (?, ?, ?, NULL, 1)",
-    [String(centerName).slice(0, 20).toUpperCase().replace(/\s+/g, "-"), centerName, "revenue"],
-  );
-  const [created] = await query("SELECT id, name, type FROM chart_of_accounts WHERE id = ? LIMIT 1", [result.insertId]);
-  return created;
-};
-
-const PROFIT_ENTRIES_PER_CENTER_KEY = (centerName) => {
-  const key = normalizeText(centerName);
-  const counts = {};
-  return async () => {
-    if (counts[key] === undefined) {
-      const [rows] = await query(
-        "SELECT COUNT(*) AS n FROM transactions WHERE description LIKE ?",
-        [`Profit entry: ${key}%`],
-      );
-      counts[key] = Number(rows?.[0]?.n || 0);
+  await ensureChartOfAccounts();
+  const id = await withLedgerTransaction(async connection => {
+    let transactionId = req.params.id;
+    if (transactionId) {
+      const [rows] = await connection.query("SELECT id FROM transactions WHERE id=? AND reference_type='profit_center' FOR UPDATE", [transactionId]);
+      if (!rows.length) return null;
+      await connection.query("UPDATE transactions SET transaction_date=?, description=? WHERE id=?",
+        [entryDate,"Profit entry: "+centerName,transactionId]);
+      await connection.query("DELETE FROM transaction_entries WHERE transaction_id=?", [transactionId]);
+    } else {
+      const [result] = await connection.query(
+        "INSERT INTO transactions(transaction_no,transaction_date,description,reference_type,created_by) VALUES (?,?,?,'profit_center',?)",
+        ["PC-"+require("node:crypto").randomUUID(),entryDate,"Profit entry: "+centerName,req.user?.id || null]);
+      transactionId = result.insertId;
     }
-    return counts[key];
-  };
+    // The form has no payment method. Use a clearing account so these entries
+    // don't fabricate a movement in the cash or bank ledger.
+    const [accounts] = await connection.query("SELECT id,code,type FROM chart_of_accounts WHERE code IN (?,?,?)",
+      ["PC-CLEAR", ...codes]);
+    const account = (code,type) => {
+      const row = accounts.find(a=>a.code===code && a.type===type);
+      if (!row) throw Error("Profit center account not configured");
+      return row.id;
+    };
+    const clearing = account("PC-CLEAR","asset");
+    const post = (debit,credit,value) => connection.query(
+      "INSERT INTO transaction_entries(transaction_id,account_id,entry_type,amount,description) VALUES (?,?,'debit',?,?),(?,?,'credit',?,?)",
+      [transactionId,debit,value,notes || null,transactionId,credit,value,notes || null]);
+    if (income) await post(clearing,account(codes[0],"revenue"),income);
+    if (expense) await post(account(codes[1],"expense"),clearing,expense);
+    return Number(transactionId);
+  });
+  if (!id) return res.status(404).json({message:"Profit entry not found"});
+  res.status(req.params.id ? 200 : 201).json({id,message:"Profit entry saved"});
 };
 
-const createProfitEntry = async (req, res) => {
-  const { centerName, entryDate, incomeAmount, expenseAmount, notes } = req.body;
-  if (!centerName) return res.status(400).json({ message: "centerName is required" });
-
-  const income = round2(incomeAmount || 0);
-  const expense = round2(expenseAmount || 0);
-  if (income <= 0 && expense <= 0) {
-    return res.status(400).json({ message: "incomeAmount or expenseAmount must be positive" });
-  }
-
-  try {
-    await ensureProfitAccount(centerName);
-
-    const [txnResult] = await query(
-      `INSERT INTO transactions (transaction_no, transaction_date, description, reference_type)
-       VALUES (?, ?, ?, 'profit_center')`,
-      [`PC-${Date.now()}`, entryDate || "2000-01-01", `Profit entry: ${centerName}`.slice(0, 255)],
-    );
-    const txnId = txnResult.insertId;
-
-    // Debits must equal credits for the ledger to stay balanced.
-    const entries = [];
-    if (income > 0) entries.push([txnId, centerName, "debit", income]);
-    if (expense > 0) entries.push([txnId, centerName, "credit", expense]);
-
-    for (const [tid, name, type, amount] of entries) {
-      const [acctRows] = await query(
-        "SELECT id FROM chart_of_accounts WHERE name = ? AND type = ? LIMIT 1",
-        [name, "revenue"],
-      );
-      if (acctRows.length === 0) continue;
-      await db.query(
-        "INSERT INTO transaction_entries (transaction_id, account_id, entry_type, amount, description) VALUES (?, ?, ?, ?, ?)",
-        [tid, acctRows[0].id, type, amount, `Profit entry: ${name}`.slice(0, 255)],
-      );
-    }
-
-    res.status(201).json({ message: "Profit entry recorded", id: txnId });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to record profit entry", error: error.message });
-  }
+const deleteProfitCenter = async (req,res) => {
+  const deleted = await withLedgerTransaction(async connection => {
+    const [rows] = await connection.query("SELECT id FROM transactions WHERE id=? AND reference_type='profit_center' FOR UPDATE",[req.params.id]);
+    if (!rows.length) return false;
+    await connection.query("DELETE FROM transaction_entries WHERE transaction_id=?",[req.params.id]);
+    await connection.query("DELETE FROM transactions WHERE id=?",[req.params.id]);
+    return true;
+  });
+  if (!deleted) return res.status(404).json({message:"Profit entry not found"});
+  res.json({message:"Profit entry deleted"});
 };
-
-const updateProfitCenter = async (req, res) => {
-  const { centerName, incomeAmount, expenseAmount, notes } = req.body;
-  if (!centerName) return res.status(400).json({ message: "centerName is required" });
-
-  const income = round2(incomeAmount || 0);
-  const expense = round2(expenseAmount || 0);
-  if (income <= 0 && expense <= 0) {
-    return res.status(400).json({ message: "incomeAmount or expenseAmount must be positive" });
-  }
-
-  try {
-    await ensureProfitAccount(centerName);
-    res.json({ message: "Profit center updated", center: centerName });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to update profit center", error: error.message });
-  }
-};
-
-const deleteProfitCenter = async (req, res) => {
-  const { id } = req.params;
-  const [rows] = await query("SELECT name FROM chart_of_accounts WHERE id = ? LIMIT 1", [id]);
-  if (rows.length === 0) return res.status(404).json({ message: "Profit center not found" });
-  await query("UPDATE chart_of_accounts SET is_active = 0 WHERE id = ?", [id]);
-  res.json({ message: "Profit center archived" });
-};
-
-const profitCenterWriteUnsupported = async (req, res) =>
-  res.status(501).json({ message: "Profit centers are derived read-only from the double-entry ledger (chart_of_accounts + transaction_entries); no writable profit-center table exists in v4." });
 
 // ---------------------------------------------------------------------------
 // Payment settings — backed by `payment_methods` joined to `app_settings`.
@@ -2882,86 +2800,52 @@ const addExpense = async (req, res) => {
 // Inserts a real `payments` row and updates the target invoice/bill paid+balance.
 // ---------------------------------------------------------------------------
 const settlePendingBill = async (req, res) => {
-  const { sourceType, sourceId, paymentMode, paymentSettingId, referenceNo, notes } = req.body;
-
-  try {
-    const type = normalizeText(sourceType || "invoice");
-    const amount = round2(req.body.amount);
-    const methodId = paymentSettingId || (await ensurePaymentMethodId(paymentMode || "Cash"));
-    if (!methodId) return res.status(400).json({ message: "No payment method available for this mode." });
-
-    if (type === "invoice") {
-      const invoice = await queryOne("SELECT id, total, paid_amount FROM invoices WHERE id = ?", [sourceId]);
-      if (!invoice) return res.status(404).json({ message: "Invoice not found" });
-
-      const computedBalance = round2(toNumber(invoice.total) - toNumber(invoice.paid_amount));
-      const due = round2(amount > 0 ? amount : computedBalance);
-      if (due <= 0) return res.status(400).json({ message: "This invoice has no pending balance." });
-
-      await query(
-        `INSERT INTO payments (invoice_id, amount, payment_method_id, payment_type, reference_no, transaction_details, status)
-         VALUES (?, ?, ?, 'balance', ?, ?, 'completed')`,
-        [invoice.id, due, methodId, referenceNo || null, notes || null],
-      );
-
-      const newPaid = round2(toNumber(invoice.paid_amount) + due);
-      const newBalance = round2(toNumber(invoice.total) - newPaid);
-      await query(
-        "UPDATE invoices SET paid_amount = ?, payment_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        [newPaid, newBalance <= 0 ? "paid" : "partial", invoice.id],
-      );
-
-      return res.json({ message: "Invoice settled", paid: newPaid, balance: newBalance < 0 ? 0 : newBalance });
-    }
-
-    if (type === "restaurant_bill") {
-      const bill = await queryOne("SELECT id, total, paid_amount FROM bills WHERE id = ?", [sourceId]);
-      if (!bill) return res.status(404).json({ message: "Bill not found" });
-
-      const due = round2(amount > 0 ? amount : toNumber(bill.total) - toNumber(bill.paid_amount));
-      if (due <= 0) return res.status(400).json({ message: "This bill has no pending balance." });
-
-      await query(
-        `INSERT INTO payments (bill_id, amount, payment_method_id, payment_type, reference_no, transaction_details, status)
-         VALUES (?, ?, ?, 'balance', ?, ?, 'completed')`,
-        [bill.id, due, methodId, referenceNo || null, notes || null],
-      );
-
-      const newPaid = round2(toNumber(bill.paid_amount) + due);
-      const newBalance = round2(toNumber(bill.total) - newPaid);
-      await query(
-        "UPDATE bills SET paid_amount = ?, payment_status = CASE WHEN ? <= 0 THEN 'paid' ELSE 'partial' END, payment_method = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        [newPaid, newBalance, normalizeText(paymentMode) === "cash" ? "cash" : "upi", bill.id],
-      );
-
-      return res.json({ message: "Bill settled", paid: newPaid, balance: newBalance < 0 ? 0 : newBalance });
-    }
-
-    return res.status(400).json({ message: `Unsupported sourceType: ${sourceType}` });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to settle pending bill", error: error.message });
+  const { sourceType = "invoice", sourceId, paymentMode, paymentSettingId, referenceNo, notes, amount } = req.body;
+  const type = normalizeText(sourceType);
+  if (!["invoice", "restaurant_bill"].includes(type) || !Number.isSafeInteger(Number(sourceId)) || Number(sourceId) < 1) {
+    return res.status(400).json({ message: "Choose an invoice or restaurant bill" });
   }
+  if (amount != null && (!Number.isFinite(Number(amount)) || round2(amount) <= 0)) {
+    return res.status(400).json({ message: "Enter a positive settlement amount" });
+  }
+  const invoice = type === "invoice";
+  const methodId = paymentSettingId || await ensurePaymentMethodId(paymentMode || "Cash");
+  const method = await queryOne("SELECT id, name FROM payment_methods WHERE id=?", [methodId]);
+  if (!method) return res.status(400).json({ message: "Unknown payment method" });
+  const result = await withLedgerTransaction(async connection => {
+    const [rows] = await connection.query(invoice
+      ? "SELECT id, booking_id, total, paid_amount, payment_status FROM invoices WHERE id=? FOR UPDATE"
+      : "SELECT id, total, paid_amount, payment_status FROM bills WHERE id=? FOR UPDATE", [sourceId]);
+    const source = rows[0];
+    if (!source) return {status:404, message:"Billing record not found"};
+    const pending = round2(Number(source.total) - Number(source.paid_amount || 0));
+    if (pending <= 0 || ["cancelled","refunded","paid"].includes(source.payment_status)) {
+      return {status:409, message:"No pending balance"};
+    }
+    const due = amount == null ? pending : round2(amount);
+    if (due > pending) return {status:409, message:"Payment exceeds the outstanding balance"};
+    const [payment] = await connection.query(
+      `INSERT INTO payments (booking_id,invoice_id,bill_id,amount,payment_method_id,payment_type,reference_no,transaction_details,status)
+       VALUES (?,?,?,?,?,'balance',?,?,'completed')`,
+      [source.booking_id || null,invoice ? source.id : null,invoice ? null : source.id,due,method.id,referenceNo || null,notes || null]);
+    const balance = round2(pending - due);
+    const paid = round2(Number(source.paid_amount || 0) + due);
+    const status = balance > 0 ? "partial" : "paid";
+    if (invoice) {
+      await connection.query("UPDATE invoices SET paid_amount=?, balance=?, payment_status=?, payment_mode=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        [paid,balance,status,method.name,source.id]);
+    } else {
+      await connection.query("UPDATE bills SET paid_amount=?, payment_status=?, payment_method=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        [paid,status,normalizePaymentMethod(method.name),source.id]);
+    }
+    return { id:payment.insertId, message:invoice ? "Invoice settled" : "Bill settled", paid, balance };
+  });
+  return res.status(result.status || 200).json(result);
 };
 
-// ---------------------------------------------------------------------------
-// Legacy bill-payment endpoint (route not currently wired): record a payment
-// against a restaurant bill.
-// ---------------------------------------------------------------------------
-const createBillPayment = async (req, res) => {
-  const { billId, amount, paymentMode, notes } = req.body;
-  try {
-    if (!billId) return res.status(400).json({ message: "billId is required" });
-    const methodId = await ensurePaymentMethodId(paymentMode || "Cash");
-    const [result] = await query(
-      `INSERT INTO payments (bill_id, amount, payment_method_id, payment_type, transaction_details, status)
-       VALUES (?, ?, ?, 'payment', ?, 'completed')`,
-      [billId, round2(amount), methodId, notes || null],
-    );
-    res.json({ message: "Bill payment recorded", id: result.insertId });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to record bill payment", error: error.message });
-  }
-};
+const createBillPayment = (req,res) => settlePendingBill({
+  body:{...req.body, sourceType:"restaurant_bill", sourceId:req.body.billId}
+},res);
 
 // ---------------------------------------------------------------------------
 // Exports
@@ -3019,8 +2903,8 @@ exports.updatePayrollRecord = updatePayrollRecord;
 exports.deletePayrollRecord = deletePayrollRecord;
 
 exports.listProfitCenters = listProfitCenters;
-exports.addProfitCenter = createProfitEntry;
-exports.updateProfitCenter = updateProfitCenter;
+exports.addProfitCenter = saveProfitEntry;
+exports.updateProfitCenter = saveProfitEntry;
 exports.deleteProfitCenter = deleteProfitCenter;
 
 exports.listPaymentGatewaySettings = listPaymentGatewaySettings;

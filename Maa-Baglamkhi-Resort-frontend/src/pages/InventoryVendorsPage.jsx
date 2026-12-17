@@ -26,7 +26,7 @@ import {
   FaBoxOpen,
 } from "react-icons/fa";
 
-import API, { getBackendBaseURL } from "../api";
+import API from "../api";
 import {
   createInventoryMasterRecord,
   deleteInventoryMasterRecord,
@@ -87,7 +87,7 @@ const statusBadge = (s) => {
 const THead = ({ icon: Icon, children }) => (
   <th className="text-left text-[13px] font-semibold uppercase tracking-[0.04em] text-[#475569] py-4 pr-4 border-b border-[#E7ECF6] whitespace-nowrap">
     <span className="inline-flex items-center gap-2">
-      <Icon className="text-[#2563EB] text-[13px]" />
+      {Icon && <Icon className="text-[#2563EB] text-[13px]" />}
       {children}
     </span>
   </th>
@@ -175,7 +175,7 @@ const Toast = ({ open, type, title, message, onClose }) => {
     <div
       className={`fixed bottom-4 right-4 left-4 sm:bottom-6 sm:right-6 sm:left-auto z-[90] flex items-center gap-3 rounded-2xl border border-white/60 ${tone} px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_16px_40px_rgba(15,23,42,0.18)] sm:max-w-sm`}
     >
-      <Icon className="text-xl shrink-0" />
+      {Icon && <Icon className="text-xl shrink-0" />}
       <div className="flex-1 min-w-0">
         <div className="text-[14.5px] font-bold">{title}</div>
         <div className="text-[13px] opacity-80 truncate">{message}</div>

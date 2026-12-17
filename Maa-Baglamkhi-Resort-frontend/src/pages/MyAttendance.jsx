@@ -44,7 +44,6 @@ const MyAttendance = () => {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [marking, setMarking] = useState(false);
-  const [markStatus, setMarkStatus] = useState("present");
   const [markIn, setMarkIn] = useState("");
   const [markOut, setMarkOut] = useState("");
   const [loadError, setLoadError] = useState("");

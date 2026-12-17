@@ -9,7 +9,7 @@ import {
   FaUsersCog,
 } from "react-icons/fa";
 import API from "../api";
-import { localDate, localMonth } from "../utils/localDate";
+import {  localMonth } from "../utils/localDate";
 
 const STATUS_BADGE = {
   paid: "bg-emerald-100 text-emerald-700",
@@ -95,7 +95,7 @@ const Payroll = () => {
     try {
       const r = await API.get("/roles");
       setRoles(Array.isArray(r.data) ? r.data : []);
-    } catch (err) {
+    } catch {
       flash("error", "Failed to refresh roles");
     }
   };

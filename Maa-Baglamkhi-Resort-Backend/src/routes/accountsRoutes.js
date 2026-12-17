@@ -74,6 +74,8 @@ const { memoryStorage } = require("../utils/upload");
 const ACCOUNTS_MIGRATIONS = [
   ["payments", "entry_date", "DATE NULL"],
   ["payments", "bank_name", "VARCHAR(191) NULL"],
+  ["payments", "bank_source_type", "VARCHAR(30) NULL"],
+  ["payments", "bank_source_id", "BIGINT UNSIGNED NULL"],
   ["payments", "reconciliation_status", "VARCHAR(50) NULL"],
   ["payments", "notes", "TEXT NULL"],
   // The Add Income/Expense form asks for a party name and mobile number, but

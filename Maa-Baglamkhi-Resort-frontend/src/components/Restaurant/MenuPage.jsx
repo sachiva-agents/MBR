@@ -575,9 +575,7 @@ const MenuPage = () => {
             {!isLoadingMenu && !menuError && filteredItems.length ? (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5">
                 {paginatedMenuItems.map((item) => {
-                  const effectivePrice = Number(
-                    item.effectivePrice ?? item.effective_price ?? item.price ?? 0,
-                  );
+
                   const itemImageSrc = buildMenuImageSrc(item.image_url || item.imageUrl);
                   const showImage = Boolean(itemImageSrc) && !brokenImageIds.has(item.id);
                   const placeholder = buildMenuPlaceholder(item);

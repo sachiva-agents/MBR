@@ -78,7 +78,7 @@ function RecordList({ title, icon: Icon, rows, emptyLabel }) {
   return (
     <div className={cardCls}>
       <div className={sectionTitle}>
-        <Icon className="text-slate-400" />
+        {Icon && <Icon className="text-slate-400" />}
         <span>{title}</span>
         <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-500">
           {rows.length}
@@ -282,9 +282,9 @@ const CustomerHistoryModal = ({
                 {profile.name ? profile.name : "Customer"}
               </div>
               <div className="mt-0.5 flex items-center gap-3 text-xs text-slate-500">
-                {phone ? (
+                {profile.phone ? (
                   <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                    <FaPhone className="text-[10px]" /> {phone}
+                    <FaPhone className="text-[10px]" /> {profile.phone}
                   </span>
                 ) : null}
                 <span className="inline-flex items-center gap-1">

@@ -47,19 +47,19 @@ const readStoredInvoice = () => {
   try {
     const active = localStorage.getItem(ACTIVE_INVOICE_KEY);
     if (active) return JSON.parse(active);
-  } catch {}
+  } catch { /* Ignore an invalid cached invoice and try the next source. */ }
 
   try {
     const saved = localStorage.getItem(SAVED_INVOICE_KEY);
     if (saved) return JSON.parse(saved);
-  } catch {}
+  } catch { /* Ignore an invalid cached invoice and try the next source. */ }
 
   return null;
 };
 
 const TablePage = () => {
   const navigate = useNavigate();
-  const { tables, addTable, getTableStatus, setSelectedTable, loadTables } = useContext(RestaurantContext);
+  const { tables, addTable, tokenSnapshots, tableError, setSelectedTable, loadTables } = useContext(RestaurantContext);
   const actor = getCurrentActor();
   const isWaiter = actor.isWaiter;
 
@@ -72,8 +72,6 @@ const TablePage = () => {
   });
   const [showAddTable, setShowAddTable] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tokenSnapshots, setTokenSnapshots] = useState({});
-  const [waiterPerformance, setWaiterPerformance] = useState([]);
   const [billByTable, setBillByTable] = useState({});
   const [seatDrafts, setSeatDrafts] = useState({});
   const [savingSeatId, setSavingSeatId] = useState(null);
@@ -89,20 +87,7 @@ const TablePage = () => {
     return normalized;
   };
 
-  useEffect(() => {
-    const loadWaiterPerformance = async () => {
-      try {
-        setWaiterPerformance(await restaurantService.getWaiterPerformance());
-      } catch (error) {
-        console.error("Failed to load waiter performance:", error);
-        setWaiterPerformance([]);
-      }
-    };
 
-    loadWaiterPerformance();
-    window.addEventListener("tokenUpdated", loadWaiterPerformance);
-    return () => window.removeEventListener("tokenUpdated", loadWaiterPerformance);
-  }, []);
 
   useEffect(() => {
     const loadBills = async () => {
@@ -127,39 +112,7 @@ const TablePage = () => {
     return () => window.removeEventListener("tokenUpdated", loadBills);
   }, []);
 
-  useEffect(() => {
-    const loadTokenSnapshots = async () => {
-      if (!tables.length) {
-        setTokenSnapshots({});
-        return;
-      }
 
-      try {
-        const entries = await Promise.all(
-          tables.map(async (table) => {
-            const tokenRes = await API.get(`/token/table/${table.name}`);
-            const tokenId = tokenRes.data?.id || null;
-            const waiterName = tokenRes.data?.waiter || "Waiter";
-            const tokenCode = tokenRes.data?.token_code || tokenRes.data?.tokenCode || null;
-
-            if (!tokenId) {
-              return [table.name, { tokenId: null, tokenCode: null, items: [], waiterName }];
-            }
-
-            const itemsRes = await API.get(`/token/items/${tokenId}`);
-            return [table.name, { tokenId, tokenCode, items: itemsRes.data || [], waiterName }];
-          }),
-        );
-
-        setTokenSnapshots(Object.fromEntries(entries));
-      } catch (error) {
-        console.error("Failed to load table token snapshots:", error);
-        setTokenSnapshots({});
-      }
-    };
-
-    loadTokenSnapshots();
-  }, [tables]);
 
   useEffect(() => {
     const nextDrafts = {};
@@ -453,6 +406,12 @@ const TablePage = () => {
 
   return (
     <div className="relative w-full max-w-full space-y-4 overflow-x-hidden p-1 sm:space-y-6 sm:p-1">
+      {tableError && (
+        <div role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-950">
+          {tableError}
+          <button type="button" onClick={loadTables} className="ml-3 font-semibold underline">Retry</button>
+        </div>
+      )}
       {/* Ambient background glow */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="absolute -top-40 -left-32 h-96 w-96 rounded-full bg-sky-300/25 blur-[110px]" />
@@ -582,14 +541,14 @@ const TablePage = () => {
 
         {/* Compact rectangle card grid — scales from 2 columns on phones up to 6 on wide screens */}
         <div className="grid grid-cols-2 gap-2.5 p-3 xs:grid-cols-3 sm:grid-cols-3 sm:gap-3 sm:p-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {visibleTableRows.map(({ table, status, occupied, snapshot, itemCount, showPayNow }) => {
+          {(tableError ? [] : visibleTableRows).map(({ table, status, occupied, snapshot, itemCount, showPayNow }) => {
             const assignedWaiterName = getDisplayWaiterName(snapshot.waiterName);
             const tableOwnedByCurrentWaiter =
               !snapshot.tokenId ||
               !snapshot.waiterName ||
               namesMatch(snapshot.waiterName, actor.name);
             const waiterLocked = isWaiter && !tableOwnedByCurrentWaiter;
-            const isEditingSeats = seatDrafts[table.id] !== undefined;
+
 
             return (
               <div

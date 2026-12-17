@@ -181,35 +181,30 @@ const stamp = () => {
 const dbUser = () => process.env.DB_USER || "root";
 const dbPassword = () => process.env.DB_PASSWORD || "";
 
-const spawnFile = (cmd, args, outPath) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stderr = "";
-    const stream = fs.createWriteStream(outPath);
-    child.stdout.pipe(stream);
-    child.stderr.on("data", (c) => (stderr += c));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      stream.end();
-      if (code === 0) resolve();
-      else reject(new Error(`${path.basename(cmd)} exited ${code}: ${stderr.slice(0, 300)}`));
-    });
-  });
+const { pipeline } = require("node:stream/promises");
 
-const spawnStdin = (cmd, args, inputPath) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["pipe", "ignore", "pipe"] });
-    let stderr = "";
-    child.stderr.on("data", (c) => (stderr += c));
-    const src = fs.createReadStream(inputPath);
-    src.on("error", reject);
-    src.pipe(child.stdin);
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`${path.basename(cmd)} exited ${code}: ${stderr.slice(0, 300)}`));
-    });
+// Both the client and the output file must finish before publishing a backup.
+async function transfer(cmd, args, file, dumping) {
+  const child = spawn(cmd, args, { stdio: dumping ? ["ignore", "pipe", "pipe"] : ["pipe", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(0, 300); });
+  const closed = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve() :
+      reject(new Error(path.basename(cmd) + " exited " + code + ": " + stderr)));
   });
+  const copied = dumping
+    ? pipeline(child.stdout, fs.createWriteStream(file))
+    : pipeline(fs.createReadStream(file), child.stdin);
+  try {
+    await Promise.all([closed, copied]);
+  } catch (error) {
+    if (child.pid && child.exitCode === null) child.kill();
+    throw error;
+  }
+}
+const spawnFile = (cmd, args, file) => transfer(cmd, args, file, true);
+const spawnStdin = (cmd, args, file) => transfer(cmd, args, file, false);
 
 // Shared by POST /run and the scheduler so the two paths never diverge.
 const runBackup = async () => {

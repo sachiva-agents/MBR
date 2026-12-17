@@ -109,15 +109,16 @@ const buildPaymentReceipt = (data) => {
   const waiter = data.waiter || data.waiterName || "";
 
   const items = Array.isArray(data.items) ? data.items : [];
-  const computedSubtotal = Number(data.subtotal || 0) > 0
-    ? Number(data.subtotal)
-    : items.reduce((s, it) => s + Number(it.qty || it.quantity || 0) * Number(it.rate || it.price || 0), 0);
-  const gst = Number(data.gst || 0) > 0 ? Number(data.gst) : computedSubtotal * 0.05;
-  const sgst = round2(gst / 2);
-  const cgst = round2(gst / 2);
-  const serviceCharge = Number(data.serviceCharge || 0);
-  const discount = Number(data.discount || data.discountAmount || 0);
-  const grandTotal = round2(computedSubtotal + gst + serviceCharge - discount);
+  const quantity = item => Number(item.qty ?? item.quantity ?? 1);
+  const rateOf = item => Number(item.rate ?? item.price ?? item.unit_price ?? 0);
+  const computedSubtotal = round2(data.subtotal ?? items.reduce(
+    (sum, item) => sum + round2(quantity(item) * rateOf(item)), 0));
+  const gst = round2(data.gst ?? data.taxAmount ?? data.tax_amount ?? computedSubtotal * 0.05);
+  const sgst = Math.round(gst * 100 / 2) / 100;
+  const cgst = round2(gst - sgst);
+  const serviceCharge = Number(data.serviceCharge ?? data.service_charge ?? 0);
+  const discount = Number(data.discount ?? data.discountAmount ?? data.discount_amount ?? 0);
+  const grandTotal = round2(computedSubtotal + gst + serviceCharge - discount + Number(data.roundOff ?? data.round_off ?? 0));
   const hasItems = items.length > 0;
 
   const lines = [];
@@ -148,29 +149,29 @@ const buildPaymentReceipt = (data) => {
 
     // Items
     items.forEach((item) => {
-      const name = String(item.name || item.itemName || "Item").slice(0, 22);
-      const qty = String(Number(item.qty || item.quantity || 1));
-      const rate = formatINR(Number(item.rate || item.price || 0));
-      const lineTotal = formatINR(Number(item.qty || item.quantity || 1) * Number(item.rate || item.price || 0));
+      const name = String(item.name || item.itemName || item.item_name || "Item").slice(0, 22);
+      const qty = String(quantity(item));
+      const rate = formatCurrency(rateOf(item));
+      const lineTotal = formatCurrency(quantity(item) * rateOf(item));
       lines.push(padRight(name, 22) + padRight(qty, 5) + padRight(rate, 10) + padRight(lineTotal, 10));
     });
 
     lines.push(divider());
 
     // Totals
-    lines.push(padRight("Subtotal", 32) + formatINR(computedSubtotal).padStart(14));
+    lines.push(padRight("Subtotal", 32) + formatCurrency(computedSubtotal).padStart(14));
     if (gst > 0) {
-      lines.push(padRight("SGST (2.5%)", 32) + formatINR(sgst).padStart(14));
-      lines.push(padRight("CGST (2.5%)", 32) + formatINR(cgst).padStart(14));
+      lines.push(padRight("SGST", 32) + formatCurrency(sgst).padStart(14));
+      lines.push(padRight("CGST", 32) + formatCurrency(cgst).padStart(14));
     }
     if (serviceCharge > 0) {
-      lines.push(padRight("Ser.Charges @5.00%", 32) + formatINR(serviceCharge).padStart(14));
+      lines.push(padRight("Service charge", 32) + formatCurrency(serviceCharge).padStart(14));
     }
     if (discount > 0) {
-      lines.push(padRight("Discount", 32) + ("-" + formatINR(discount)).padStart(14));
+      lines.push(padRight("Discount", 32) + ("-" + formatCurrency(discount)).padStart(14));
     }
     lines.push(divider());
-    lines.push(centerText("TOTAL: Rs. " + formatINR(grandTotal)));
+    lines.push(centerText("TOTAL: Rs. " + formatCurrency(grandTotal)));
     lines.push(divider());
     lines.push(`Method : ${method}`);
     lines.push(divider());

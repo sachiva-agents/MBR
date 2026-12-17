@@ -40,14 +40,6 @@ const RestaurantPOS = () => {
     links.find((link) => isLinkActive(link.path)) ||
     links[0];
 
-  const heroTitle = actor.isWaiter
-    ? "Operational snapshot for Waiter"
-    : "Operational snapshot for Restaurant";
-
-  const heroCopy = actor.isWaiter      
-    ? "Manage live table activity, kitchen sync, and point-of-sale handoff from one unified waiter workspace."
-    : "Manage live floor activity, kitchen sync, and point-of-sale transactions from one unified resort sanctuary.";
-
   const activeSectionLabel = activeLink?.label || (actor.isWaiter ? "My Tables" : "Tables");
 
   return (

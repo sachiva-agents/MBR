@@ -173,7 +173,7 @@ const CategoryFormModal = ({ open, onClose, onSave, initial }) => {
 };
 
 // Icons cycle for visual variety in the list, purely decorative — does not affect data
-const rowIcons = [FaListAlt, FaListAlt, FaListAlt];
+
 
 const InventoryCategoriesPage = () => {
   const [categories, setCategories] = useState([]);
@@ -249,10 +249,10 @@ const InventoryCategoriesPage = () => {
       {/* Header */}
       <BackButton className="shrink-0" />
       <div className="relative flex flex-col sm:flex-row sm:items-center items-stretch justify-between flex-wrap gap-3 sm:gap-4 mb-5 sm:mb-7">
-                  
+
 
         <div className="flex items-center gap-3 sm:gap-4">
-         
+
           <div
             className="flex items-center justify-center shrink-0 text-white w-[42px] h-[42px] sm:w-[46px] sm:h-[46px] md:w-[58px] md:h-[58px] text-[17px] sm:text-[19px] md:text-[24px] rounded-[14px] sm:rounded-[16px] md:rounded-[18px]"
             style={{

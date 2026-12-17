@@ -1,3 +1,4 @@
+import { isReadyForBooking } from "../src/utils/roomStatus.js";
 import { jest } from "@jest/globals";
 import { withAudit } from "../src/utils/auditAction.js";
 import { getRoleHome, getRoleLabel, normalizeRole } from "../src/utils/roleHome.js";
@@ -25,6 +26,13 @@ import {
 import { frontendSeed } from "./fixtures/frontendSeed.js";
 
 describe("frontend utility coverage", () => {
+  test("only clean, unoccupied rooms are ready for booking", () => {
+    expect(isReadyForBooking({ status: "Vacant Clean" })).toBe(true);
+    expect(isReadyForBooking({ status: "Cleaning In Progress" })).toBe(false);
+    expect(isReadyForBooking({ status: "Vacant Dirty" })).toBe(false);
+    expect(isReadyForBooking({ status: "Clean", hotelStatus: "Occupied" })).toBe(false);
+    expect(isReadyForBooking({ status: "Clean", hotelStatus: "Blocked" })).toBe(false);
+  });
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -32,7 +40,12 @@ describe("frontend utility coverage", () => {
   test("roleHome utilities normalize roles and resolve labels/home routes", () => {
     expect(normalizeRole("  MANAGER ")).toBe("manager");
     expect(getRoleHome("receptionist")).toBe("/reception-dashboard");
-    expect(getRoleHome("unknown-role")).toBe("/login");
+    // Authenticated custom roles have a profile even without a built-in dashboard.
+    expect(getRoleHome("unknown-role")).toBe("/profile");
+    expect(getRoleHome("")).toBe("/login");
+    expect(getRoleHome("accounts")).toBe("/accounts-dashboard");
+    expect(getRoleHome("cleaner")).toBe("/staff-dashboard");
+    expect(getRoleHome("chef")).toBe("/chef-dashboard");
     expect(getRoleLabel("accountant")).toBe("Accountant");
     expect(getRoleLabel("mystery")).toBe("User");
   });

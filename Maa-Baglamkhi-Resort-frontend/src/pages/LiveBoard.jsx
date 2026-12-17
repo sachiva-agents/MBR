@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { FaUtensils, FaHome, FaClock, FaUser, FaCheckCircle, FaSpinner, FaPlay, FaHandshake } from "react-icons/fa";
 import { FiRefreshCw } from "react-icons/fi";
 import API from "../api";
-import { getCurrentActor } from "../utils/currentActor";
+
 
 // kitchen_orders.status is human-readable ("Picked Up", "Ready"), not snake_case.
 // Normalising first means the stat cards and colour chips match the data.
@@ -63,7 +63,7 @@ const formatTimeSince = (timestamp) => {
 
 const LiveBoard = () => {
   const navigate = useNavigate();
-  const actor = getCurrentActor();
+
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [boardError, setBoardError] = useState("");
@@ -132,7 +132,7 @@ const LiveBoard = () => {
   });
 
   const myOrders = orders.filter((o) => o.isOwnedByCurrentWaiter);
-  const otherOrders = orders.filter((o) => !o.isOwnedByCurrentWaiter);
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-100 to-slate-200 p-5">

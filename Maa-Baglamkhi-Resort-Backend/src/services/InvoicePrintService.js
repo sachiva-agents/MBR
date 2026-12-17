@@ -143,40 +143,18 @@ const immediatePrintInvoice = async (printType, invoiceData, printerKey) => {
  */
 const reprintInvoice = async (printType, invoiceNo, printedBy) => {
   try {
-    // Fetch the original print log
-    const history = await PrintLogModel.getPrintHistory({
-      invoiceNo,
-      printType,
-    });
-    const lastPrint = history[0];
-
-    if (!lastPrint) {
-      return { success: false, error: "Invoice not found in print history" };
-    }
-
-    // Re-queue for reprint
-    const metadata = typeof lastPrint.metadata === "string" ? JSON.parse(lastPrint.metadata) : lastPrint.metadata || {};
-
-    const invoiceData = {
-      invoiceNo,
-      printedBy: printedBy || lastPrint.printed_by || "System",
-    };
-
-    const resolvedPrinterKey = PrintConfig.resolvePrinterWithOverride(printType);
-    const printer = PrintConfig.getPrinter(resolvedPrinterKey);
-
-    // Log the reprint
-    await PrintLogModel.createPrintLog({
-      invoiceNo,
-      printType,
-      printerName: printer.name,
-      printedBy: invoiceData.printedBy,
-      status: "queued",
-      metadata: { reprint: true, originalPrintId: lastPrint.id },
-    });
-
+    // Only replay a matching completed job. Log rows alone lack the original items.
+    const [[job]] = await require("../config/db").query(
+      "SELECT payload FROM print_queue WHERE print_type=? AND status='completed' " +
+      "AND JSON_VALID(payload) AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.invoiceNo')), " +
+      "JSON_UNQUOTE(JSON_EXTRACT(payload,'$.receiptNo')))=? ORDER BY id DESC LIMIT 1",
+      [printType, String(invoiceNo)]
+    );
+    if (!job) return { success:false, error:"No completed print job with this invoice number" };
+    const payload = typeof job.payload === "string" ? JSON.parse(job.payload) : job.payload;
+    const jobId = await printQueue.enqueue(printType, { ...payload, printedBy: printedBy || "System", isReprint:true }, 5, 3);
     return {
-      success: true,
+      success: true, jobId,
       message: "Reprint queued",
       invoiceNo,
       printType,

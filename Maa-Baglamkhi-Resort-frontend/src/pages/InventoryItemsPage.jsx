@@ -11,7 +11,7 @@
 // content or typography sizes were changed — only responsive layout classes.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+
 import {
   FaPlus,
   FaSearch,
@@ -28,7 +28,7 @@ import {
   FaLayerGroup,
 } from "react-icons/fa";
 
-import API, { getBackendBaseURL } from "../api";
+import API from "../api";
 import BackButton from "../components/Inventory/BackButton";
 
 /* ── style tokens (Blue & White premium theme) ── */
@@ -207,7 +207,7 @@ const ItemCard = ({ item, stockLow, onEdit }) => (
 /* ─────────────────────────────── Main Component ─────────────────────────────── */
 
 const InventoryItemsPage = () => {
-  const navigate = useNavigate();
+
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -323,9 +323,9 @@ const InventoryItemsPage = () => {
         <div className="pointer-events-none absolute -bottom-28 -left-16 w-64 h-64 rounded-full opacity-20 blur-3xl" style={{ background: "#1D4ED8" }} />
           <BackButton className="shrink-0" />
         <div className="relative flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-          
+
           <div className="flex items-center gap-3.5">
-           
+
             <div
               className="w-[52px] h-[52px] rounded-[16px] flex items-center justify-center text-white text-[22px] shadow-[0_10px_28px_rgba(0,0,0,0.25)] ring-1 ring-white/25 shrink-0"
               style={{ backgroundImage: "linear-gradient(135deg,#1D4ED8,#38BDF8)" }}

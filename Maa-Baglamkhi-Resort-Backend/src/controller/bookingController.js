@@ -170,14 +170,7 @@ const paymentsJoin = `
            SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paidAmount,
            SUM(CASE WHEN payment_type = 'refund' THEN amount ELSE 0 END) AS refundAmount,
            SUBSTRING_INDEX(GROUP_CONCAT(payment_method_id ORDER BY id DESC), ',', 1) AS lastMethodId
-    FROM (
-      SELECT MAX(id) AS last_id FROM payments
-      WHERE status = 'completed' AND bill_id IS NOT NULL
-      GROUP BY bill_id
-      UNION ALL
-      SELECT id FROM payments WHERE status = 'completed' AND bill_id IS NULL
-    ) dedup
-    JOIN payments ON payments.id = dedup.last_id
+    FROM (SELECT * FROM payments WHERE status = 'completed') p
     GROUP BY booking_id
   ) pay ON pay.booking_id = b.id
   LEFT JOIN payment_methods pm ON pm.id = pay.lastMethodId`;
@@ -392,10 +385,11 @@ const getBookingWizardDataById = async (id) => {
       ),
       query(
         `
-          SELECT p.*, pm.name AS payment_mode
+          SELECT p.*, pm.name AS payment_mode,
+                 SUM(CASE WHEN p.payment_type='refund' THEN -p.amount ELSE p.amount END) OVER () AS netPaid
           FROM payments p
           LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
-          WHERE p.booking_id = ?
+          WHERE p.booking_id = ? AND p.status='completed'
           ORDER BY p.id DESC
           LIMIT 1
         `,
@@ -448,18 +442,19 @@ const getBookingWizardDataById = async (id) => {
       roomType: roomTypeName,
       roomTypeId,
       quantity: 1,
-      price: Number(row.tariff || 0),
+      price: Number(row.room_charge || row.tariff || 0),
+      nights: Number(row.nights || 1),
       gst: row.gstPercent,
       unitLabel: row.unitLabel || "PER NIGHT",
     };
   });
 
   const totalAmount = roomTariff.reduce((sum, row) => {
-    const base = Number(row.price || 0) * Number(row.quantity || 0);
+    const base = Number(row.price || 0) * Number(row.quantity || 0) * row.nights;
     return sum + base + (base * Number(row.gst || 0)) / 100;
   }, 0);
 
-  const paidAmount = Number(advance?.amount || 0);
+  const paidAmount = Number(advance?.netPaid || 0);
   const discountAmount = 0;
 
   return {
@@ -879,7 +874,7 @@ exports.createGuest = async (req, res) => {
           try {
             const advanceRows = await new Promise((resolve, reject) => {
               db.query(
-                "SELECT amount FROM payments WHERE booking_id = ? AND status = 'completed' AND payment_type <> 'refund' LIMIT 1",
+                "SELECT COALESCE(SUM(CASE WHEN payment_type='refund' THEN -amount ELSE amount END),0) AS amount FROM payments WHERE booking_id = ? AND status = 'completed'",
                 [bookingId],
                 (err, rows) => (err ? reject(err) : resolve(rows)),
               );
@@ -1700,7 +1695,7 @@ exports.getFullBooking = async (req, res) => {
 
     // HAG-34 E3: the edit form's Paid/Partial/Pending dropdown had no value to
     // pre-fill from — the endpoint never carried a paymentStatus. Compute it
-    // from the SAME dedup'd paid basis the summary already reports
+    // from the SAME completed paid basis the summary already reports
     // (paidAmount/refundAmount, non-refund completed payments) against the
     // real total, so the screen matches the folio. total=0 -> 'Pending'.
     const netPaid = Number(summary.paidAmount || 0) - Number(summary.refundAmount || 0);
@@ -2029,22 +2024,14 @@ exports.updateFullBooking = async (req, res) => {
           // HAG-31 BUG-C: the FE re-PUTs the CUMULATIVE paidAmount on every edit,
           // so the old "insert the full amount on each save" re-recorded the whole
           // sum every time. Record only the positive delta: what this booking has
-          // NOT already had recorded. `alreadyRecorded` uses the same dedup'd basis
+          // NOT already had recorded. `alreadyRecorded` uses the same completed basis
           // the summary reports paidAmount on (non-refund completed payments), so a
           // later save that leaves paidAmount unchanged records nothing, and a save
           // that truly increases the paid amount records only the increase.
           const alreadyRows = await query(
             `SELECT COALESCE(SUM(CASE WHEN p.payment_type = 'refund' THEN 0 ELSE p.amount END), 0) AS already
-               FROM (
-                 SELECT MAX(id) AS last_id FROM payments
-                   WHERE status = 'completed' AND booking_id = ? AND bill_id IS NOT NULL
-                   GROUP BY bill_id
-                 UNION ALL
-                 SELECT id FROM payments WHERE status = 'completed' AND booking_id = ? AND bill_id IS NULL
-               ) dedup
-               JOIN payments p ON p.id = dedup.last_id
-              WHERE p.booking_id = ?`,
-            [id, id, id],
+               FROM payments p WHERE p.booking_id = ? AND p.status = 'completed'`,
+            [id],
           );
           const alreadyRecorded = Number(alreadyRows[0]?.already || 0);
           const delta = Math.round((paidAmountNum - alreadyRecorded) * 100) / 100;
@@ -2580,15 +2567,8 @@ exports.cancelBooking = async (req, res) => {
         `SELECT
            SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS received,
            SUM(CASE WHEN payment_type = 'refund' THEN amount ELSE 0 END) AS alreadyRefunded
-         FROM (
-           SELECT MAX(id) AS last_id FROM payments
-           WHERE bill_id IS NOT NULL AND booking_id = ? AND status = 'completed'
-           GROUP BY bill_id
-           UNION ALL
-           SELECT id FROM payments WHERE bill_id IS NULL AND booking_id = ? AND status = 'completed'
-         ) dedup
-         JOIN payments ON payments.id = dedup.last_id`,
-        [req.params.id, req.params.id],
+         FROM payments WHERE booking_id = ? AND status = 'completed'`,
+        [req.params.id],
       )
         .then((rows) => resolve(rows[0] || null))
         .catch(() => resolve(null));

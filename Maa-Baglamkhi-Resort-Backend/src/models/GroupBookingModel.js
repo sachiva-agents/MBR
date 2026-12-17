@@ -32,7 +32,7 @@ const ensureSchema = async () => {
   `);
 };
 
-const create = (data) => {
+const create = (data, execute = runQuery) => {
   const sql = `
     INSERT INTO hotel_group_bookings (booking_id, group_label, total_rooms, grand_total, paid_amount)
     VALUES (?, ?, ?, ?, ?)
@@ -42,7 +42,7 @@ const create = (data) => {
       grand_total = VALUES(grand_total),
       paid_amount = VALUES(paid_amount)
   `;
-  return runQuery(sql, [
+  return execute(sql, [
     data.booking_id,
     data.group_label || null,
     data.total_rooms || 1,

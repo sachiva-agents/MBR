@@ -150,9 +150,11 @@ const settleSlice = (name, promise) =>
 exports.getPaymentBoard = async (req, res) => {
   const settled = await Promise.all([
     settleSlice("tables", restaurantController.getMergedTableRows()),
-    settleSlice("bills", loadBillsSlice(req)),
-    settleSlice("rooms", loadRoomsSlice()),
-    settleSlice("bookings", bookingController.fetchAllBookingsRows()),
+    ...(req.query?.scope === "tables" ? [] : [
+      settleSlice("bills", loadBillsSlice(req)),
+      settleSlice("rooms", loadRoomsSlice()),
+      settleSlice("bookings", bookingController.fetchAllBookingsRows()),
+    ]),
     settleSlice("activeTokens", loadActiveTokensSlice()),
   ]);
 

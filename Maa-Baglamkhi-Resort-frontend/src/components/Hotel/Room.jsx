@@ -362,14 +362,6 @@ const Room = () => {
     return confirmedBookedRoomKeys(activeBookings);
   }, [activeBookings]);
 
-  const selectedRoomCount = useMemo(
-    () =>
-      Object.values(selectedRooms).reduce(
-        (sum, rooms) => sum + rooms.length, 0,
-      ),
-    [selectedRooms],
-  );
-
   // ─── Availability helpers ──────────────────────────────────────────────────────
   const getRoomState = useCallback(
     (roomNo) =>
@@ -423,28 +415,11 @@ const Room = () => {
     setActiveRoom(activeRoom === index ? null : index);
   };
 
-  const normalize = (val) => val.trim().toLowerCase();
-
   // Extract numeric part from room strings for duplicate detection
   // e.g. "101" → 101, "no101" → 101, "A-205" → 205
   const extractRoomNumber = (str) => {
     const match = String(str).match(/\d+/);
     return match ? parseInt(match[0], 10) : null;
-  };
-
-  const findExistingRoom = (value) => {
-    const inputNum = extractRoomNumber(value);
-    if (inputNum === null) return null;
-
-    for (const [roomId, options] of Object.entries(roomOptions)) {
-      if (options.some((item) => extractRoomNumber(item) === inputNum)) {
-        const roomName = roomCatalog.find(
-          (room) => room.id === Number(roomId),
-        )?.name;
-        return roomName;
-      }
-    }
-    return null;
   };
 
   const isDuplicateInState = (value) => {

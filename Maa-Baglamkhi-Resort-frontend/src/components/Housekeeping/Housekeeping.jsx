@@ -200,15 +200,6 @@ export default function Housekeeping() {
     }
   }, [fetchData]);
 
-  const assigneeOptions = useMemo(() => {
-    const seen = new Set(["No Housekeeper", ...housekeepers]);
-    rooms.forEach((room) => {
-      const name = String(room.assignee || "").trim();
-      if (name) seen.add(name);
-    });
-    return Array.from(seen);
-  }, [housekeepers, rooms]);
-
   const logRows = useMemo(() => {
     const taskMap = new Map();
     notifications.forEach((n) => {

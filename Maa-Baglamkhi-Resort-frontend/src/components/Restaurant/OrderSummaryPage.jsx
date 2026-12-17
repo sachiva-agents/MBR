@@ -12,7 +12,7 @@ const OrderSummaryPage = ({ tableNo }) => {
     createOrder,
   } = useContext(RestaurantContext);
 
-  const [waiterName, setWaiterName] = useState("Waiter");
+  const [waiterName] = useState("Waiter");
   const [sending, setSending] = useState(false);
   const [orderItems, setOrderItems] = useState([]);
   const [prepTimeMinutes, setPrepTimeMinutes] = useState(20);

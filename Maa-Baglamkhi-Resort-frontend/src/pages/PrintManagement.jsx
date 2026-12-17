@@ -173,7 +173,7 @@ function PrintManagement() {
     try {
       const res = await PrintService.getQueueStatus();
       setQueue(res);
-    } catch {}
+    } catch (error) { console.warn("Could not refresh the print queue", error); }
   };
 
   const handleReprint = async () => {

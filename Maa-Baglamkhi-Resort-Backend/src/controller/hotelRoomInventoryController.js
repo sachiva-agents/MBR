@@ -34,6 +34,9 @@ exports.addRoom = async (req, res) => {
     if (categoryId == null || categoryId === "") {
       return res.status(400).json({ message: "categoryId is required" });
     }
+    if (!Number.isSafeInteger(Number(categoryId)) || Number(categoryId)<1 || !String(body.roomNumber ?? body.room_number).trim()) {
+      return res.status(400).json({message:"Valid room and category required"});
+    }
     const room = await roomInventoryModel.addRoom({
       categoryId: Number(categoryId),
       roomNumber: body.roomNumber ?? body.room_number,
@@ -43,7 +46,8 @@ exports.addRoom = async (req, res) => {
     if (error.code !== "ER_DUP_ENTRY" && process.env.NODE_ENV !== "test") {
       console.error(error);
     }
-    res.status(500).json({
+    if (error.code==="ER_NO_REFERENCED_ROW_2") return res.status(400).json({message:"Unknown room category"});
+    res.status(error.code==="ER_DUP_ENTRY" ? 409 : 500).json({
       message: error.code === "ER_DUP_ENTRY" ? "Room already exists" : "Failed to add room",
     });
   }
@@ -99,7 +103,9 @@ exports.deleteRoom = async (req, res) => {
     const result = await roomInventoryModel.deleteRoom({ roomNumber });
     res.json({ message: "Room deleted successfully", room: result });
   } catch (error) {
-    console.error(error);
+    if (error.code==="ER_ROW_IS_REFERENCED_2") return res.status(409).json({
+      message:"This room has linked records. Mark it out of service to preserve booking history."
+    });
     const status = error.message === "Room not found in inventory" ? 404 : 500;
     res.status(status).json({
       message: error.message || "Failed to delete room",

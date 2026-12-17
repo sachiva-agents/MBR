@@ -111,7 +111,12 @@ router.post("/group-booking",          groupBookingController.create);
 router.post("/notify/:bookingId", async (req, res) => {
   try {
     const { bookingId } = req.params;
-    res.json({ message: "Notification sent", bookingId });
+    const [[booking]]=await require("../config/db").query("SELECT booking_code FROM bookings WHERE id=?",[bookingId]);
+    if (!booking) return res.status(404).json({message:"Booking not found"});
+    const id=await require("../controller/notificationController")._createNotification({
+      user_role:"reception", title:"Booking update", message:"Review booking "+booking.booking_code, data:{bookingId}
+    });
+    res.json({message:"Reception notified",bookingId,id});
   } catch (err) {
     res.status(500).json({ message: "Failed to send notification", error: err.message });
   }

@@ -239,11 +239,6 @@ const Attendance = () => {
      The API returns lowercase statuses ("present"); the UI paints by label, so
      compare case-insensitively or the Present/Absent cards stay at zero. */
 
-  const statusCount = (value) =>
-    rowsForDate.filter(
-      (e) => (e.status || "").toLowerCase() === value.toLowerCase()
-    ).length;
-
   const totalStaff = rowsForDate.length;
   // Statuses arrive lowercase with underscores from the API ("on_leave",
   // "half_day") — compare on the raw key, not the display label, or the

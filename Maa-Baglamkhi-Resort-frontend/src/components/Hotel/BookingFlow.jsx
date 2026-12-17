@@ -299,8 +299,7 @@ ${toneCls}
 /* Full-width variant of rowActionBtn used inside mobile card layouts (Booking
    History / Payment History) so every action button in a card footer shares
    equal width. Desktop table rows keep using rowActionBtn(tone) unchanged. */
-const cardActionBtn = (tone = "neutral") =>
-  `${rowActionBtn(tone)} flex-1 min-w-[0] justify-center text-[13px] h-10 px-2`;
+
 
 const softBtn = (active) =>
   `
@@ -424,18 +423,6 @@ const RESORT_STATE_CODE_INVOICE = "Madhya Pradesh (23)";
 const RESORT_STATE_SHORT_INVOICE = "23";
 const RESORT_WEBSITE = "www.maabaglamukhiresort.com";
 
-const toNumber = (value) => Number(value) || 0;
-
-const formatTime = (value) => {
-  if (!value) return "--";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-};
 const buildUploadUrl = (value) => {
   const raw = String(value || "").trim();
   if (!raw) return "";
@@ -1326,11 +1313,6 @@ const InvoiceModal = ({
     };
   }, [bookingId]);
 
-  const folioChargesTotal = folioChargesLocal.reduce(
-    (sum, e) => sum + (Number(e.amount) || 0),
-    0,
-  );
-
   const folioItems = (
     Array.isArray(folioChargesLocal) ? folioChargesLocal : []
   ).map((e) => ({
@@ -1353,7 +1335,7 @@ const InvoiceModal = ({
     // room's real charge is ₹525). GST is added on top — the dashboard's
     // "Rooms incl. GST" uses this same model, so the invoice preview must
     // too (the old back-out, total/(1+pct), under-reported every tax line).
-    const baseAmount = total;
+
     const gstAmount = total > 0 ? total * (gstPercent / 100) : 0;
     return {
       id: `room-${idx}-${r.room_number || r.roomNumber || r.roomNo || idx}`,
@@ -1389,9 +1371,7 @@ const InvoiceModal = ({
   const roomItemsTotal = items
     .filter((it) => it.isRoom)
     .reduce((sum, it) => sum + (Number(it.total ?? 0) || 0), 0);
-  const folioOnlyTotal = items
-    .filter((it) => it.isFolio)
-    .reduce((sum, it) => sum + (Number(it.total ?? 0) || 0), 0);
+
 
   const invoiceNo =
     invoice?.invoiceNo || invoice?.invoice_no || `INV-${bookingId}`;
@@ -1414,7 +1394,7 @@ const InvoiceModal = ({
     bookingDetail?.company_gst ||
     booking?.company_gst ||
     "";
-  const folioTotalAmount = roomItemsTotal + folioOnlyTotal;
+
   const invoiceTotal = itemsTotal;
   const paid =
     Number(
@@ -1425,33 +1405,6 @@ const InvoiceModal = ({
     ) || 0;
   const remainingAmount =
     paid > 0 ? Math.max(invoiceTotal - paid, 0) : invoiceTotal;
-
-  const invoiceSubtotal = toNumber(invoice?.subtotal) || invoiceTotal;
-  const invoiceTax = toNumber(invoice?.tax) || 0;
-  const invoiceSgst = invoiceTax / 2;
-  const invoiceCgst = invoiceTax / 2;
-  const invoiceDiscount = toNumber(invoice?.discount) || 0;
-
-  const buildLines = () => [
-    ["Invoice No", invoiceNo],
-    ["Guest", guestName],
-    ["Phone", invoice?.phone || booking?.mobile || "-"],
-    ["Rooms", invoice?.roomNumber || invoice?.room_no || booking?.rooms || "-"],
-    [
-      "Stay",
-      `${formatDate(invoice?.checkIn || invoice?.check_in || booking?.check_in)} to ${formatDate(invoice?.checkOut || invoice?.check_out || booking?.check_out)}`,
-    ],
-    ["Folio Total Amount", formatCurrency(folioTotalAmount)],
-    ["Updated Total Amount", formatCurrency(invoiceTotal)],
-    ["Advance Paid", formatCurrency(paid)],
-    ["Remaining Amount", formatCurrency(remainingAmount)],
-    [
-      "Payment Status",
-      invoice?.paymentStatus ||
-        invoice?.payment_status ||
-        (remainingAmount > 0 ? "Pending" : "Paid"),
-    ],
-  ];
 
   // ── Reference-layout variables (used by the on-screen invoice preview) ──
   const folioNo = booking?.bookingId || booking?.bookingId || "-";
@@ -1580,7 +1533,7 @@ const InvoiceModal = ({
   const perNightSgst = Number((perNightTaxAmount / 2).toFixed(2));
   const perNightCgst = perNightSgst;
   const perNightTotal = Number((perNightBase + perNightTaxAmount).toFixed(2));
-  const perNightTariff = perNightBase;
+
   const rType = String(roomType || "Room").toUpperCase();
   const dayRows = stayDatesArr.map((dt) => ({
     date: formatDate(dt),
@@ -1616,7 +1569,7 @@ const InvoiceModal = ({
   const totalSgst = allItems.reduce((s, i) => s + (Number(i.sgst) || 0), 0);
   const totalCgst = allItems.reduce((s, i) => s + (Number(i.cgst) || 0), 0);
   // `roomChargesTotal` is the prop passed in by the parent — use it directly.
-  const computedRoomChargesTotal = tariffTotal;
+
   const finalTotal = Number(
     allItems.reduce((s, i) => s + (Number(i.total) || 0), 0).toFixed(2),
   );
@@ -1626,9 +1579,6 @@ const InvoiceModal = ({
       .replace(/^Rupees\s+/i, "")
       .replace(/\s*Only$/i, "");
   })();
-
-
-
 
   return (
     <FeatureModal
@@ -2574,8 +2524,7 @@ const BookingFlow = () => {
   const [manageStatus, setManageStatus] = useState("");
   const [showDocumentUpload, setShowDocumentUpload] = useState(false);
   const [showPaymentHistory, setShowPaymentHistory] = useState(false);
-  const [paymentHistory, setPaymentHistory] = useState([]);
-  const [paymentHistoryLoading, setPaymentHistoryLoading] = useState(false);
+  const [, setPaymentHistory] = useState([]);
 
   // Booking History (view === "history") and Payment History (view === "payments")
   // full-page state — these are the real "Booking History" / "Payment History"
@@ -4117,12 +4066,6 @@ const BookingFlow = () => {
     window.dispatchEvent(new Event("folioUpdated"));
   };
 
-  const handleOpenGroupBooking = (booking) => {
-    if (!booking?.bookingId) return;
-    setSelectedBookingId(booking.bookingId);
-    setShowGroupBooking(true);
-  };
-
   // Send invoice to customer WhatsApp + admin WhatsApp directly from booking details
   const handleSendWhatsAppFromDetails = async () => {
     const bid = selectedBooking?.bookingId;
@@ -4914,7 +4857,7 @@ const BookingFlow = () => {
           <div class="divider"></div>
 
           <div class="section-label">Billing Details</div>
-          
+
 
           <table class="items">
             <thead>
@@ -5177,25 +5120,6 @@ const BookingFlow = () => {
     API.get("/hotel/rooms/setup")
       .then(loadCategorySetup)
       .catch((err) => console.error("Failed to refresh room categories:", err));
-  };
-
-  const handleNotify = async (channel) => {
-    if (!selectedBooking?.bookingId) return;
-    try {
-      await API.post(`/hotel/notify/${selectedBooking.bookingId}`, { channel });
-      showToast(
-        "success",
-        channel === "email" ? "Email Sent" : "SMS Sent",
-        `Booking details were sent to the guest via ${channel === "email" ? "email" : "SMS"}.`,
-      );
-    } catch (err) {
-      console.error(err);
-      showToast(
-        "error",
-        "Notification Failed",
-        "This needs a /hotel/notify endpoint on your backend — please add it, or hook this button to your existing notification service.",
-      );
-    }
   };
 
   const handleExportCSV = () => {

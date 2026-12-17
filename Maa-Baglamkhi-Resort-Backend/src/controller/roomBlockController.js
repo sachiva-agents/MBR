@@ -9,7 +9,7 @@
  */
 
 const db = require("../config/db");
-const roomInventoryModel = require("../models/RoomsModel");
+
 
 
 const ensureSchema = async () => {
@@ -80,20 +80,6 @@ exports.create = async (req, res) => {
   try {
     await ensureSchema();
 
-    // Optionally update the room's operational state to Blocked
-    try {
-      await roomInventoryModel.updateRoomOperationalState({
-        roomNumber: String(room_number),
-        guestName: null,
-        status: "Blocked",
-        checkIn: blocked_from,
-        checkOut: blocked_until,
-      });
-    } catch (inventoryErr) {
-      // Non-fatal — room might not be in inventory yet
-      console.warn("[roomBlock] inventory state update skipped:", inventoryErr.message);
-    }
-
     const result = await db.query(
       `INSERT INTO hotel_room_blocks
          (room_number, block_type, reason, blocked_from, blocked_until, blocked_by, status)
@@ -131,36 +117,6 @@ exports.updateStatus = async (req, res) => {
       "UPDATE hotel_room_blocks SET status = ? WHERE id = ?",
       [status, Number(blockId)],
     );
-
-    // When completing a block, reset the room to Available
-    if (status === "Completed" || status === "Cancelled") {
-      const [blocks] = await db.query("SELECT * FROM hotel_room_blocks ORDER BY blocked_from DESC");
-      const block = blocks.find((b) => Number(b.id) === Number(blockId));
-
-      if (block) {
-        // Check if there are still other active blocks for this room
-        const otherActiveBlocks = blocks.filter(
-          (b) =>
-            b.status === "Active" &&
-            Number(b.id) !== Number(blockId) &&
-            b.room_number === block.room_number,
-        );
-
-        if (!otherActiveBlocks.length) {
-          try {
-            await roomInventoryModel.updateRoomOperationalState({
-              roomNumber: String(block.room_number),
-              guestName: null,
-              status: "Available",
-              checkIn: null,
-              checkOut: null,
-            });
-          } catch (inventoryErr) {
-            console.warn("[roomBlock] room release skipped:", inventoryErr.message);
-          }
-        }
-      }
-    }
 
     res.json({ message: `Block status updated to ${status}` });
   } catch (err) {

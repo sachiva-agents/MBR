@@ -26,6 +26,17 @@ class GuestIdentifications {
   KEY \`idx_guest\` (\`guest_profile_id\`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
 
+      const [columns] = await conn.query("SHOW COLUMNS FROM guest_identifications")
+      const present = new Set(columns.map(c => c.Field))
+      for (const [name, type] of Object.entries({
+        document_type: "VARCHAR(32)", notes: "TEXT", uploaded_by: "VARCHAR(191)",
+        is_accepted: "TINYINT(1) DEFAULT 0"
+      })) {
+        if (!present.has(name)) {
+          try { await conn.query("ALTER TABLE guest_identifications ADD COLUMN " + name + " " + type) }
+          catch (err) { if (err.code !== "ER_DUP_FIELDNAME") throw err }
+        }
+      }
       await conn.commit()
     } catch (err) {
       await conn.rollback()

@@ -237,7 +237,7 @@ const BlockModal = ({ rooms, onClose, onSaved }) => {
 const RoomMaintenance = () => {
   const navigate = useNavigate();
   const currentRole = String(localStorage.getItem("role") || "").toLowerCase();
-  const currentUser = localStorage.getItem("name") || "Manager";
+
   const canCreateBlock = ["admin", "manager", "receptionist"].includes(currentRole);
   const canResolveBlock = ["admin", "manager"].includes(currentRole);
 

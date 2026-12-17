@@ -1,22 +1,14 @@
+const db = require("../config/db");
+const { namesMatch } = require("../utils/requestActor");
 const RoomService = require("../models/RoomServiceModel");
 const Kitchen = require("../models/KotOrdersModel");
 
-const TAX_RATE = 0.1; // 10%
-
-const parseMoney = (val) => {
-  const n = Number(val);
-  return Number.isNaN(n) ? 0 : n;
-};
-
-const computeTotals = (items) => {
-  const subtotal = items.reduce(
-    (sum, it) => sum + parseMoney(it.price) * parseMoney(it.quantity),
-    0
-  );
-  const tax = Number((subtotal * TAX_RATE).toFixed(2));
-  const total = Number((subtotal + tax).toFixed(2));
-  return { subtotal, tax, total };
-};
+// Match the restaurant room-service screen. Round tax once on the entire bill.
+function computeTotals(items) {
+  const paise = items.reduce((sum,item)=>sum + Math.round(Number(item.price)*100)*Number(item.quantity),0);
+  const gst = Math.round(paise * 5 / 100);
+  return {subtotal:paise/100,tax:gst/100,total:(paise+gst)/100};
+}
 
 /* ================= ROOMS ================= */
 
@@ -290,19 +282,51 @@ exports.payOrder = (req, res) => {
 
 /* ================= BILL ================= */
 
-exports.createBill = (req, res) => {
-  const body = req.body || {};
-  if (!body.roomNumber && !body.room_number) {
-    return res.status(400).json({ message: "roomNumber is required" });
+exports.createBill = async (req, res) => {
+  const { tokenId, paymentMethod } = req.body || {};
+  const room = String(req.body?.roomNumber ?? req.body?.room_number ?? "").trim();
+  if (!room) return res.status(400).json({message:"Room number required"});
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[source]] = tokenId
+      ? await conn.query("SELECT id,waiter_name FROM tokens WHERE id=? AND table_number=? AND status='active' FOR UPDATE", [tokenId,room])
+      : await conn.query("SELECT id FROM room_orders WHERE roomNumber=? AND status='pending' ORDER BY id DESC LIMIT 1 FOR UPDATE", [room]);
+    if (!source) {
+      await conn.rollback();
+      return res.status(409).json({message:"No open order for this room. Refresh orders."});
+    }
+    if (req.user?.role === "waiter" && source.waiter_name && !namesMatch(source.waiter_name,req.user.name)) {
+      await conn.rollback();
+      return res.status(403).json({message:"Order assigned to another waiter"});
+    }
+    const [items] = await conn.query(tokenId
+      ? "SELECT qty AS quantity,rate AS price FROM token_items WHERE token_id=? FOR UPDATE"
+      : "SELECT quantity,price FROM room_order_items WHERE order_id=? FOR UPDATE", [source.id]);
+    const {subtotal,tax,total} = computeTotals(items);
+    if (!items.length || !(subtotal > 0)) {
+      await conn.rollback();
+      return res.status(400).json({message:"No billable items"});
+    }
+    const ref = (tokenId ? "token:" : "order:") + source.id;
+    const [[existing]] = await conn.query("SELECT id,total FROM room_bills WHERE source_ref=? FOR UPDATE",[ref]);
+    if (existing && Number(existing.total) !== total) {
+      await conn.rollback();
+      return res.status(409).json({message:"Order changed after billing. Review the existing bill."});
+    }
+    const id = existing?.id ?? (await conn.query(
+      "INSERT INTO room_bills (roomNumber,subtotal,gst,total,paymentMethod,source_ref) VALUES (?,?,?,?,?,?)",
+      [room,subtotal,tax,total,paymentMethod ?? null,ref]
+    ))[0].insertId;
+    await conn.commit();
+    return res.json({message:existing ? "Room bill already exists" : "Room bill created",id,subtotal,gst:tax,total});
+  } catch (err) {
+    await conn.rollback();
+    console.error("Room billing failed",err.code);
+    return res.status(500).json({message:"Could not save room bill"});
+  } finally {
+    conn.release();
   }
-  RoomService.createBill(body, (err, result) => {
-    if (err) return res.status(500).json(err);
-
-    res.json({
-      message: "Room bill created",
-      id: result.insertId,
-    });
-  });
 };
 
 // GET bill data with totals for pending order of a room

@@ -1,7 +1,7 @@
 /**
  * WaiterDeliveryQueue.jsx
  * Mobile-friendly delivery queue showing all "Ready" room orders assigned to the logged-in waiter.
- * Each card has a single "Mark Delivered" action that auto-posts the charge to guest folio.
+ * Each card has a single "Mark Delivered" action.
  */
 import React, { useEffect, useState, useCallback } from "react";
 import { FaSyncAlt, FaCheckCircle, FaClock, FaUtensils } from "react-icons/fa";
@@ -60,7 +60,6 @@ export default function WaiterDeliveryQueue() {
   useEffect(() => {
     if (!waiterName) return;
 
-    let activeSocket = null;
     let unsubscribed = false;
 
     const handleRoomOrderStatus = () => {
@@ -70,7 +69,6 @@ export default function WaiterDeliveryQueue() {
     const setupSocket = async () => {
       const socket = await getRestaurantSocket();
       if (!socket || unsubscribed) return;
-      activeSocket = socket;
       socket.on("room-order-status", handleRoomOrderStatus);
       return () => {
         socket.off("room-order-status", handleRoomOrderStatus);
@@ -82,12 +80,11 @@ export default function WaiterDeliveryQueue() {
     return () => {
       unsubscribed = true;
       Promise.resolve(teardownPromise).then((teardown) => teardown && teardown());
-      activeSocket = null;
       releaseRestaurantSocket();
     };
   }, [waiterName, fetchQueue]);
 
-  const handleDelivered = (orderId, result) => {
+  const handleDelivered = (orderId) => {
     setOrders((prev) => prev.filter((o) => String(o.id) !== String(orderId)));
     setDeliveredCount((c) => c + 1);
   };
@@ -137,7 +134,7 @@ export default function WaiterDeliveryQueue() {
             { label: "Pending", value: orders.length, icon: FaClock, color: "text-white" },
             { label: "Delivered", value: deliveredCount, icon: FaCheckCircle, color: "text-emerald-200" },
             { label: "Last Sync", value: lastRefresh ? lastRefresh.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "--:--", icon: FaSyncAlt, color: "text-white/80" },
-          ].map(({ label, value, icon: Icon, color }) => (
+          ].map(({ label, value, color }) => (
             <div key={label} className="rounded-2xl border border-white/20 bg-white/15 px-4 py-3 text-center backdrop-blur-sm">
               <div className={`text-xs font-medium uppercase tracking-wide ${color} opacity-80`}>{label}</div>
               <div className={`mt-1 text-xl font-black ${color}`}>{value}</div>
@@ -148,7 +145,7 @@ export default function WaiterDeliveryQueue() {
 
       {/* Ready restaurant orders (pickup / mark served) */}
       <div className="mb-6">
-        <ReadyOrdersPanel onNavigateToKitchen={() => navigate("/kitchen-dashboard")} />
+        <ReadyOrdersPanel onNavigateToKitchen={() => navigate("/restaurant/notifications")} />
       </div>
 
       {/* Error */}

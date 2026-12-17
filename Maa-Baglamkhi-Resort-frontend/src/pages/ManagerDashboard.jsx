@@ -42,19 +42,22 @@ const ManagerDashboard = () => {
 
       const [metricsRes, bookingsRes, inventoryRes, banquetRes, attendanceRes] = results;
 
-      setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value.data || {} : {});
-      setBookings(bookingsRes.status === "fulfilled" ? bookingsRes.value.data || [] : []);
-      setInventory(inventoryRes.status === "fulfilled" ? inventoryRes.value.data || [] : []);
-      setBanquets(banquetRes.status === "fulfilled" ? banquetRes.value.data || [] : []);
-      setAttendance(attendanceRes.status === "fulfilled" ? attendanceRes.value.data || [] : []);
+      if (metricsRes.status === "fulfilled") setMetrics(metricsRes.value.data || {});
+      if (bookingsRes.status === "fulfilled") setBookings((bookingsRes.value.data || []).map(row => ({
+        ...row,
+        guestName: row.guestName || row.guest_name,
+        roomNumber: row.roomNumber || row.rooms,
+        checkIn: row.checkIn || row.check_in,
+        checkOut: row.checkOut || row.check_out,
+        bookingStatus: row.bookingStatus || row.booking_status,
+      })));
+      if (inventoryRes.status === "fulfilled") setInventory(inventoryRes.value.data || []);
+      if (banquetRes.status === "fulfilled") setBanquets(banquetRes.value.data || []);
+      if (attendanceRes.status === "fulfilled") setAttendance(attendanceRes.value.data || []);
 
-      if (
-        metricsRes.status !== "fulfilled" &&
-        bookingsRes.status !== "fulfilled" &&
-        inventoryRes.status !== "fulfilled"
-      ) {
-        setError("Manager dashboard data could not be loaded.");
-      }
+      const sources = ["metrics","bookings","inventory","banquets","attendance"];
+      const missing = sources.filter((_, i) => results[i].status === "rejected");
+      setError(missing.length ? "Could not refresh " + missing.join(", ") + ". Figures may be incomplete." : "");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -261,7 +264,7 @@ const ManagerDashboard = () => {
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:gap-4">
               {stats.slice(0, 4).map((card) => {
                 const Icon = card.icon;
-                const tone = getTone(card.tone);
+
                 return (
                   <div
                     key={card.label}

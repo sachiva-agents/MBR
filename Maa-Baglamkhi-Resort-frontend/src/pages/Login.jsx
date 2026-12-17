@@ -343,7 +343,7 @@ const Login = ({ setIsAuthenticated }) => {
                     <span
                       className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md md:h-6 md:w-6 md:rounded-lg ${icon}`}
                     >
-                      <Icon size={11} />
+                      {Icon && <Icon size={11} />}
                     </span>
                     <span className="truncate">{rc.label}</span>
                   </button>

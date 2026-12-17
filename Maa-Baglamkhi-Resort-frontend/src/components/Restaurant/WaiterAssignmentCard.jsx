@@ -19,11 +19,20 @@ export default function WaiterAssignmentCard({ order, onAssigned, onDelivered, a
   const [isDelivered, setIsDelivered] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (order?.assignment_id) {
+      setAssignmentId(order.assignment_id);
+      setIsAssigned(true);
+      setWaiter(order.assigned_waiter || order.waiter_name || "");
+      setEta(order.delivery_eta_minutes ?? 15);
+    }
+  }, [order?.assignment_id, order?.waiter_name, order?.assigned_waiter, order?.delivery_eta_minutes]);
+
   // Auto-fill waiter from logged-in actor
   useEffect(() => {
     try {
       const actor = JSON.parse(localStorage.getItem("currentActor") || "{}");
-      if (actor?.name) setWaiter(actor.name);
+      if (actor?.name) setWaiter(current => current || actor.name);
     } catch {
       // ignore
     }
@@ -48,7 +57,7 @@ export default function WaiterAssignmentCard({ order, onAssigned, onDelivered, a
   );
 
   const roomLabel = useMemo(() => {
-    const ref = order?.table || order?.table_number || order?.table_no || "--";
+    const ref = order?.room_number || order?.table || order?.table_number || order?.table_no || "--";
     const entityType = String(order?.entityType || order?.entity_type || "Room");
     const label = entityType.charAt(0).toUpperCase() + entityType.slice(1).toLowerCase();
     return `${label} ${ref}`;
@@ -104,7 +113,7 @@ export default function WaiterAssignmentCard({ order, onAssigned, onDelivered, a
           <div>
             <h3 className="text-xl font-black text-emerald-800">Delivered</h3>
             <p className="text-lg text-emerald-600">
-              Rs. {total.toLocaleString("en-IN")} posted to folio
+              Rs. {total.toLocaleString("en-IN")} order total
             </p>
           </div>
         </div>

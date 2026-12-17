@@ -50,7 +50,7 @@ const roomTypeLabel = (value) =>
 
 const fallback = "--";
 
-import { isClean } from "../utils/roomStatus";
+import { isClean, isReadyForBooking } from "../utils/roomStatus";
 const statusPill = (status) => {
   const s = normalizeStatus(status).toLowerCase();
   if (isClean(s)) return { label: status, cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
@@ -134,7 +134,7 @@ const HousekeepingDashboard = () => {
   useDashboardAutoRefresh(load);
 
   const dirtyCount = useMemo(() => rooms.filter((room) => String(room.status || "").toLowerCase().includes("dirty")).length, [rooms]);
-  const cleanCount = useMemo(() => rooms.filter(room => isClean(room.status)).length, [rooms]);
+  const cleanCount = useMemo(() => rooms.filter(isReadyForBooking).length, [rooms]);
   const inProgressCount = useMemo(() => rooms.filter(room => /progress|cleaning/i.test(room.status)).length, [rooms]);
   const assignedCount = useMemo(() => rooms.filter((room) => {
     const a = String(room.assignee || "");
@@ -218,10 +218,7 @@ const HousekeepingDashboard = () => {
 
   const checkoutReadyRooms = useMemo(() => {
     return rooms
-      .filter((room) => {
-        const s = normalizeStatus(room.status).toLowerCase();
-        return isClean(s);
-      })
+      .filter(isReadyForBooking)
       .map((room) => ({
         id: room.id || room.roomNo || room.roomNumber,
         roomNo: room.roomNo || room.roomNumber || fallback,
@@ -261,7 +258,7 @@ const HousekeepingDashboard = () => {
             <p className="mt-1.5 sm:mt-2 text-[13px] sm:text-[15px] lg:text-[17px] text-slate-500">{note}</p>
           </div>
           <div className={`w-10 h-10 sm:w-12 sm:h-12 lg:w-12 lg:h-12 rounded-xl sm:rounded-2xl ${t.bg} flex items-center justify-center ${t.text} flex-shrink-0`}>
-            <Icon className="w-4 h-4 sm:w-5 sm:h-5 lg:w-5 lg:h-5" />
+            {Icon && <Icon className="w-4 h-4 sm:w-5 sm:h-5 lg:w-5 lg:h-5" />}
           </div>
         </div>
       </div>
@@ -286,7 +283,7 @@ const HousekeepingDashboard = () => {
     return (
       <a key={action.label} href={action.route} className="group block rounded-[18px] sm:rounded-[20px] lg:rounded-[22px] border border-slate-100 bg-white p-4 sm:p-5 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
         <div className={`inline-flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-br ${toneGradient} shadow-lg text-white`}>
-          <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+          {Icon && <Icon className="w-4 h-4 sm:w-5 sm:h-5" />}
         </div>
         <h3 className="mt-3 sm:mt-4 text-[17px] sm:text-[20px] lg:text-[22px] font-bold text-slate-900">{action.label}</h3>
         <p className="mt-1 text-[13px] sm:text-[15px] lg:text-[17px] text-slate-500 leading-relaxed">{action.helper}</p>
@@ -352,12 +349,6 @@ const HousekeepingDashboard = () => {
     { label: "Task", value: row.taskLabel },
     { label: "Duration", value: row.duration },
     { label: "Time Remaining", value: row.timeLeft ? row.timeLeft.text : fallback },
-  ];
-
-  const buildCheckoutFields = (row) => [
-    { label: "Room Type", value: row.roomType },
-    { label: "Floor", value: row.floor },
-    { label: "Last Assignee", value: row.assignee },
   ];
 
   const AssignmentTable = () => (
@@ -608,7 +599,7 @@ const HousekeepingDashboard = () => {
           {/* ═══════════ STATISTICS CARDS ═══════════ */}
           <section className="animate-fade-in-up delay-100 grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Dirty Rooms" value={dirtyCount} note="Cleaning attention needed." icon={FaBroom} tone="rose" />
-            <StatCard label="Cleaned / Ready" value={cleanCount} note="Ready to check out or rebook." icon={FaCheckCircle} tone="emerald" />
+            <StatCard label="Cleaned / Ready" value={cleanCount} note="Clean rooms available for allocation." icon={FaCheckCircle} tone="emerald" />
             <StatCard label="In Progress" value={inProgressCount} note="Currently being cleaned." icon={FaTasks} tone="amber" />
             <StatCard label="Assigned" value={assignedCount} note="Rooms mapped to a housekeeper." icon={FaUserClock} tone="cyan" />
           </section>
@@ -625,7 +616,7 @@ const HousekeepingDashboard = () => {
                 {[
                   { label: "Open Housekeeping", helper: "Full cleaning workflow aur room updates manage karein.", route: "/housekeeping", icon: FaBroom, tone: "cyan" },
                   { label: "Open Assignments", helper: "Assigned tasks aur completion status review karein.", route: "/assignments", icon: FaTasks, tone: "emerald" },
-                  { label: "Stay Overview", helper: "Room booking status aur cleaning assign karein.", route: "/stayover", icon: FaClipboardList, tone: "amber" },
+                  { label: "My Attendance", helper: "Review your attendance records.", route: "/my-attendance", icon: FaClipboardList, tone: "amber" },
                   { label: "My Profile", helper: "User profile aur session details dekhein.", route: "/profile", icon: FaCheckCircle, tone: "violet" },
                 ].map((action) => (
                   <QuickActionCard key={action.label} action={action} />
@@ -640,7 +631,7 @@ const HousekeepingDashboard = () => {
                 <h2 className="mt-1 sm:mt-2 text-[22px] sm:text-[26px] lg:text-[30px] font-bold tracking-tight text-slate-900">Operational highlights</h2>
               </div>
               <div className="space-y-3 sm:space-y-4">
-                <InsightCard label="Ready for Checkout" value={cleanCount} note="Vacant clean rooms ready for new booking." />
+                <InsightCard label="Ready for booking" value={cleanCount} note="Vacant clean rooms ready for new booking." />
                 {Array.from(floorMap.entries()).slice(0, 3).map(([label, value]) => (
                   <InsightCard key={label} label={label} value={value} note="Rooms currently mapped on this floor." />
                 ))}

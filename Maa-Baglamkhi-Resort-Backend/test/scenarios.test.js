@@ -1331,7 +1331,7 @@ async function journeyUniformCollationClose() {
     for (const phone of HUMAN_FIXTURE_PHONES) {
       const room = "T" + phone;
       const rr = await api("POST", "/api/hotel/rooms", { roomNumber: room, categoryId: catId }, T);
-      s.check(`S13.${phone} room ${room} present (200 create or 500 already-exists)`, rr.status === 200 || rr.status === 500, `got ${rr.status}`);
+      s.check(`S13.${phone} room ${room} present (200 create or 409 already-exists)`, rr.status === 200 || (rr.status === 409 && rr.body?.message === "Room already exists"), `got ${rr.status}`);
 
       const c = await api("POST", "/api/booking/guest", {
         guestName: "HAG44 " + phone,
@@ -1379,7 +1379,7 @@ async function journeyUniformCollationClose() {
       s.check(`S13.${phone} cancelled booking dropped from all-bills income`, incPost === null, incPost ? `amount=${incPost.amount}` : "row correctly absent");
 
       // best-effort room delete (FKs from other suites' bookings may refuse;
-      // a 500 "Room already exists"-style FK refusal is documented, not a fail)
+      // a 409 linked-record refusal is documented, not a fail)
       const dr = await api("DELETE", `/api/hotel/rooms/${room}`, null, T);
       roomDeletes.push([room, dr.status]);
     }

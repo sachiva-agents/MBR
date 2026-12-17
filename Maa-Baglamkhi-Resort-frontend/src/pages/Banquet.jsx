@@ -41,7 +41,6 @@ import {
   buildCustomMenuItemsText,
   calculateBookingGrandTotal,
   calculateRestaurantMenuCharge,
-  defaultPricingConfig,
   deriveBookingFinancials,
   formatINR,
   getStoredPricingConfig,
@@ -82,27 +81,11 @@ const BANQUET_SECTIONS = BANQUET_NAV_GROUPS.flatMap((group) =>
   group.items.map((item) => ({ ...item, groupId: group.id, groupLabel: group.label }))
 );
 
-const c = {
-  paper: "#F6F5F1",
-  line: "#E4E1D8",
-  tealDeep: "#0B4F48",
-  teal: "#0F6E64",
-  muted: "#6B6F66",
-  text: "#1C231F",
-  amber: "#C8791A",
-  rose: "#B5442E",
-};
-
-const banquteFieldCls =
-  "w-full h-14 rounded-[18px] border border-[#E1E7F5] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#0B1B33] shadow-[0_2px_10px_rgba(15,40,90,0.05)] transition-all duration-300 focus:border-[#2F6FE4] focus:outline-none focus:ring-4 focus:ring-blue-100";
-const banquteLabelCls =
-  "mb-1.5 block text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#64748B]";
 const banqutePrimaryBtn =
   "inline-flex items-center justify-center gap-1.5 rounded-[18px] sm:rounded-[20px] px-4 py-2.5 text-[13.5px] font-bold bg-gradient-to-r from-blue-800 via-blue-700 to-sky-500 text-white shadow-[0_10px_26px_rgba(37,99,235,0.3)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_rgba(37,99,235,0.38)] active:translate-y-0";
 const banquteGhostBtn =
   "inline-flex items-center justify-center gap-1.5 rounded-[18px] sm:rounded-[20px] px-4 py-2.5 text-[13.5px] font-bold border border-[#E1E7F5] text-[#0B1B33] bg-white hover:border-blue-300 hover:bg-blue-50/60 transition-all duration-300";
-const banquteDangerBtn =
-  "inline-flex items-center justify-center gap-1 rounded-[18px] px-2.5 py-1.5 text-[12px] font-bold border border-rose-100 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:shadow-sm transition-all duration-300";
+
 
 const defaultWizard = {
   hallId: "",
@@ -160,8 +143,6 @@ const labelCls =
 
 const modalCloseBtnCls =
   "rounded-full border border-blue-100 bg-white px-3 py-1.5 text-[14px] font-bold text-slate-700 transition-all duration-300 hover:border-blue-300 hover:text-blue-700 hover:shadow-sm sm:px-4 sm:py-2 sm:text-[17px]";
-
-const statIcons = [FaCalendarAlt, FaCheckCircle, FaReceipt, FaUsers];
 
 function ModalShell({
   title,
@@ -413,7 +394,7 @@ const Banquet = () => {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [selectedMenuPackage, setSelectedMenuPackage] = useState(null);
   const [activeQuickSection, setActiveQuickSection] = useState(null);
-  const [openNavGroup, setOpenNavGroup] = useState("venue");
+
   const [pricingConfig, setPricingConfig] = useState(getStoredPricingConfig);
   const [menuCatalog, setMenuCatalog] = useState([]);
   const [hallFormError, setHallFormError] = useState("");
@@ -429,10 +410,7 @@ const Banquet = () => {
   const [receiptInputKey, setReceiptInputKey] = useState(0);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState("");
   const [dashboardSearch, setDashboardSearch] = useState("");
-  const [bookingFiltersDraft, setBookingFiltersDraft] = useState(() => ({
-    ...bookingFilterDefaults,
-  }));
-  const [bookingFilters, setBookingFilters] = useState(() => ({
+  const [bookingFilters] = useState(() => ({
     ...bookingFilterDefaults,
   }));
   const [wizard, setWizard] = useState(() => ({
@@ -563,14 +541,6 @@ const Banquet = () => {
     };
   }, [selectedHall, selectedLighting, selectedPackage, wizard, wizardHours]);
 
-  const eventTypeOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(bookings.map((booking) => booking.eventType).filter(Boolean))
-      ),
-    [bookings]
-  );
-
   const filteredBookings = useMemo(() => {
     const normalizedSearch = bookingFilters.search.trim().toLowerCase();
 
@@ -638,104 +608,6 @@ const Banquet = () => {
       }, {}),
     [pricingConfig.lightingOptions]
   );
-
-  const stats = useMemo(() => {
-    const confirmedCount = bookings.filter(
-      (booking) => booking.status === "Confirmed"
-    ).length;
-    const billedCount = bookings.filter((booking) => booking.invoiceNo).length;
-    const uniqueGuests = new Set(
-      bookings.map(
-        (booking) =>
-          booking.guestEmail ||
-          booking.phone ||
-          booking.customerName
-      )
-    ).size;
-
-    return [
-      {
-        label: "Total events",
-        value: String(bookings.length),
-        tone:
-          "border-white/15 bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
-      },
-      {
-        label: "Confirmed",
-        value: String(confirmedCount),
-        tone:
-          "border-emerald-300/25 bg-emerald-400/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
-      },
-      {
-        label: "Billed invoices",
-        value: String(billedCount),
-        tone:
-          "border-violet-300/25 bg-violet-400/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
-      },
-      {
-        label: "Unique guests",
-        value: String(uniqueGuests),
-        tone:
-          "border-sky-300/25 bg-sky-400/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
-      },
-    ];
-  }, [bookings]);
-
-  const healthSnapshot = useMemo(() => {
-    const activeBookings = bookings.filter(
-      (booking) => !["Cancelled", "Refunded"].includes(booking.status)
-    );
-    const conversionBase = activeBookings.length || bookings.length || 1;
-    const confirmedOrBilled = bookings.filter((booking) =>
-      ["Confirmed", "Completed", "Billed"].includes(booking.status)
-    ).length;
-    const availableHalls = halls.filter(
-      (hall) => hall.status === "Available"
-    ).length;
-    const pendingDueAmount = bookings.reduce(
-      (sum, booking) => sum + (Number(booking.balanceDue) || 0),
-      0
-    );
-
-    return [
-      {
-        label: "Confirmation rate",
-        value: `${Math.round((confirmedOrBilled / conversionBase) * 100)}%`,
-        note: "Healthy mix of confirmed and billed events.",
-        tone:
-          "border-emerald-200 bg-emerald-50/80 text-emerald-900",
-        icon: FaCheckCircle,
-        iconTone: "text-emerald-600",
-      },
-      {
-        label: "Pending collection",
-        value: formatINR(pendingDueAmount),
-        note: "Track unsettled banquet balances before billing.",
-        tone:
-          "border-rose-200 bg-rose-50/80 text-rose-900",
-        icon: FaExclamationTriangle,
-        iconTone: "text-rose-600",
-      },
-      {
-        label: "Available halls",
-        value: `${availableHalls}/${halls.length || 0}`,
-        note: "Venue slots ready for the next reservation.",
-        tone:
-          "border-blue-200 bg-blue-50/80 text-blue-900",
-        icon: FaUsers,
-        iconTone: "text-blue-600",
-      },
-      {
-        label: "Live estimate",
-        value: formatINR(wizardTotals.grandTotal),
-        note: "Current quotation preview from the reservation form.",
-        tone:
-          "border-amber-200 bg-amber-50/80 text-amber-900",
-        icon: FaReceipt,
-        iconTone: "text-amber-600",
-      },
-    ];
-  }, [bookings, halls, wizardTotals.grandTotal]);
 
   const totalHallPages = useMemo(
     () => Math.max(1, Math.ceil(halls.length / hallsPerPage)),
@@ -2601,46 +2473,6 @@ const Banquet = () => {
       </div>
     );
   };
-
-  const activeGroupLabel = useMemo(
-    () => BANQUET_NAV_GROUPS.find((g) => g.id === openNavGroup)?.label || "Overview",
-    [openNavGroup]
-  );
-
-  const banqOverviewCards = [
-    {
-      label: "Total Events",
-      value: String(bookings.length),
-      icon: FaCalendarAlt,
-      iconTone: "bg-[#0B4F48] text-white",
-      valueTone: "text-[#0B4F48]",
-      meta: "",
-    },
-    {
-      label: "Confirmed",
-      value: String(bookings.filter((b) => b.status === "Confirmed").length),
-      icon: FaCheckCircle,
-      iconTone: "bg-[#0F6E64] text-white",
-      valueTone: "text-[#0F6E64]",
-      meta: "",
-    },
-    {
-      label: "Billed",
-      value: String(bookings.filter((b) => b.invoiceNo).length),
-      icon: FaReceipt,
-      iconTone: "bg-[#C8791A] text-white",
-      valueTone: "text-[#C8791A]",
-      meta: "",
-    },
-    {
-      label: "Available Halls",
-      value: `${halls.filter((h) => h.status === "Available").length}/${halls.length || 0}`,
-      icon: FaUsers,
-      iconTone: "bg-[#1E7A6E] text-white",
-      valueTone: "text-[#1E7A6E]",
-      meta: "Venue ready",
-    },
-  ];
 
   const todayLabel = useMemo(
     () =>

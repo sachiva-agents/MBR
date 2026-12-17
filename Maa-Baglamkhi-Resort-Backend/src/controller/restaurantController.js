@@ -53,6 +53,8 @@ const withEffectivePrice = (item) => {
       : price;
 
   return Object.assign({}, item, {
+    tax: item.tax_percent ?? item.tax,
+    availability_status: item.availability_status ?? item.status,
     effectivePrice,
     effective_price: effectivePrice,
   });
@@ -273,6 +275,31 @@ exports.deleteTable = async (req, res) => {
 
 /* ================= MENU ================= */
 
+async function menuCategoryId(category) {
+  const name = String(category || "Others").trim() || "Others";
+  const [[row]] = await db.query("SELECT id FROM menu_categories WHERE name=? ORDER BY id LIMIT 1",[name]);
+  if (row) return row.id;
+  const [created] = await db.query("INSERT INTO menu_categories (name) VALUES (?)",[name]);
+  return created.insertId;
+}
+
+let menuSchema;
+async function menuColumns() {
+  if (!menuSchema) menuSchema = (async () => {
+    const [rows] = await db.query("SHOW COLUMNS FROM menu_items");
+    const names = new Set(rows.map(row => row.Field));
+    for (const [name,type] of [["happy_hour_price","DECIMAL(10,2)"],["happy_hour_start","TIME"],["happy_hour_end","TIME"]]) {
+      if (!names.has(name)) {
+        try { await db.query("ALTER TABLE menu_items ADD COLUMN " + name + " " + type + " NULL"); }
+        catch (err) { if (err.code !== "ER_DUP_FIELDNAME") throw err; }
+      }
+    }
+    return { availability: names.has("availability_status") ? "availability_status" : "status",
+      taxColumn: names.has("tax_percent") ? "tax_percent" : "tax" };
+  })().catch(err=>{menuSchema=null;throw err});
+  return menuSchema;
+}
+
 exports.addMenuItem = async (req, res) => {
   const actor = getRequestActor(req);
   if (isWaiterActor(actor)) {
@@ -283,7 +310,7 @@ exports.addMenuItem = async (req, res) => {
     const name = req.body.name;
     const price = Number(req.body.price);
     const category = req.body.category || "Others";
-    const tax = Number(req.body.tax || 5);
+    const tax = Number(req.body.tax ?? 5);
     const description = req.body.description || null;
     const foodType = req.body.foodType || "Veg";
     const status = req.body.status || "Available";
@@ -313,9 +340,10 @@ exports.addMenuItem = async (req, res) => {
       );
     }
 
+    const {availability,taxColumn} = await menuColumns();
     const [result] = await db.query(
-      "INSERT INTO menu_items (name, price, category_id, image_url, description, food_type, availability_status, tax) VALUES (?,?,?,?,?,?,?,?)",
-      [name, price, 1, imageUrl, description, foodType, status, tax]
+      `INSERT INTO menu_items (name,price,category_id,image_url,description,food_type,${availability},${taxColumn},happy_hour_price,happy_hour_start,happy_hour_end) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [name,price,await menuCategoryId(category),imageUrl,description,foodType,status,tax,req.body.happyHourPrice || null,req.body.happyHourStart || null,req.body.happyHourEnd || null]
     );
     res.json({ id: result.insertId, name, price, category, imageUrl, message: "Menu item added" });
   } catch (err) {
@@ -326,7 +354,7 @@ exports.addMenuItem = async (req, res) => {
 
 exports.getMenuItems = async (req, res) => {
   try {
-    const [rows] = await db.query("SELECT * FROM menu_items ORDER BY category_id, name");
+    const [rows] = await db.query("SELECT m.*, c.name AS category FROM menu_items m LEFT JOIN menu_categories c ON c.id=m.category_id ORDER BY m.category_id, m.name");
 
     res.json(rows.map(withEffectivePrice));
   } catch (err) {
@@ -360,18 +388,20 @@ exports.updateMenuItem = async (req, res) => {
   }
 
   try {
+    const {availability,taxColumn} = await menuColumns();
     await db.query(
       `UPDATE menu_items
-       SET name=?, price=?, image_url=?, description=?, food_type=?, availability_status=?, tax=?, happy_hour_price=?, happy_hour_start=?, happy_hour_end=?
+       SET category_id=COALESCE(?,category_id), name=?, price=?, image_url=?, description=?, food_type=?, ${availability}=?, ${taxColumn}=?, happy_hour_price=?, happy_hour_start=?, happy_hour_end=?
        WHERE id=?`,
       [
+        req.body.category ? await menuCategoryId(req.body.category) : null,
         name,
         price,
         imageUrl || null,
         description || null,
         foodType || "Veg",
         status || "Available",
-        Number(tax || 5),
+        Number(tax ?? 5),
         happyHourPrice != null && happyHourPrice !== "" ? Number(happyHourPrice) : null,
         happyHourStart || null,
         happyHourEnd || null,
@@ -618,25 +648,7 @@ const mapInvoiceStatusToPaymentStatus = (status) => {
 // bills.payment_method is an enum; an unknown value throws "Data truncated"
 // and surfaces as a raw 500. Map to "other" instead of rejecting, matching the
 // column default's tolerance.
-const normalizePaymentMethod = (value) => {
-  const allowed = new Set(["cash", "card", "upi", "wallet", "net_banking", "credit", "other"]);
-  const aliases = {
-    upi: "upi",
-    "net banking": "net_banking",
-    netbanking: "net_banking",
-    netbank: "net_banking",
-    "online banking": "net_banking",
-    online: "net_banking",
-    "card payment": "card",
-    "credit card": "card",
-    "debit card": "card",
-    emi: "card",
-    swish: "other",
-  };
-  const s = String(value || "").toLowerCase().trim();
-  if (!s) return null;
-  return allowed.has(aliases[s] || s) ? (aliases[s] || s) : "other";
-};
+const normalizePaymentMethod = require("../utils/restaurantPaymentMethod");
 
 const createRestaurantBill = async (data) => {
   const conn = await db.getConnection();

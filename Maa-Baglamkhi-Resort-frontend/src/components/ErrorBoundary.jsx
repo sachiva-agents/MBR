@@ -43,9 +43,9 @@ export default class ErrorBoundary extends Component {
               background: "#f8fafc",
               cursor: "pointer",
             }}
-            onClick={() => this.setState({ error: null })}
+            onClick={() => window.location.reload()}
           >
-            Try again
+            Reload page
           </button>
         </div>
       );

@@ -1,3 +1,4 @@
+import { isReadyForBooking } from "../utils/roomStatus";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FaBed,
@@ -43,12 +44,12 @@ const ReceptionDashboard = () => {
      ]);
 
       const [bookingsRes, roomsRes] = results;
-      setBookings(bookingsRes.status === "fulfilled" ? bookingsRes.value.data || [] : []);
-      setRooms(roomsRes.status === "fulfilled" ? roomsRes.value.data || [] : []);
+      if (bookingsRes.status === "fulfilled") setBookings(bookingsRes.value.data || []);
+      if (roomsRes.status === "fulfilled") setRooms(roomsRes.value.data || []);
 
-      if (bookingsRes.status !== "fulfilled" && roomsRes.status !== "fulfilled") {
-        setError("Reception dashboard data could not be loaded.");
-      }
+      const sources = ["bookings","rooms"];
+      const missing = sources.filter((_, i) => results[i].status === "rejected");
+      setError(missing.length ? "Could not refresh " + missing.join(", ") + ". Figures may be incomplete." : "");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -62,15 +63,13 @@ const ReceptionDashboard = () => {
 
   const stats = useMemo(() => {
     const today = localDateISO();
-    const arrivals = bookings.filter((item) => String(item.checkIn || item.check_in || "").slice(0, 10) === today).length;
-    const departures = bookings.filter((item) => String(item.checkOut || item.check_out || "").slice(0, 10) === today).length;
+    const active = bookings.filter(item => !/cancel|checked[ _-]?out|no[ _-]?show/i.test(item.bookingStatus || item.booking_status || item.status || ""));
+    const arrivals = active.filter((item) => String(item.checkIn || item.check_in || "").slice(0, 10) === today).length;
+    const departures = active.filter((item) => String(item.checkOut || item.check_out || "").slice(0, 10) === today).length;
     const pendingBookings = bookings.filter((item) =>
       String(item.bookingStatus || item.booking_status || item.status || "").toLowerCase().includes("pending")
     ).length;
-    const availableRooms = rooms.filter((item) => {
-      const status = String(item.status || item.housekeepingLabel || "").toLowerCase();
-      return status.includes("clean") || status.includes("vacant");
-    }).length;
+    const availableRooms = rooms.filter(isReadyForBooking).length;
 
     return [
       {
@@ -153,7 +152,7 @@ const ReceptionDashboard = () => {
   return (
     <RoleDashboardShell
       badge="Reception Hub"
-      title="Reception dashboard for live guest movement"
+      title="Arrivals and departures"
       description="Monitor arrivals, departures, room readiness, and essential front-desk operations from one streamlined dashboard."
       stats={stats}
       quickActions={[
@@ -165,6 +164,7 @@ const ReceptionDashboard = () => {
       ]}
       insights={insights}
       table={table}
+      onRefresh={load}
       loading={loading}
       error={error}
     />

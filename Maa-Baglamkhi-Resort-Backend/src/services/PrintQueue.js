@@ -126,10 +126,11 @@ class PrintQueue {
     this.logger(`Processing job: ${job.job_id} type=${job.print_type}`);
 
     // Mark as processing
-    await db.query(
-      `UPDATE print_queue SET status = 'processing', processed_at = NOW() WHERE id = ?`,
+    const [claim] = await db.query(
+      "UPDATE print_queue SET status='processing', processed_at=NOW() WHERE id=? AND status='queued'",
       [job.id],
     );
+    if (!claim.affectedRows) return;
 
     try {
       // ── HAG-13 graceful degradation ─────────────────────────────────────

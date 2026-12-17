@@ -71,10 +71,11 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
   const [hoveredItem, setHoveredItem] = useState(null);
   const [hoveredControl, setHoveredControl] = useState(null);
   const [expandedItem, setExpandedItem] = useState(null);
-  const readyOrdersCount = useReadyOrdersCount();
+
 
   const session = useContext(SessionContext);
   const role = normalizeRole(session?.role || localStorage.getItem("role"));
+  const { count: readyOrdersCount } = useReadyOrdersCount(role === "waiter");
   const unreadNotificationCount = role === "waiter" ? readyOrdersCount : 0;
 
   const clearHoveredStates = () => {

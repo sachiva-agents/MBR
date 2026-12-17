@@ -76,11 +76,6 @@ const normalizePaymentMode = (value) => {
   return text;
 };
 
-const normalizeReconciliationStatus = (value) =>
-  String(value || "")
-    .trim()
-    .toLowerCase();
-
 const getInvoicePaymentMode = (invoice) =>
   normalizePaymentMode(
     invoice.paymentMode ||
@@ -605,8 +600,8 @@ const Accounts = () => {
     payrollTotal: 0,
     profitCenters: [],
   });
-  const [bankLedger, setBankLedger] = useState([]);
-  const [reconciliationSummary, setReconciliationSummary] = useState({
+  const [, setBankLedger] = useState([]);
+  const [, setReconciliationSummary] = useState({
     totalBankIn: 0,
     totalBankOut: 0,
     matchedAmount: 0,
@@ -618,7 +613,7 @@ const Accounts = () => {
     partialItems: 0,
     matchedItems: 0,
   });
-  const [reconciliationItems, setReconciliationItems] = useState([]);
+  const [, setReconciliationItems] = useState([]);
   const [pettyCashEntries, setPettyCashEntries] = useState([]);
   const [gstReturns, setGstReturns] = useState([]);
   const [vendorPayments, setVendorPayments] = useState([]);
@@ -636,10 +631,10 @@ const Accounts = () => {
   const [showEdit, setShowEdit] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [editingRecord, setEditingRecord] = useState(null);
-  const [selectedBillingSource, setSelectedBillingSource] = useState("all");
-  const [selectedInvoiceRoom, setSelectedInvoiceRoom] = useState("all");
-  const [selectedRestaurantTable, setSelectedRestaurantTable] = useState("all");
-  const [selectedBanquetHall, setSelectedBanquetHall] = useState("all");
+  const [selectedBillingSource] = useState("all");
+  const [selectedInvoiceRoom] = useState("all");
+  const [selectedRestaurantTable] = useState("all");
+  const [selectedBanquetHall] = useState("all");
   const [selectedPaymentMode, setSelectedPaymentMode] = useState("all");
   const [nameSearch, setNameSearch] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("all");
@@ -649,14 +644,13 @@ const Accounts = () => {
   const [groupMode, setGroupMode] = useState("name");
   const [transactionPage, setTransactionPage] = useState(1);
   const [billingPage, setBillingPage] = useState(1);
-  const [bankLedgerStatusFilter, setBankLedgerStatusFilter] = useState("all");
-  const [selectedReconciliationSource, setSelectedReconciliationSource] = useState("all");
-  const [selectedReconciliationMatch, setSelectedReconciliationMatch] = useState("all");
+  const [selectedReconciliationSource] = useState("all");
+  const [selectedReconciliationMatch] = useState("all");
   const [expandedGroups, setExpandedGroups] = useState({});
 
   const [toast, setToast] = useState(null);
-  const [updateLoading, setUpdateLoading] = useState(false);
-  const [deleteLoadingId, setDeleteLoadingId] = useState(null);
+  const [, setUpdateLoading] = useState(false);
+  const [, setDeleteLoadingId] = useState(null);
   const [summaryError, setSummaryError] = useState(false);
 
   const refreshTimerRef = useRef(null);
@@ -1177,7 +1171,7 @@ const Accounts = () => {
         .filter((bill) => {
           const billCustomer = String(bill.customerName || bill.customer_name || "").toLowerCase();
           const billMobile = String(bill.mobile || "").toLowerCase();
-          const billRef = String(bill.reference || bill.id || "").toLowerCase();
+
           if (groupMobiles.size > 0 && billMobile && groupMobiles.has(billMobile)) return true;
           if (groupNames.size > 0 && billCustomer && groupNames.has(billCustomer)) return true;
           // Match by description containing booking number or customer name
@@ -1215,32 +1209,14 @@ const Accounts = () => {
     // Calculate totals including all sources
     const totalCredit = allItems.reduce((s, i) => s + i.credit, 0);
     const totalDebit = allItems.reduce((s, i) => s + i.debit, 0);
-    const totalDiscount = paymentItems.reduce((s, i) => s + i.discount, 0);
+
     const netBalance = totalCredit - totalDebit;
 
     const hotelTotal = hotelBillingItems.reduce((s, i) => s + i.amount, 0);
     const restaurantTotal = restaurantBillingItems.reduce((s, i) => s + i.amount, 0);
 
     // Build table rows
-    const rows = allItems
-      .map(
-        (item) => `
-        <tr>
-          <td>${escapeHtml(item.date)}</td>
-          <td>${escapeHtml(item.description)}</td>
-          <td>${escapeHtml(item.narration)}</td>
-          <td>${escapeHtml(item.mode)}</td>
-          <td style="text-align:right">${item.type === "Income" ? formatINR(item.amount) : "-"}</td>
-          <td style="text-align:right">${item.type === "Expense" ? formatINR(item.amount) : "-"}</td>
-          <td style="text-align:right">${item.discount > 0 ? `-${formatINR(item.discount)}` : "-"}</td>
-          <td>${escapeHtml(item.status || "-")}</td>
-          <td style="font-size:10px;color:#6b7280;">${escapeHtml(item.source)}</td>
-        </tr>
-      `,
-      )
-      .join("");
 
-    const emptyMsg = allItems.length === 0 ? `<tr><td colspan="9" style="text-align:center;padding:24px;color:#9ca3af;">No transactions found</td></tr>` : "";
 
     const html = `
       <!DOCTYPE html>
@@ -1604,9 +1580,6 @@ const Accounts = () => {
     }
   };
 
-  const handleCreateBankLedger = (form) =>
-    createModuleEntry("/accounts/bank-ledger", form);
-
   const handleCreatePettyCash = (form) =>
     createModuleEntry("/accounts/petty-cash", form);
 
@@ -1654,8 +1627,13 @@ const Accounts = () => {
     try {
       let payload = base;
       if (form.qrImageFile) {
-        const buf = Buffer.from(await form.qrImageFile.arrayBuffer());
-        payload = { ...base, qrImageBase64: `data:${form.qrImageFile.type || "image/png"};base64,${buf.toString("base64")}` };
+        const qrImageBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(form.qrImageFile);
+        });
+        payload = { ...base, qrImageBase64 };
       }
       if (method === "post") {
         await API.post("/accounts/payment-settings", payload);
@@ -1683,30 +1661,6 @@ const Accounts = () => {
     } catch (error) {
       console.error("Error deleting payment setting", error);
       showToast(failMessage(error, "Payment setting delete failed."), "error");
-      return false;
-    }
-  };
-
-  const handleLinkBankLedger = async (payload) => {
-    try {
-      await API.post("/accounts/reconciliation/match", payload);
-      await refreshAccountsData();
-      return true;
-    } catch (error) {
-      console.error("Error linking bank ledger", error);
-      showToast(failMessage(error, "Bank ledger link failed."), "error");
-      return false;
-    }
-  };
-
-  const handleUnlinkBankLedger = async (payload) => {
-    try {
-      await API.post("/accounts/reconciliation/unmatch", payload);
-      await refreshAccountsData();
-      return true;
-    } catch (error) {
-      console.error("Error unlinking bank ledger", error);
-      showToast(failMessage(error, "Bank ledger unlink failed."), "error");
       return false;
     }
   };
@@ -1971,30 +1925,12 @@ const Accounts = () => {
     accountsModuleConfigs.find((module) => module.key === activeAccountsModule) ||
     accountsModuleConfigs[0];
   const paymentModeOptions = ["all", "Cash", "UPI", "Card", "Bank Transfer", "Cheque"];
-  const billingSourceOptions = [
-    { value: "all", label: "All Sources" },
-    { value: "hotel", label: "Hotel" },
-    { value: "restaurant", label: "Restaurant" },
-    { value: "banquet", label: "Banquet" },
-  ];
+
   const filteredRecords =
     selectedPaymentMode === "all"
       ? records
       : records.filter((record) => normalizePaymentMode(record.paymentMode) === selectedPaymentMode);
-  const roomFilterOptions = Array.from(
-    new Set(
-      [
-        ...customerInvoices.map((invoice) => getInvoiceRoomValue(invoice)),
-        ...hotelBookings.map((booking) => getHotelBookingRoomValue(booking)),
-      ].filter(Boolean),
-    ),
-  ).sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
-  const restaurantTableOptions = Array.from(
-    new Set(restaurantBills.map((bill) => getRestaurantBillTableValue(bill)).filter(Boolean)),
-  ).sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
-  const banquetHallOptions = Array.from(
-    new Set(banquetBookings.map((booking) => getBanquetHallValue(booking)).filter(Boolean)),
-  ).sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+
   const roomFilteredInvoices =
     selectedInvoiceRoom === "all"
       ? customerInvoices
@@ -2075,37 +2011,7 @@ const Accounts = () => {
     filteredHotelTotals.roomAmount += total;
     filteredHotelTotals.finalAmount += total;
   });
-  const filteredRestaurantBillTotals = filteredRestaurantBills.reduce(
-    (acc, bill) => {
-      const total = toNumber(bill.total);
-      acc.restaurantAmount += total;
-      acc.finalAmount += total;
-      return acc;
-    },
-    { roomAmount: 0, restaurantAmount: 0, finalAmount: 0 },
-  );
-  const filteredBanquetTotals = filteredBanquetBookings.reduce(
-    (acc, booking) => {
-      const total = toNumber(
-        booking.grandTotal || booking.grand_total || booking.totalAmount || booking.total_amount,
-      );
-      acc.banquetAmount += total;
-      acc.finalAmount += total;
-      return acc;
-    },
-    { banquetAmount: 0, finalAmount: 0 },
-  );
-  const filteredBillingTotals = {
-    roomAmount: showHotelSource ? filteredHotelTotals.roomAmount : 0,
-    restaurantAmount:
-      (showHotelSource ? filteredHotelTotals.restaurantAmount : 0) +
-      (showRestaurantSource ? filteredRestaurantBillTotals.restaurantAmount : 0),
-    banquetAmount: showBanquetSource ? filteredBanquetTotals.banquetAmount : 0,
-    finalAmount:
-      (showHotelSource ? filteredHotelTotals.finalAmount : 0) +
-      (showRestaurantSource ? filteredRestaurantBillTotals.finalAmount : 0) +
-      (showBanquetSource ? filteredBanquetTotals.finalAmount : 0),
-  };
+
   const combinedBillingRecords = [
     ...visibleHotelInvoices.map((invoice) => ({
       id: `hotel-${invoice.id}`,
@@ -2375,14 +2281,6 @@ const Accounts = () => {
     return null;
   };
 
-  const getGroupCustomerNarration = (group) => {
-    if (!group?.records?.length) return null;
-    for (const r of group.records) {
-      if (r.narration) return r.narration;
-    }
-    return null;
-  };
-
   // Distinct notes across a group's records — used to keep every note visible
   // on the collapsed group summary row instead of only the first one.
   const getGroupNarrations = (group) => {
@@ -2445,20 +2343,6 @@ const Accounts = () => {
       return a.key.localeCompare(b.key, undefined, { sensitivity: 'base' });
     });
   }, [records, groupMode]);
-
-  const expandAllGroups = () => {
-    const allKeys = groupedTransactions.map((g) => g.key);
-    const next = {};
-    allKeys.forEach((k) => { next[k] = true; });
-    setExpandedGroups(next);
-  };
-
-  const collapseAllGroups = () => {
-    setExpandedGroups({});
-  };
-
-  const allExpanded = groupedTransactions.length > 0 && groupedTransactions.every((g) => expandedGroups[g.key]);
-
 
   const filteredGroupedTransactions = useMemo(() => {
     // Both the payment-mode and the department filters are per-record; apply

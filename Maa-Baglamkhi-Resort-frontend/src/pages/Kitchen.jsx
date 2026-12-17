@@ -43,15 +43,6 @@ const toMillis = (value) => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 
-const formatClock = (value) => {
-  const parsed = toMillis(value);
-  if (!parsed) return "--";
-  return new Date(parsed).toLocaleTimeString("en-IN", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-};
-
 const getRemainingMinutes = (order) => {
   const dueAt = toMillis(order.expectedReadyAt);
   if (!dueAt) return null;
@@ -879,11 +870,11 @@ const Kitchen = () => {
                             <WaiterAssignmentCard
                               order={order}
                               onAssigned={(id, data) => {
-                                global.io?.emit("room-service-waiter-assigned", { kitchenOrderId: id });
+                                showNotice("success", "Assigned to " + data.waiterName);
                               }}
                               onDelivered={(id, data) => {
                                 fetchOrders();
-                                showNotice("success", "Delivery confirmed. Charge posted to guest folio.");
+                                showNotice("success", "Delivery confirmed.");
                               }}
                             />
                           ) : null}

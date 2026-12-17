@@ -174,14 +174,20 @@ exports.getOrders = async (req, res) => {
       console.error("kitchen sync error (non-fatal):", syncErr.message);
     }
     const params = [];
+    const selectOrders = `SELECT k.*, d.id AS assignment_id, d.delivery_eta_minutes,
+      d.waiter_name AS assigned_waiter FROM kitchen_orders k
+      LEFT JOIN room_service_orders d ON d.id = (
+        SELECT MAX(a.id) FROM room_service_orders a
+        WHERE a.token_id=k.id AND a.status='assigned' AND k.entity_type='Room'
+      )`;
     let sql = req.query.dashboard === "today"
-      ? "SELECT * FROM kitchen_orders WHERE (COALESCE(token_status,'Active') != 'Closed' OR created_at >= CURRENT_DATE)"
-      : "SELECT * FROM kitchen_orders WHERE COALESCE(token_status,'Active') != 'Closed'";
+      ? selectOrders + " WHERE (COALESCE(token_status,'Active') != 'Closed' OR k.created_at >= CURRENT_DATE)"
+      : selectOrders + " WHERE COALESCE(token_status,'Active') != 'Closed'";
     if (isWaiterActor(actor) && actor.name) {
-      sql += " AND LOWER(COALESCE(waiter_name, '')) = LOWER(?)";
+      sql += " AND LOWER(COALESCE(k.waiter_name, '')) = LOWER(?)";
       params.push(actor.name);
     }
-    sql += " ORDER BY created_at DESC";
+    sql += " ORDER BY k.created_at DESC";
     const [rows] = await db.query(sql, params);
     res.json(rows.map(normalizeOrder));
   } catch (err) {
@@ -319,7 +325,7 @@ exports.cancelOrder = async (req, res) => {
 
   const { id } = req.params;
   try {
-    const result = await db.query("UPDATE kitchen_orders SET status = 'Cancelled' WHERE id = ?", [id]);
+    const [result] = await db.query("UPDATE kitchen_orders SET status = 'Cancelled' WHERE id = ?", [id]);
     if (!result.affectedRows) {
       return res.status(404).json({ message: "Kitchen order not found" });
     }

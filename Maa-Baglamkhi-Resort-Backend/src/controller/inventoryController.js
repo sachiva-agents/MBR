@@ -121,7 +121,7 @@ const findInventoryItem = async (connection, itemId, itemName) => {
 };
 
 const getInventoryStock = async (connection, itemId) => {
-  const rows = await queryWithConnection(connection, "SELECT stock FROM inventory WHERE id = ? LIMIT 1", [itemId]);
+  const rows = await queryWithConnection(connection, "SELECT stock FROM inventory WHERE id = ? LIMIT 1 FOR UPDATE", [itemId]);
   return Number(rows?.[0]?.stock || 0);
 };
 
@@ -588,6 +588,9 @@ exports.createItem = async (req, res) => {
   try {
     await ensureSchema();
     const data = { ...req.body, createdBy: req.user?.username || "system" };
+    if ([data.stock, data.price, data.reorderPoint].some(v => v != null && (!Number.isFinite(Number(v)) || Number(v) < 0))) {
+      return res.status(400).json({ message: "Stock, price and reorder point must be non-negative" });
+    }
     if (!data.name) {
       return res.status(400).json({ message: "Name is required" });
     }
@@ -693,6 +696,9 @@ exports.updateItem = async (req, res) => {
     if (present.length === 0) {
       return res.status(400).json({ message: "Nothing to update." });
     }
+    if ([data.stock, data.price, data.reorderPoint].some(v => v != null && (!Number.isFinite(Number(v)) || Number(v) < 0))) {
+      return res.status(400).json({ message: "Stock, price and reorder point must be non-negative" });
+    }
     const has = (k) => req.body[k] !== undefined;
 
     await ensureSchema();
@@ -703,7 +709,7 @@ exports.updateItem = async (req, res) => {
       const existingRows = await queryWithConnection(
         connection,
         `SELECT id, name, stock, unit, price, branch, category, subcategory, reorder_point, expiry
-         FROM inventory WHERE id = ? LIMIT 1`,
+         FROM inventory WHERE id = ? LIMIT 1 FOR UPDATE`,
         [req.params.id],
       );
       const existing = existingRows[0];
@@ -1182,6 +1188,10 @@ exports.deletePurchaseOrder = async (req, res) => {
 exports.createVendorInward = async (req, res) => {
   try {
     const data = { ...req.body, createdBy: req.user?.username || "system" };
+    data.receivedDate ||= new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    if (!normalizeDateOnly(data.receivedDate) || [data.rate, data.amount].some(value => value != null && (!Number.isFinite(Number(value)) || Number(value) < 0))) {
+      return res.status(400).json({ message: "Invalid purchase date, rate or amount" });
+    }
     if (!data.itemName || normalizeNumber(data.quantityReceived) <= 0) {
       return res.status(400).json({ message: "itemName and quantityReceived > 0 are required." });
     }
@@ -1307,7 +1317,7 @@ exports.getVendorInwards = async (req, res) => {
 exports.updateVendorInward = async (req, res) => {
   try {
     const data = { ...req.body, createdBy: req.user?.username || "system" };
-    if (!data.itemName && !data.quantityReceived && !data.vendorName) {
+    if (!Object.keys(req.body || {}).length) {
       return res.status(400).json({ message: "Nothing to update." });
     }
 
@@ -1318,7 +1328,7 @@ exports.updateVendorInward = async (req, res) => {
 
       const existingRows = await queryWithConnection(
         connection,
-        "SELECT * FROM inventory_vendor_inwards WHERE id = ? LIMIT 1",
+        "SELECT * FROM inventory_vendor_inwards WHERE id = ? LIMIT 1 FOR UPDATE",
         [req.params.id],
       );
       const existing = existingRows[0];
@@ -1328,24 +1338,30 @@ exports.updateVendorInward = async (req, res) => {
         throw error;
       }
 
-      if (Number(existing.stock_updated || 0) && existing.item_id) {
-        await queryWithConnection(connection, "UPDATE inventory SET stock = stock - ? WHERE id = ?", [
-          normalizeNumber(existing.quantity_received),
-          existing.item_id,
-        ]);
+      const quantityReceived = Number(data.quantityReceived ?? existing.quantity_received);
+      const rate = Number(data.rate ?? existing.rate);
+      const changed = data.quantityReceived != null || data.rate != null;
+      const amount = Number(data.amount ?? (changed ? quantityReceived * rate : existing.amount));
+      if (![quantityReceived,rate,amount].every(Number.isFinite) || quantityReceived <= 0 || rate < 0 || amount < 0) {
+        await rollbackTransaction(connection);
+        return res.status(400).json({ message: "Invalid quantity, rate or amount" });
       }
-
-      const quantityReceived = normalizeNumber(data.quantityReceived);
-      const rate = normalizeNumber(data.rate);
-      const amount = normalizeNumber(data.amount, quantityReceived > 0 && rate > 0 ? quantityReceived * rate : 0);
       const matchedItem = await findInventoryItem(connection, data.itemId || existing.item_id, data.itemName || existing.item_name);
-      const stockUpdated = matchedItem && quantityReceived > 0 ? 1 : 0;
-
+      const stockUpdated = matchedItem ? 1 : 0;
+      const previousId = Number(existing.stock_updated) ? Number(existing.item_id) : null;
+      const deltas = new Map();
+      if (previousId) deltas.set(previousId, -Number(existing.quantity_received));
+      if (matchedItem) deltas.set(matchedItem.id, (deltas.get(matchedItem.id) || 0) + quantityReceived);
       let balanceAfter = null;
-      if (stockUpdated) {
-        await queryWithConnection(connection, "UPDATE inventory SET stock = stock + ? WHERE id = ?", [quantityReceived, matchedItem.id]);
-        await syncInventoryExpiryFromInwards(connection, matchedItem.id);
-        balanceAfter = await getInventoryStock(connection, matchedItem.id);
+      for (const id of [...deltas.keys()].sort((a,b) => a-b)) {
+        const current = await getInventoryStock(connection,id);
+        const next = Math.round((current + deltas.get(id))*100)/100;
+        if (next < 0) {
+          await rollbackTransaction(connection);
+          return res.status(409).json({ message: "Stock from this receipt has already been used" });
+        }
+        await connection.query("UPDATE inventory SET stock=? WHERE id=?", [next,id]);
+        if (id === matchedItem?.id) balanceAfter = next;
       }
 
       await queryWithConnection(
@@ -1418,7 +1434,7 @@ exports.deleteVendorInward = async (req, res) => {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_vendor_inwards WHERE id = ? LIMIT 1", [req.params.id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_vendor_inwards WHERE id = ? LIMIT 1 FOR UPDATE", [req.params.id]);
       const existing = rows[0];
       if (!existing) {
         const error = new Error("Vendor inward not found.");
@@ -1427,14 +1443,15 @@ exports.deleteVendorInward = async (req, res) => {
       }
 
       if (Number(existing.stock_updated || 0) && existing.item_id) {
-        await queryWithConnection(connection, "UPDATE inventory SET stock = stock - ? WHERE id = ?", [
-          normalizeNumber(existing.quantity_received),
-          existing.item_id,
-        ]);
-        await syncInventoryExpiryFromInwards(connection, existing.item_id);
+        const [result] = await connection.query("UPDATE inventory SET stock=stock-? WHERE id=? AND stock>=?",
+          [existing.quantity_received,existing.item_id,existing.quantity_received]);
+        if (!result.affectedRows) {
+          await rollbackTransaction(connection);
+          return res.status(409).json({ message: "Stock from this receipt has already been used" });
+        }
       }
-
-      await queryWithConnection(connection, "DELETE FROM inventory_vendor_inwards WHERE id = ?", [req.params.id]);
+      await connection.query("DELETE FROM inventory_vendor_inwards WHERE id = ?", [req.params.id]);
+      if (existing.item_id) await syncInventoryExpiryFromInwards(connection,existing.item_id);
       await queryWithConnection(connection, "DELETE FROM inventory_stock_ledger WHERE reference_type = 'vendor_inward' AND reference_id = ?", [req.params.id]);
       await commitTransaction(connection);
       res.json({ message: "Vendor inward deleted." });
@@ -2349,5 +2366,101 @@ exports.deleteTransfer = async (req, res) => {
     }
   } catch (error) {
     res.status(500).json({ message: "Failed to prepare inventory schema.", error });
+  }
+};
+
+// Both the original stock list and the location/batch list are in use.
+// An explicit stockId always identifies one location/batch, never a legacy item.
+const stockRows = `
+  SELECT NULL AS stockId, i.id, i.id AS itemId, i.name AS itemName, i.category,
+         i.stock AS quantity, i.stock, i.reorder_point AS reorderLevel,
+         DATE_FORMAT(i.expiry,'%Y-%m-%d') AS expiryDate, i.branch AS store,
+         i.unit, i.price, 'raw' AS type, ROUND(i.stock*i.price,2) AS stockValue
+    FROM inventory i
+  UNION ALL
+  SELECT s.id, i.id, i.id, i.name, c.name, s.quantity, s.quantity, i.reorder_level,
+         DATE_FORMAT(s.expiry_date,'%Y-%m-%d'), l.name, u.abbreviation,
+         COALESCE(s.unit_cost,i.unit_cost,0), IF(i.is_perishable,'menu','raw'),
+         ROUND(s.quantity*COALESCE(s.unit_cost,i.unit_cost,0),2)
+    FROM inventory_stock s JOIN inventory_items i ON i.id=s.inventory_item_id
+    LEFT JOIN inventory_locations l ON l.id=s.location_id
+    LEFT JOIN inventory_categories c ON c.id=i.category_id
+    LEFT JOIN inventory_units u ON u.id=i.unit_id`;
+
+const inventoryQueries = {
+  categories: "SELECT id,name FROM inventory_categories WHERE is_active=1 UNION ALL SELECT NULL,category FROM inventory WHERE category<>'' GROUP BY category",
+  vendors: "SELECT id,name FROM inventory_vendors WHERE is_active=1 UNION ALL SELECT NULL,vendor_name FROM inventory_vendor_inwards WHERE vendor_name<>'' GROUP BY vendor_name",
+  stores: "SELECT id,name FROM inventory_locations WHERE is_active=1 UNION ALL SELECT NULL,branch FROM inventory WHERE branch<>'' GROUP BY branch",
+  stock: stockRows + " ORDER BY itemName, store",
+  stats: `SELECT COUNT(*) AS totalItems, COALESCE(SUM(quantity<=reorderLevel),0) AS lowStockCount,
+                 COALESCE(SUM(stockValue),0) AS totalValue FROM (${stockRows}) balances`,
+  vendorSpend: "SELECT vendor_name AS vendorName, COUNT(*) AS receipts, SUM(amount) AS totalAmount FROM inventory_vendor_inwards GROUP BY vendor_name ORDER BY totalAmount DESC",
+  expiry: `SELECT * FROM (${stockRows}) balances WHERE expiryDate IS NOT NULL AND quantity>0 ORDER BY expiryDate`,
+  consumption: `SELECT item_id AS itemId, item_name AS itemName, unit, SUM(quantity) AS quantity, SUM(amount) AS amount
+    FROM inventory_stock_ledger WHERE direction='OUT' AND reference_type NOT LIKE '%transfer%'
+    GROUP BY item_id,item_name,unit ORDER BY item_name`,
+};
+
+exports.inventoryRead = key => async (_req, res) => {
+  await ensureSchema();
+  const [rows] = await db.query(inventoryQueries[key]);
+  if (key === "stats") {
+    const { totalItems, lowStockCount, totalValue } = rows[0];
+    return res.json({ totalItems: Number(totalItems), lowStockCount: Number(lowStockCount), totalValue: Number(totalValue) });
+  }
+  for (const row of rows) {
+    for (const field of ["quantity","stock","reorderLevel","price","stockValue","amount","totalAmount"]) {
+      if (row[field] != null) row[field] = Number(row[field]);
+    }
+  }
+  res.json(rows);
+};
+
+exports.adjustStock = async (req, res) => {
+  const { stockId, itemId, quantity, remarks } = req.body || {};
+  const batch = stockId != null;
+  const id = Number(batch ? stockId : itemId);
+  const action = String(req.body?.direction || req.body?.action || "").trim().toUpperCase();
+  const direction = ({ IN:"IN", ADD:"IN", OUT:"OUT", REMOVE:"OUT" })[action];
+  if (!Number.isSafeInteger(id) || id <= 0 || !direction ||
+      !/^\d+(?:\.\d{1,2})?$/.test(String(quantity)) || Number(quantity) <= 0 || Number(quantity) > 99999999.99) {
+    return res.status(400).json({ message: "Supply itemId or stockId, IN or OUT, and a positive quantity with up to two decimals." });
+  }
+  await ensureSchema();
+  const conn = await getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(batch
+      ? `SELECT i.id,i.name,s.quantity AS stock,COALESCE(s.unit_cost,i.unit_cost,0) AS price,
+                u.abbreviation AS unit,l.name AS branch
+           FROM inventory_stock s JOIN inventory_items i ON i.id=s.inventory_item_id
+           LEFT JOIN inventory_locations l ON l.id=s.location_id
+           LEFT JOIN inventory_units u ON u.id=i.unit_id WHERE s.id=? FOR UPDATE`
+      : "SELECT id,name,stock,price,unit,branch FROM inventory WHERE id=? FOR UPDATE", [id]);
+    const item = rows[0];
+    if (!item || (batch && itemId != null && Number(itemId) !== Number(item.id))) {
+      await conn.rollback();
+      return res.status(404).json({ message: "Stock record not found" });
+    }
+    const delta = Math.round(Number(quantity)*1000) * (direction === "IN" ? 1 : -1);
+    const balance = (Math.round(Number(item.stock)*1000) + delta) / 1000;
+    if (balance < 0) {
+      await conn.rollback();
+      return res.status(409).json({ message: "Insufficient stock" });
+    }
+    await conn.query(batch ? "UPDATE inventory_stock SET quantity=? WHERE id=?" :
+      "UPDATE inventory SET stock=? WHERE id=?", [balance,id]);
+    await writeLedgerEntry(conn, {
+      itemId:item.id, itemName:item.name, referenceType:batch ? "Batch adjustment" : "Stock adjustment",
+      referenceId:id, direction, quantity, unit:item.unit, rate:item.price, amount:Number(quantity)*Number(item.price),
+      balanceAfter:balance, locationName:item.branch, remarks, entryDate:new Date().toISOString().slice(0,10)
+    });
+    await conn.commit();
+    res.json({ itemId:item.id, stockId:batch ? id : null, stock:balance });
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
   }
 };

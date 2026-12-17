@@ -18,9 +18,6 @@ import API from "../api";
 
 const User = () => {
 
-
-
-
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -41,7 +38,7 @@ const User = () => {
   const [isUpdatingUser, setIsUpdatingUser] = useState(false);
 
   const [currentUserRole, setIsCurrentUserRole] = useState("");
-  const [loggedInEmail, setLoggedInEmail] = useState("");
+  const [, setLoggedInEmail] = useState("");
 
   useEffect(() => {
     const fetchMe = async () => {
@@ -308,14 +305,6 @@ const User = () => {
     }
   }, [page, totalPages]);
 
-
-
-
-
-
-
-  
-
   const roleCount = useMemo(
     () =>
       new Set(
@@ -384,7 +373,7 @@ const User = () => {
                 <h1 className="break-words text-[26px] leading-tight text-white sm:text-[32px] md:text-[36px] lg:text-[40px] sm:leading-[1.15] font-black">
                   User management made cleaner and faster
                 </h1>
-                
+
               </div>
               <div className="flex flex-wrap gap-3 pt-1">
                 <button
@@ -437,7 +426,7 @@ const User = () => {
                 <h2 className="mt-2 break-words text-xl sm:text-2xl md:text-[28px] lg:text-[34px] font-black leading-tight text-blue-900">
                   Search and Manage staff
                 </h2>
-                
+
               </div>
               <button
                 type="button"

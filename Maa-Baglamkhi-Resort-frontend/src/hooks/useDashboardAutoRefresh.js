@@ -5,17 +5,19 @@ export default function useDashboardAutoRefresh(refresh, intervalMs = 30000) {
     if (typeof refresh !== "function") return undefined;
     let lastRefreshTime = 0;
 
-    const runRefresh = () => {
-      Promise.resolve(refresh(true)).catch((error) => {
-        console.error("Dashboard refresh failed", error);
-      });
-    };
-
-    const throttledRefresh = () => {
+    let running = false;
+    const throttledRefresh = async () => {
       const now = Date.now();
-      if (now - lastRefreshTime < 1000) return;
+      if (document.hidden || running || now - lastRefreshTime < 1000) return;
       lastRefreshTime = now;
-      runRefresh();
+      running = true;
+      try {
+        await refresh(true);
+      } catch (error) {
+        console.error("Dashboard refresh failed", error);
+      } finally {
+        running = false;
+      }
     };
 
     const handleVisibilityChange = () => {
@@ -24,7 +26,7 @@ export default function useDashboardAutoRefresh(refresh, intervalMs = 30000) {
       }
     };
 
-    const intervalId = globalThis.setInterval(runRefresh, intervalMs);
+    const intervalId = globalThis.setInterval(throttledRefresh, intervalMs);
     globalThis.addEventListener("focus", throttledRefresh);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 

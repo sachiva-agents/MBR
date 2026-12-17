@@ -73,7 +73,7 @@ function PaginationBar({ current, total, pages, onPageChange, shownFrom, shownTo
         >
           Previous
         </button>
-        {pages.map((item, idx) =>
+        {pages.map((item) =>
           item === "start-ellipsis" || item === "end-ellipsis" ? (
             <span key={item} className="px-1 text-[13px] text-slate-400">…</span>
           ) : (

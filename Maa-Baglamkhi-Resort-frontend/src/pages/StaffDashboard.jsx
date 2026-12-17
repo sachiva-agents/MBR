@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { SessionContext } from "../components/ProtectedRoute";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FaBell,
@@ -15,7 +17,7 @@ import useDashboardAutoRefresh from "../hooks/useDashboardAutoRefresh";
 const todayISO = () => localDate();
 
 const StaffDashboard = () => {
-  const cleaner = localStorage.getItem("role") === "cleaner";
+  const cleaner = (useContext(SessionContext)?.role || localStorage.getItem("role")) === "cleaner";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attendance, setAttendance] = useState([]);
@@ -117,7 +119,7 @@ const StaffDashboard = () => {
     },
     {
       label: "Pending Tasks",
-      value: assignments.filter((item) => String(item.status || "").toLowerCase() !== "completed").length,
+      value: assignments.filter((item) => !["completed", "cancelled"].includes(String(item.status || "").toLowerCase())).length,
       note: "Assignments still waiting to be completed.",
     },
   ], [assignments, myAttendance?.checkIn, myAttendance?.checkOut]);
@@ -130,7 +132,7 @@ const StaffDashboard = () => {
       { key: "room_number", label: "Room" },
       { key: "task_type", label: "Task" },
       { key: "status", label: "Status" },
-      { key: "assigned_by", label: "Assigned By" },
+      { key: "assigned_by_name", label: "Assigned By" },
     ],
     rows: assignments.slice(0, 8),
     emptyText: "No tasks assigned to this staff account.",
@@ -146,10 +148,11 @@ const StaffDashboard = () => {
         { label: "My Attendance", helper: "Attendance panel kholkar current records dekhein.", route: "/my-attendance", icon: FaUserCheck, tone: "cyan" },
         { label: "My Assignments", helper: "Assigned tasks aur completion flow manage karein.", route: "/assignments", icon: FaTasks, tone: "emerald" },
         { label: "My Profile", helper: "Personal profile aur account details open karein.", route: "/profile", icon: FaIdBadge, tone: "violet" },
-        { label: "Announcements", helper: "Daily updates ke liye dashboard snapshot review karein.", route: "/attendance", icon: FaBell, tone: "amber" },
+        { label: "Task notifications", helper: "Review updates on your assignments.", route: "/assignment-notification", icon: FaBell, tone: "amber" },
       ]}
       insights={insights}
       table={table}
+      onRefresh={load}
       loading={loading}
       error={error}
     />

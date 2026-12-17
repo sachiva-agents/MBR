@@ -1051,6 +1051,7 @@ const sendBookingCancellation = async (booking, options = {}) => {
 };
 
 module.exports = {
+  formatDateShort,
   normalizePhoneNumber,
   formatPhoneDisplay,
   sendWhatsAppMessage,

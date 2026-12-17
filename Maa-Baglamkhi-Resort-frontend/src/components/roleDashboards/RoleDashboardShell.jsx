@@ -1,23 +1,6 @@
+import DashboardHeader from "./DashboardHeader";
 import { Link } from "react-router-dom";
 import { FaArrowRight } from "react-icons/fa";
-
-const toneMap = {
-  cyan: "from-cyan-500 to-sky-500",
-  emerald: "from-emerald-500 to-teal-500",
-  amber: "from-amber-500 to-orange-500",
-  rose: "from-rose-500 to-pink-500",
-  violet: "from-violet-500 to-fuchsia-500",
-  slate: "from-slate-800 to-slate-600",
-};
-
-const borderToneMap = {
-  cyan: "border-cyan-200 bg-cyan-50 text-cyan-700",
-  emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  amber: "border-amber-200 bg-amber-50 text-amber-700",
-  rose: "border-rose-200 bg-rose-50 text-rose-700",
-  violet: "border-violet-200 bg-violet-50 text-violet-700",
-  slate: "border-slate-200 bg-slate-50 text-slate-700",
-};
 
 const iconBgMap = {
   cyan: "bg-gradient-to-br from-cyan-500 to-sky-500",
@@ -50,7 +33,6 @@ const statusBadgeColor = (status) => {
 const fallback = "--";
 
 const StatCard = ({ card }) => {
-  const tone = borderToneMap[card.tone] || borderToneMap.slate;
   const Icon = card.icon;
 
   return (
@@ -60,7 +42,7 @@ const StatCard = ({ card }) => {
           <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
             {card.label}
           </div>
-          <div className="mt-2 sm:mt-3 text-[30px] sm:text-[34px] lg:text-[38px] font-black leading-none tracking-tight text-slate-900">
+          <div className="mt-2 sm:mt-3 break-words text-2xl sm:text-3xl font-black leading-none tracking-tight text-slate-900">
             {card.value ?? fallback}
           </div>
           <div className="mt-1.5 sm:mt-2 text-[13px] sm:text-[14px] lg:text-[15px] leading-relaxed text-slate-500">{card.note}</div>
@@ -321,6 +303,7 @@ const RoleDashboardShell = ({
   quickActions = [],
   insights = [],
   table,
+  onRefresh,
   loading = false,
   error = "",
 }) => {
@@ -334,85 +317,9 @@ const RoleDashboardShell = ({
       </div>
 
       <div className="w-full space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 xl:p-10">
-        {/* Error State */}
-        {error && (
-          <div className="animate-fade-in-up rounded-[24px] border border-rose-200 bg-rose-50 px-4 py-3.5 sm:px-5 sm:py-4 text-sm font-semibold text-rose-700 shadow-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Loading State */}
-        {loading && (
-          <div className="animate-fade-in-up rounded-[24px] border border-cyan-200 bg-cyan-50 px-4 py-3.5 sm:px-5 sm:py-4 text-sm font-semibold text-cyan-700 shadow-sm">
-            Dashboard data loading...
-          </div>
-        )}
-
-        {/* ─── HERO SECTION ───────────────────────────────────────── */}
-        <section className="relative overflow-hidden rounded-[28px] border border-slate-900/10 bg-[linear-gradient(135deg,#172554_0%,#1e40af_52%,#0ea5e9_100%)] px-5 py-7 shadow-[0_22px_55px_rgba(15,23,42,0.18)] sm:px-8 sm:py-10 xl:px-10 xl:py-12">
-          {/* Abstract wave patterns and glowing effects */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div className="absolute -top-20 -right-20 h-80 w-80 rounded-full bg-sky-400/10 blur-[60px]" />
-            <div className="absolute bottom-0 left-0 h-64 w-full bg-gradient-to-t from-blue-950/40 to-transparent" />
-            <div className="absolute top-1/2 left-0 h-40 w-40 -translate-y-1/2 rounded-full bg-cyan-300/8 blur-[50px]" />
-            <svg className="absolute bottom-0 left-0 h-32 w-full opacity-[0.06]" viewBox="0 0 1200 120" preserveAspectRatio="none">
-              <path d="M0,60 C300,120 600,0 900,60 C1050,90 1150,40 1200,60 L1200,120 L0,120 Z" fill="white" />
-            </svg>
-            <svg className="absolute bottom-0 left-0 h-24 w-full opacity-[0.04]" viewBox="0 0 1200 80" preserveAspectRatio="none">
-              <path d="M0,40 C200,80 400,0 600,40 C800,80 1000,20 1200,40 L1200,80 L0,80 Z" fill="white" />
-            </svg>
-          </div>
-
-          <div className="relative z-10 grid gap-5 sm:gap-6 lg:gap-8 xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,0.7fr)] xl:items-center">
-            {/* Left Side */}
-            <div className="space-y-3 sm:space-y-4 lg:space-y-5">
-              <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-cyan-200">
-                {badge}
-              </p>
-              <div className="space-y-2 sm:space-y-3">
-                <h1 className="text-[28px] sm:text-[36px] lg:text-[42px] xl:text-[46px] font-black leading-[1.1] tracking-tight text-white">
-                  {title}
-                </h1>
-                <p className="max-w-2xl text-[14px] sm:text-[16px] lg:text-[17px] leading-[1.7] text-slate-100/85">
-                  {description}
-                </p>
-              </div>
-            </div>
-
-            {/* Right Side - 4 Glass Stat Cards with Icons */}
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:gap-4">
-              {stats.slice(0, 4).map((card) => {
-                const Icon = card.icon;
-                const iconBg = iconBgMap[card.tone] || iconBgMap.slate;
-                return (
-                  <div
-                    key={card.label}
-                    className="group rounded-[20px] sm:rounded-[22px] border border-white/12 bg-white/10 px-3 py-3 sm:px-4 sm:py-3.5 lg:px-4 lg:py-4 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md transition-all duration-300 hover:scale-[1.03] hover:bg-white/15"
-                  >
-                    <div className="flex items-center gap-2 sm:gap-3">
-                      {Icon ? (
-                        <span className={`inline-flex shrink-0 items-center justify-center rounded-lg sm:rounded-xl ${iconBg} p-1.5 sm:p-2 text-white shadow-md`}>
-                          <Icon size={14} className="sm:hidden" />
-                          <Icon size={18} className="hidden sm:block" />
-                        </span>
-                      ) : null}
-                      <span className="text-[10px] sm:text-[11px] font-medium text-slate-100/75">{card.label}</span>
-                    </div>
-                    <div className="mt-2 sm:mt-3 text-[20px] sm:text-[24px] lg:text-[26px] font-bold leading-none tracking-tight">{card.value ?? fallback}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* ─── STATISTICS SECTION (6 cards) ───────────────────────── */}
+        <DashboardHeader {...{ badge, title, description, loading, error, onRefresh }} />
         <section>
-          <div className="mb-3.5 sm:mb-4 lg:mb-5">
-            <h2 className="text-[26px] sm:text-[30px] lg:text-[32px] font-bold tracking-tight text-slate-900">Dashboard Overview</h2>
-            <p className="mt-1 text-[14px] sm:text-[16px] lg:text-[17px] text-slate-500">Complete operational snapshot at a glance</p>
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {stats.map((card) => (
               <StatCard key={card.label} card={card} />
             ))}
