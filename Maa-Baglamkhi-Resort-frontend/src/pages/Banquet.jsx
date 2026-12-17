@@ -39,6 +39,7 @@ import {
   banquetMenuDraftStorageKey,
   buildNotesPayload,
   buildCustomMenuItemsText,
+  banquetTotals,
   calculateBookingGrandTotal,
   calculateRestaurantMenuCharge,
   deriveBookingFinancials,
@@ -506,13 +507,20 @@ const Banquet = () => {
   );
 
   const wizardTotals = useMemo(() => {
-    const hallCharge = (selectedHall?.ratePerHour || 0) * wizardHours;
-    const mealCharge =
-      (Number(wizard.guests) || 0) * (selectedPackage?.perGuest || 0);
-    const customMenuCharge = calculateRestaurantMenuCharge(
-      wizard.selectedRestaurantMenuItems
-    );
-    const lightingCharge = selectedLighting?.price || 0;
+    // Keep agreed charges when an edit doesn't change their pricing inputs.
+    const original = editingBookingId ? bookings.find(row => row.id === editingBookingId) : null;
+    const unchanged = (...keys) => original && keys.every(key =>
+      String(original[key] ?? "") === String(wizard[key] ?? ""));
+    const hallCharge = unchanged("hallId","startTime","endTime") && original.hallCharge != null
+      ? Number(original.hallCharge) : (selectedHall?.ratePerHour || 0) * wizardHours;
+    const mealCharge = unchanged("guests","menuPackageId") && original.mealCharge != null
+      ? Number(original.mealCharge) : (Number(wizard.guests) || 0) * (selectedPackage?.perGuest || 0);
+    const sameMenu = original && JSON.stringify(original.selectedRestaurantMenuItems ?? []) ===
+      JSON.stringify(wizard.selectedRestaurantMenuItems ?? []);
+    const customMenuCharge = sameMenu && original.customMenuCharge != null
+      ? Number(original.customMenuCharge) : calculateRestaurantMenuCharge(wizard.selectedRestaurantMenuItems);
+    const lightingCharge = unchanged("lightingSystem") && original.lightingCharge != null
+      ? Number(original.lightingCharge) : selectedLighting?.price || 0;
     const eventSupportCharge = Number(wizard.eventSupportFee) || 0;
     const decorationCharge = Number(wizard.decorationFee) || 0;
     const subtotal =
@@ -523,8 +531,7 @@ const Banquet = () => {
       eventSupportCharge +
       decorationCharge;
     const discount = Math.min(subtotal, Number(wizard.discount) || 0);
-    const taxable = subtotal - discount;
-    const gst = Math.round((taxable * (Number(wizard.gstPercent) || 0)) / 100);
+    const { gstAmount: gst, grandTotal } = banquetTotals(subtotal, discount, wizard.gstPercent);
 
     return {
       hallCharge,
@@ -535,11 +542,11 @@ const Banquet = () => {
       decorationCharge,
       subtotal,
       gst,
-      grandTotal: taxable + gst,
+      grandTotal,
       advance: Math.max(0, Number(wizard.advance) || 0),
-      balanceDue: Math.max(0, taxable + gst - (Number(wizard.advance) || 0)),
+      balanceDue: Math.max(0, Math.round((grandTotal - Math.max(0, (Number(wizard.advance) || 0) - (Number(wizard.refundAmount) || 0)))*100)/100),
     };
-  }, [selectedHall, selectedLighting, selectedPackage, wizard, wizardHours]);
+  }, [bookings, editingBookingId, selectedHall, selectedLighting, selectedPackage, wizard, wizardHours]);
 
   const filteredBookings = useMemo(() => {
     const normalizedSearch = bookingFilters.search.trim().toLowerCase();
@@ -1077,7 +1084,7 @@ const Banquet = () => {
       eventSupportFee: String(normalizedBooking.eventSupportFee || 0),
       decorationFee: String(normalizedBooking.decorationFee || 0),
       discount: String(normalizedBooking.discount || 0),
-      gstPercent: String(normalizedBooking.gstPercent || 5),
+      gstPercent: String(normalizedBooking.gstPercent ?? 5),
       advance: String(normalizedBooking.advance || 0),
       refundAmount: String(normalizedBooking.refundAmount || 0),
       selectedCustomMenuItems: normalizedBooking.selectedCustomMenuItems || [],
@@ -3569,6 +3576,7 @@ const Banquet = () => {
                     <input
                       type="number"
                       min="0"
+                      step="0.01" max="100"
                       value={wizard.gstPercent}
                       onChange={(e) =>
                         setWizard((prev) => ({

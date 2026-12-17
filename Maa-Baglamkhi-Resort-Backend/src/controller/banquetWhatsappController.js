@@ -127,19 +127,11 @@ exports.sendBanquetInvoiceWhatsApp = async (req, res) => {
       bookingRow.decoration_fee || bookingRow.decorationFee || 0,
     );
     const discount = round2(bookingRow.discount || 0);
-    const gstPercent = Number(bookingRow.gst_percent || bookingRow.gstPercent || 5);
-    const subTotal = round2(
-      bookingRow.subtotal_amount || bookingRow.subtotalAmount ||
-      hallCharge + mealCharge + customMenuCharge + lightingCharge + eventSupportFee + decorationFee,
-    );
+    const gstPercent = Number(bookingRow.gst_percent ?? bookingRow.gstPercent ?? 5);
+    const subTotal = round2(hallCharge + mealCharge + customMenuCharge + lightingCharge + eventSupportFee + decorationFee);
     const taxableAmount = round2(Math.max(0, subTotal - discount));
-    const gstAmount = round2(
-      bookingRow.gst_amount || bookingRow.gstAmount ||
-      Math.round((taxableAmount * gstPercent) / 100) / 100,
-    );
-    const grandTotal = round2(
-      bookingRow.grand_total || bookingRow.grandTotal || taxableAmount + gstAmount,
-    );
+    const gstAmount = round2(bookingRow.gst_amount ?? bookingRow.gstAmount ?? (taxableAmount * gstPercent / 100));
+    const grandTotal = round2(bookingRow.total ?? bookingRow.grand_total ?? bookingRow.grandTotal ?? (taxableAmount + gstAmount));
     const advance = round2(bookingRow.advance || 0);
     const refundAmount = round2(bookingRow.refund_amount || bookingRow.refundAmount || 0);
     const netReceived = round2(Math.max(0, advance - refundAmount));

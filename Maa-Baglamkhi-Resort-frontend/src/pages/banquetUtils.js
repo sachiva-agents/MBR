@@ -2,7 +2,7 @@ export const formatINR = (amount) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0, maximumFractionDigits: 2,
   }).format(Number(amount) || 0);
 
 export const banquetConfigStorageKey = "banquetPricingConfig";
@@ -159,27 +159,15 @@ export function calculateRestaurantMenuCharge(items = []) {
   );
 }
 
+export function banquetTotals(subtotal, discount, rate) {
+  const taxable = Math.max(0, Math.round(subtotal * 100) - Math.round(Number(discount || 0) * 100));
+  const percent = rate == null || String(rate).trim() === "" ? 5 : Number(rate);
+  const gst = Math.round(taxable * Math.round(percent * 100) / 10000);
+  return { taxableAmount: taxable / 100, gstAmount: gst / 100, grandTotal: (taxable + gst) / 100 };
+}
+
 export function calculateBookingGrandTotal(booking, halls, pricingConfig) {
-  const hall = halls.find((item) => String(item.id) === String(booking.hallId));
-  const menu = pricingConfig.menuPackages.find(
-    (item) => item.id === booking.menuPackageId
-  );
-  const lighting = pricingConfig.lightingOptions.find(
-    (item) => item.id === booking.lightingSystem
-  );
-
-  const subtotal =
-    (hall?.ratePerHour || 0) * hoursBetween(booking.startTime, booking.endTime) +
-    (menu?.perGuest || 0) * (Number(booking.guests) || 0) +
-    calculateRestaurantMenuCharge(booking.selectedRestaurantMenuItems) +
-    (Number(booking.eventSupportFee) || 0) +
-    (Number(booking.decorationFee) || 0) +
-    (lighting?.price || 0);
-  const discount = Math.min(subtotal, Number(booking.discount) || 0);
-  const taxable = subtotal - discount;
-  const gst = Math.round((taxable * (Number(booking.gstPercent) || 0)) / 100);
-
-  return taxable + gst;
+  return deriveBookingFinancials(booking, halls, pricingConfig).grandTotal;
 }
 
 export function deriveBookingFinancials(booking, halls, pricingConfig) {
@@ -192,17 +180,17 @@ export function deriveBookingFinancials(booking, halls, pricingConfig) {
   );
 
   const hallCharge =
-    Number(booking.hallCharge) ||
+    booking.hallCharge != null ? Number(booking.hallCharge) :
     (hall?.ratePerHour || booking.hallRatePerHour || 0) *
       hoursBetween(booking.startTime, booking.endTime);
   const mealCharge =
-    Number(booking.mealCharge) ||
+    booking.mealCharge != null ? Number(booking.mealCharge) :
     (menu?.perGuest || 0) * (Number(booking.guests) || 0);
   const customMenuCharge =
-    Number(booking.customMenuCharge) ||
+    booking.customMenuCharge != null ? Number(booking.customMenuCharge) :
     calculateRestaurantMenuCharge(booking.selectedRestaurantMenuItems);
   const lightingCharge =
-    Number(booking.lightingCharge) || lighting?.price || 0;
+    booking.lightingCharge != null ? Number(booking.lightingCharge) : lighting?.price || 0;
   const eventSupportFee = Number(booking.eventSupportFee) || 0;
   const decorationFee = Number(booking.decorationFee) || 0;
   const subtotalAmount =
@@ -213,11 +201,7 @@ export function deriveBookingFinancials(booking, halls, pricingConfig) {
     eventSupportFee +
     decorationFee;
   const discount = Math.min(subtotalAmount, Number(booking.discount) || 0);
-  const taxableAmount = Math.max(0, subtotalAmount - discount);
-  const gstAmount = Math.round(
-    (taxableAmount * (Number(booking.gstPercent) || 0)) / 100
-  );
-  const grandTotal = taxableAmount + gstAmount;
+  const { taxableAmount, gstAmount, grandTotal } = banquetTotals(subtotalAmount, discount, booking.gstPercent);
   const advance = Number(booking.advance || 0);
   const refundAmount = Number(booking.refundAmount || 0);
   const netReceived =
@@ -225,7 +209,7 @@ export function deriveBookingFinancials(booking, halls, pricingConfig) {
   const balanceDue =
     booking.status === "Cancelled" || booking.status === "Refunded"
       ? 0
-      : Number(booking.balanceDue) || Math.max(0, grandTotal - netReceived);
+      : Math.max(0, Math.round((grandTotal - netReceived) * 100) / 100);
   const paymentStatus =
     booking.paymentStatus ||
     (booking.status === "Refunded"
@@ -362,15 +346,15 @@ export function normalizeBooking(raw) {
     guests: Number(raw.guests || 0),
     menuPackageId: raw.menuPackageId || raw.menu_package_id || "standard",
     decorationFee: Number(raw.decorationFee || raw.decoration_fee || 0),
-    customMenuCharge: Number(raw.customMenuCharge || raw.custom_menu_charge || 0),
-    lightingCharge: Number(raw.lightingCharge || raw.lighting_charge || 0),
-    hallCharge: Number(raw.hallCharge || raw.hall_charge || 0),
-    mealCharge: Number(raw.mealCharge || raw.meal_charge || 0),
+    customMenuCharge: raw.customMenuCharge ?? raw.custom_menu_charge,
+    lightingCharge: raw.lightingCharge ?? raw.lighting_charge,
+    hallCharge: raw.hallCharge ?? raw.hall_charge,
+    mealCharge: raw.mealCharge ?? raw.meal_charge,
     date: raw.date ? String(raw.date).slice(0, 10) : "",
     startTime: raw.startTime || raw.start_time || "",
     endTime: raw.endTime || raw.end_time || "",
     discount: Number(raw.discount || 0),
-    gstPercent: Number(raw.gstPercent || raw.gst_percent || 5),
+    gstPercent: Number(raw.gstPercent ?? raw.gst_percent ?? 5),
     subtotalAmount: Number(
       raw.subtotalAmount || raw.subtotal_amount || 0
     ),
@@ -399,7 +383,7 @@ export function normalizeBooking(raw) {
     lightingSystem:
       raw.lightingSystem || raw.lighting_system || meta.lightingSystem || "",
     eventSupportFee: Number(
-      raw.eventSupportFee || meta.eventSupportFee || 0
+      raw.eventSupportFee ?? raw.event_support_fee ?? meta.eventSupportFee ?? 0
     ),
     advance,
     paymentMode:

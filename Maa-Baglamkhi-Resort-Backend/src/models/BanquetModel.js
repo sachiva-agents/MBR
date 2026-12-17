@@ -390,7 +390,7 @@ const createBooking = async (data) => {
       data.startTime,
       data.endTime,
       Number(data.discount || 0),
-      Number(data.gstPercent || 5),
+      Number(data.gstPercent ?? 5),
       data.invoiceNo || "",
       "Confirmed",
       Number(data.advance || 0),

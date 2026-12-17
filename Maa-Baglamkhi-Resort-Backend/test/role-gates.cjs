@@ -53,6 +53,35 @@ async function main(){
     if(statuses.some(s=>![204,401,403].includes(s)))throw Error(line);
     rows.push([method,path,...statuses]);
   }
+  if(process.env.QA_BROWSER_GATES==="1"){
+    // Compare browser requests against the direct middleware probes above.
+    // This app has isolated handlers. No business actions are executed.
+    const {chromium}=require("../../Maa-Baglamkhi-Resort-frontend/node_modules/playwright");
+    const browser=await chromium.launch();
+    app.get("/qa-gates",(_req,res)=>res.send("<title>Role verification</title>"));
+    const server=app.listen(0,"127.0.0.1");
+    await new Promise(resolve=>server.once("listening",resolve));
+    try{
+      const page=await browser.newPage();
+      await page.goto("http://127.0.0.1:"+server.address().port+"/qa-gates");
+      const paths=rows.slice(1).map(([method,path])=>[method,path.replace(":sectionKey","units").replace(/:\w+/g,"1")]);
+      for(const [i,token] of tokens.entries()){
+        const result=await page.evaluate(async ({paths,token})=>{
+          const statuses=[];
+          for(let offset=0;offset<paths.length;offset+=12){
+            statuses.push(...await Promise.all(paths.slice(offset,offset+12).map(async ([method,path])=>{
+              const response=await fetch(path,{method,cache:"no-store",headers:token?{Authorization:"Bearer "+token}:{}});
+              await response.arrayBuffer();
+              return response.status;
+            })));
+          }
+          return statuses;
+        },{paths,token});
+        require("node:assert/strict").deepEqual(result,rows.slice(1).map(row=>row[i+2]));
+        console.log("Browser gates",rows[0][i+2],result.length);
+      }
+    } finally {await browser.close();server.close();}
+  }
   const assert=require("node:assert/strict");
   const {SYSTEM_ROLES}=require("../src/utils/systemRoles");
   for (const [name] of SYSTEM_ROLES) assert.ok(rows[0].includes(name),"Missing role fixture "+name);

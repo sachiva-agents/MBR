@@ -1,3 +1,4 @@
+import { banquetTotals } from "../../pages/banquetUtils";
 const BanquetBill = ({
   booking,
   halls,
@@ -23,15 +24,12 @@ const BanquetBill = ({
     const hours = Math.max(1, Math.ceil(diff / 60));
 
     const hallCharge =
-      Number(booking.hallCharge || booking.hall_charge) ||
-      (hall ? Number(hall.ratePerHour || 0) * hours : 0);
+      Number(booking.hallCharge ?? booking.hall_charge ?? ((hall ? Number(hall.ratePerHour || 0) * hours : 0)));
     const foodCharge =
-      Number(booking.mealCharge || booking.meal_charge) ||
-      (Number(booking.guests || 0) * Number(menuPackage?.perGuest || 0));
+      Number(booking.mealCharge ?? booking.meal_charge ?? ((Number(booking.guests || 0) * Number(menuPackage?.perGuest || 0))));
     const customMenuCharge = Number(booking.customMenuCharge || booking.custom_menu_charge || 0);
     const lightingCharge =
-      Number(booking.lightingCharge || booking.lighting_charge) ||
-      Number(lighting?.price || 0);
+      Number(booking.lightingCharge ?? booking.lighting_charge ?? (Number(lighting?.price || 0)));
     const eventSupportCharge = Number(
       booking.eventSupportFee || booking.event_support_fee || 0,
     );
@@ -39,21 +37,15 @@ const BanquetBill = ({
     const discount = Number(booking.discount || 0);
 
     const subTotal =
-      Number(booking.subtotalAmount || booking.subtotal_amount) ||
       hallCharge +
         foodCharge +
         customMenuCharge +
         lightingCharge +
         eventSupportCharge +
         decoration;
-    const taxableAmount = Math.max(0, subTotal - discount);
-    const gst =
-      Number(booking.gstAmount || booking.gst_amount) ||
-      Math.round(taxableAmount * ((booking.gstPercent ?? booking.gst_percent ?? 5) / 100));
-
-    const grandTotal =
-      Number(booking.grandTotal || booking.grand_total || booking.totalAmount || booking.total_amount) ||
-      taxableAmount + gst;
+    const {taxableAmount, gstAmount: gst, grandTotal} = banquetTotals(
+      subTotal, discount, booking.gstPercent ?? booking.gst_percent
+    );
     const advance = Number(booking.advance || 0);
     const refundAmount = Number(booking.refundAmount || booking.refund_amount || 0);
     const netReceived =
@@ -209,7 +201,7 @@ const BanquetBill = ({
           </tr>
 
           <tr>
-            <td className="p-2">GST ({booking.gstPercent || 5}%)</td>
+            <td className="p-2">GST ({booking.gstPercent ?? booking.gst_percent ?? 5}%)</td>
             <td className="text-right p-2">
               {formatINR(totals.gst)}
             </td>

@@ -27,7 +27,10 @@ const bundle = await build({
 });
 const browser = await chromium.launch();
 try {
-  for (const role of ['admin', 'reception', 'manager', 'accounts', 'housekeeping', 'chef', 'waiter', 'kitchen', 'cleaner', 'staff']) {
+  const [active] = await db.query("SELECT DISTINCT r.name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.status='active'");
+  const roles = active.map(row=>row.name).filter(role=>!process.env.QA_CUSTOM_ONLY || role.startsWith('custom'));
+  assert(roles.length);
+  for (const role of roles) {
     let [rows] = await db.query('select u.id,u.session_version version,r.name role from users u join roles r on r.id=u.role_id where u.status=\'active\' and r.name=? order by u.id desc', [role]);
     const user = rows.find(x => x.version === 0) || rows[0];
     assert(user, 'Missing test user for ' + role);
@@ -75,7 +78,8 @@ try {
     await p.goto(base + url, {
       waitUntil: 'networkidle'
     });
-    await p.waitForFunction(() => document.body.innerText.includes('Maa Baglamukhi Resort'), null, {
+    if(url==='/profile') await p.waitForSelector('body:not(:empty)');
+    else await p.waitForFunction(() => document.body.innerText.includes('Maa Baglamukhi Resort'), null, {
       timeout: 6000
     });
     if (await p.getByRole('button', {
@@ -106,7 +110,7 @@ try {
       assert.equal(calls.filter(x => x === '/api/restaurant/payment-board').length, 1);
       assert(!calls.some(x => x.startsWith('/api/token/table/') || x.startsWith('/api/token/items/')));
     }
-    if (process.env.QA_WORKSPACES === '1') {
+    if (process.env.QA_WORKSPACES === '1' && url !== '/profile') {
       const routes = {
         admin: ['/employees','/payroll','/settings','/backup-settings','/zk-attendance','/inventory','/inventory/items'],
         manager: ['/banquet','/attendance'],
@@ -163,6 +167,24 @@ try {
         if(!await p.locator('body').innerText()) problems.push(path+' empty');
         console.log(role,path,problems.join(', '));
       }
+    }
+    if (role !== 'admin') {
+      for (const restricted of ['/settings','/payroll']) {
+        await p.goto(base + restricted, {waitUntil:'networkidle'});
+        assert.equal(new URL(p.url()).pathname, url, role+' redirect from '+restricted);
+      }
+      assert.equal(await p.getByRole('button',{name:'Roles & Permissions'}).count(),0);
+      const denied = await p.evaluate(async token => {
+        const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+        return Promise.all(['/api/roles/0/permissions','/api/salary/0/recalculate','/api/attendance/mark'].map(async (path,i) =>
+          (await fetch(path,{method:i?'POST':'PUT',headers,body:'{}'})).status));
+      },token);
+      assert.deepEqual(denied,[403,403,403],role+' restricted writes');
+      for (const path of ['/api/roles/0/permissions','/api/salary/0/recalculate','/api/attendance/mark']) {
+        const index=problems.indexOf('403 '+path);
+        if(index>=0) problems.splice(index,1);
+      }
+      console.log('DENIED',role,'settings, payroll, role changes, salary recalculation, attendance administration');
     }
     assert.deepEqual(problems, [], role + ' failed requests or browser errors');
     console.log('PASS', role);

@@ -61,26 +61,16 @@ const buildFinancialSnapshot = (payload = {}, existingBooking = null) => {
   const discount = payload.discount ?? existingBooking?.discount ?? 0;
   const gstPercent = payload.gstPercent ?? payload.gst_percent ?? existingBooking?.gst_percent ?? 5;
 
-  // M-F01 (HAG-30): totals must reflect the actual charges. When the client
-  // does not supply subtotal/gst/total (the live bug: they persisted as 0
-  // against a 71,000-of-components booking), compute them from the components.
-  const clientSubtotal = toNumber(payload.subtotalAmount ?? payload.subtotal_amount ?? existingBooking?.subtotal_amount);
-  const clientGst = toNumber(payload.gstAmount ?? payload.gst_amount ?? existingBooking?.gst_amount);
-  const clientGrand = toNumber(
-    payload.grandTotal ?? payload.grand_total ?? payload.totalAmount ?? payload.total_amount ??
-      existingBooking?.grand_total ?? existingBooking?.total_amount,
-  );
-
-  const chargeSum = toNumber(hallCharge) + toNumber(mealCharge) + toNumber(customMenuCharge) +
-    toNumber(lightingCharge) + toNumber(eventSupportFee) + toNumber(decorationFee);
-  const computedSubtotal = Math.max(0, chargeSum - toNumber(discount));
-  const effectiveGstPercent = toNumber(gstPercent) || 5;
-  const computedGst = round2(computedSubtotal * effectiveGstPercent / 100);
-  const computedGrand = round2(computedSubtotal + computedGst);
-
-  const subtotalAmount = clientSubtotal > 0 ? clientSubtotal : computedSubtotal;
-  const gstAmount = clientGst > 0 ? clientGst : computedGst;
-  const grandTotal = clientGrand > 0 ? clientGrand : computedGrand;
+  // Rebuild totals from line amounts on every save, including edits.
+  const paise = value => Math.round(round2(toNumber(value)) * 100);
+  const gross = [hallCharge,mealCharge,customMenuCharge,lightingCharge,eventSupportFee,decorationFee]
+    .reduce((sum,value)=>sum+paise(value),0);
+  const taxable = Math.max(0,gross-paise(discount));
+  const effectiveGstPercent = String(gstPercent).trim()==="" ? 5 : round2(gstPercent);
+  const tax = Math.round(taxable * Math.round(effectiveGstPercent * 100) / 10000);
+  const subtotalAmount = taxable / 100;
+  const gstAmount = tax / 100;
+  const grandTotal = (taxable + tax) / 100;
 
   const advance = payload.advance ?? existingBooking?.advance ?? existingBooking?.advance_paid ?? 0;
   const refundAmount =
@@ -246,7 +236,7 @@ const getBanquetDashboard = async (req, res) => {
         startTime: b.start_time,
         endTime: b.end_time,
         discount: Number(b.discount || 0),
-        gstPercent: Number(b.gst_percent || 5),
+        gstPercent: Number(b.gst_percent ?? 5),
         subtotalAmount: Number(b.subtotal_amount || 0),
         gstAmount: Number(b.gst_amount || 0),
         grandTotal: Number(b.grand_total || 0),
@@ -306,11 +296,8 @@ const createBanquetBooking = async (req, res) => {
       startTime,
       endTime,
       discount,
-      gstPercent,
+      gstPercent = req.body.gst_percent,
       advance,
-      subtotalAmount,
-      gstAmount,
-      grandTotal,
       refundAmount,
       paymentMode,
       paymentStatus,
@@ -351,6 +338,9 @@ const createBanquetBooking = async (req, res) => {
       });
     }
 
+    if (gstPercent != null && (!Number.isFinite(Number(gstPercent)) || Number(gstPercent)<0 || Number(gstPercent)>100)) {
+      return res.status(400).json({message:"GST percentage must be between 0 and 100"});
+    }
     const financials = buildFinancialSnapshot({
       customMenuCharge,
       lightingCharge,
@@ -360,9 +350,6 @@ const createBanquetBooking = async (req, res) => {
       decorationFee,
       discount,
       gstPercent,
-      subtotalAmount,
-      gstAmount,
-      grandTotal,
       advance,
       refundAmount,
       paymentMode,
@@ -395,18 +382,18 @@ const createBanquetBooking = async (req, res) => {
         end_time,
         discount,
         gst_percent,
-        subtotal,
+        subtotal, subtotal_amount,
         gst_amount,
-        total,
+        total, grand_total,
         advance,
-        balance,
+        balance, balance_due,
         notes,
         status,
         payment_mode,
         payment_status,
         payment_reference_no,
         created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         hallId,
@@ -432,9 +419,12 @@ const createBanquetBooking = async (req, res) => {
         financials.discount,
         financials.gstPercent,
         financials.subtotalAmount,
+        financials.subtotalAmount,
         financials.gstAmount,
         financials.grandTotal,
+        financials.grandTotal,
         financials.advance,
+        financials.balanceDue,
         financials.balanceDue,
         notes || null,
         "confirmed",
@@ -482,11 +472,8 @@ const updateBanquetBooking = async (req, res) => {
       startTime,
       endTime,
       discount,
-      gstPercent,
+      gstPercent = req.body.gst_percent,
       advance,
-      subtotalAmount,
-      gstAmount,
-      grandTotal,
       refundAmount,
       paymentMode,
       paymentStatus,
@@ -555,6 +542,9 @@ const updateBanquetBooking = async (req, res) => {
       });
     }
 
+    if (gstPercent != null && (!Number.isFinite(Number(gstPercent)) || Number(gstPercent)<0 || Number(gstPercent)>100)) {
+      return res.status(400).json({message:"GST percentage must be between 0 and 100"});
+    }
     const financials = buildFinancialSnapshot(
       {
         customMenuCharge,
@@ -565,9 +555,6 @@ const updateBanquetBooking = async (req, res) => {
         decorationFee,
         discount,
         gstPercent,
-        subtotalAmount,
-        gstAmount,
-        grandTotal,
         advance,
         refundAmount,
         paymentMode,
@@ -603,11 +590,11 @@ const updateBanquetBooking = async (req, res) => {
           end_time = ?,
           discount = ?,
           gst_percent = ?,
-          subtotal = ?,
+          subtotal = ?, subtotal_amount = ?,
           gst_amount = ?,
-          total = ?,
+          total = ?, grand_total = ?,
           advance = ?,
-          balance = ?,
+          balance = ?, balance_due = ?,
           notes = ?,
           payment_mode = ?,
           payment_status = ?,
@@ -639,9 +626,12 @@ const updateBanquetBooking = async (req, res) => {
         financials.discount,
         financials.gstPercent,
         financials.subtotalAmount,
+        financials.subtotalAmount,
         financials.gstAmount,
         financials.grandTotal,
+        financials.grandTotal,
         financials.advance,
+        financials.balanceDue,
         financials.balanceDue,
         notes ?? existingBooking.notes ?? null,
         financials.paymentMode,

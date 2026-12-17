@@ -127,11 +127,11 @@ const generateBanquetInvoicePdf = async (booking) => {
   const eventSupportCharge = round2(booking.eventSupportFee || 0);
   const decorationFee = round2(booking.decorationFee || 0);
   const discount = round2(booking.discount || 0);
-  const gstPercent = Number(booking.gstPercent || 5);
+  const gstPercent = Number(booking.gstPercent ?? 5);
   const subTotal = round2(booking.subtotalAmount || hallCharge + mealCharge + customMenuCharge + lightingCharge + eventSupportCharge + decorationFee);
   const taxableAmount = round2(Math.max(0, subTotal - discount));
-  const gstAmount = round2(booking.gstAmount || Math.round((taxableAmount * gstPercent) / 100) / 100);
-  const grandTotal = round2(booking.grandTotal || taxableAmount + gstAmount);
+  const gstAmount = round2(booking.gstAmount ?? (Math.round(Math.round(taxableAmount * 100) * Math.round(gstPercent * 100) / 10000) / 100));
+  const grandTotal = round2(booking.grandTotal ?? (taxableAmount + gstAmount));
   const advance = round2(booking.advance || 0);
   const refundAmount = round2(booking.refundAmount || 0);
   const netReceived = round2(booking.netReceived || Math.max(0, advance - refundAmount));

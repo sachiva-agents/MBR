@@ -227,3 +227,12 @@ describe("banquet utils", () => {
     });
   });
 });
+
+test.each([[0,0,59000.10],["0",0,59000.10],[5,2950.01,61950.11],[undefined,2950.01,61950.11]])(
+  "banquet recomputes stale amounts with GST %s", (gst_percent,gstAmount,grandTotal) => {
+    const row = normalizeBooking({hall_charge:"20000.10",meal_charge:30000,lighting_charge:5000,
+      decoration_fee:3000,event_support_fee:2000,discount:1000,advance:10000,
+      gst_percent,grand_total:63000,balance_due:53000});
+    const totals=deriveBookingFinancials(row,[],{menuPackages:[],lightingOptions:[]});
+    expect(totals).toMatchObject({gstAmount,grandTotal,balanceDue:Math.round((grandTotal-10000)*100)/100});
+  });
