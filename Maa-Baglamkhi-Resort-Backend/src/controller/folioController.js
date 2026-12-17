@@ -31,6 +31,28 @@ const ensureSchema = async () => {
 };
 
 // ─── GET all entries for a booking ────────────────────────────────────────────
+
+async function changeFolio(id, write) {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[booking]] = await conn.query("SELECT status FROM bookings WHERE id=? FOR UPDATE",[id]);
+    if (!booking || ["checked_out","cancelled"].includes(booking.status)) {
+      await conn.rollback();
+      return null;
+    }
+    const [result] = await write(conn);
+    await require("../utils/stayBalance").refresh(conn,id);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 exports.getByBooking = async (req, res) => {
   const bookingId = req.params.bookingId;
 
@@ -87,7 +109,7 @@ exports.addEntry = async (req, res) => {
       throw new Error("booking_id, description, and amount are required");
     }
 
-    const [result] = await db.query(
+    const result = await changeFolio(bookingId, conn => conn.query(
       `INSERT INTO hotel_folio_entries
          (booking_id, entry_date, entry_type, category, description, amount, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -100,7 +122,8 @@ exports.addEntry = async (req, res) => {
         Number(amount),
         created_by,
       ],
-    );
+    ));
+    if (!result) return res.status(409).json({message:"Booking is closed or missing"});
 
     res.status(201).json({ message: "Folio entry added", id: result.insertId, booking_id: Number(bookingId), entry_type, amount: Number(amount) });
   } catch (err) {
@@ -119,7 +142,11 @@ exports.deleteEntry = async (req, res) => {
 
   try {
     await ensureSchema();
-    await db.query("DELETE FROM hotel_folio_entries WHERE id = ?", [Number(entryId)]);
+    const [[entry]] = await db.query("SELECT booking_id FROM hotel_folio_entries WHERE id=?", [entryId]);
+    if (!entry) return res.status(404).json({message:"Entry not found"});
+    const result = await changeFolio(entry.booking_id, conn =>
+      conn.query("DELETE FROM hotel_folio_entries WHERE id=? AND booking_id=?", [entryId,entry.booking_id]));
+    if (!result) return res.status(409).json({message:"Booking is closed or missing"});
     res.json({ message: "Folio entry deleted" });
   } catch (err) {
     console.error("[folio] deleteEntry error:", err);

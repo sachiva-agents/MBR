@@ -429,9 +429,11 @@ async function journeyCheckInOut() {
     s.check("Single folio charge survives retry", posted.status===200 && retry.status===409 &&
       charges.length===1 && Number(charges[0].amount)===1045, JSON.stringify(posted.body));
 
-    // Check-out with the balance still open -> no 500, status consistent.
+    const blocked = await api("PUT", "/api/booking/check-out/"+bIn, {}, T);
+    s.check("Open balance blocks checkout", blocked.status===409 && blocked.body.remainingAmount>0);
+    await api("POST","/api/booking/advance/"+bIn,{amount:blocked.body.remainingAmount,paymentMode:"Cash"},T);
     const coRes = await api("PUT", `/api/booking/check-out/${bIn}`, {}, T);
-    s.check("S5.2 check-out = 200 with open balance (no 500)", coRes.status === 200, `got ${coRes.status} ${JSON.stringify(coRes.body).slice(0, 120)}`);
+    s.check("S5.2 check-out = 200 after settlement", coRes.status === 200, `got ${coRes.status} ${JSON.stringify(coRes.body).slice(0, 120)}`);
     const det = await api("GET", `/api/booking/booking/${bIn}`, null, T);
     s.check("S5.3 status transitioned to checked_out", det.body?.booking_status === "checked_out", `status=${det.body?.booking_status}`);
 

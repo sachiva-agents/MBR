@@ -1685,6 +1685,7 @@ const chargeBillToRoom = async (data) => {
         data.createdBy || "Restaurant POS",
       ],
     );
+    await require("../utils/stayBalance").refresh(conn, booking.bookingId);
     log("folio entry inserted", { folioEntryId: folioResult.insertId });
 
     await conn.query(

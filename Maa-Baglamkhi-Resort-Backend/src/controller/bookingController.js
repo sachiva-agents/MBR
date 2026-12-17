@@ -1,3 +1,4 @@
+const stay = require("../utils/stayBalance");
 const crypto = require("crypto");
 const db = require("../config/db");
 
@@ -255,8 +256,7 @@ const recomputeBookingTotals = async (bookingId, run = query) => {
        SET subtotal = ?,
            total_amount = ?,
            tax_amount = GREATEST(total_amount - subtotal, 0),
-           balance_amount = GREATEST(
-             total_amount - IFNULL(discount_amount, 0) - advance_amount, 0)
+           balance_amount = ${stay.balance}
      WHERE id = ?`,
     [preTax, inclTax, bookingId],
   );
@@ -609,6 +609,8 @@ exports.createGuest = async (req, res) => {
     };
     const status =
       statusMap[String(body.bookingStatus || "").trim().toLowerCase()] || "confirmed";
+
+    if (status === "checked_out") return res.status(400).json({message:"Use checkout after settlement"});
 
     // HAG-32: the create path had no room-overlap guard — only the edit paths
     // (updateTariff / updateFullBooking) checked validateRoomAvailability, so
@@ -1371,10 +1373,7 @@ exports.fetchAllBookingsRows = async () =>
       IFNULL(pay.refundAmount, 0) AS refundAmount,
       COALESCE(NULLIF(pm.name, ''), 'Pending') AS paymentMode,
       (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0)) AS netPaid,
-      (
-        COALESCE(bt.totalAmount, 0) -
-        (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0))
-      ) AS remainingAmount,
+      ${stay.due("b")} AS remainingAmount,
       COALESCE(NULLIF(rms.rooms, ''), '') AS rooms,
       COALESCE(NULLIF(rms.rooms, ''), '') AS roomDetails
     FROM bookings b
@@ -1470,7 +1469,7 @@ exports.getBookingById = async (req, res) => {
           b.tax_amount,
           b.total_amount,
           b.advance_amount,
-          b.balance_amount,
+          ${stay.due("b")} AS balance_amount,
           b.currency,
           b.special_requests,
           b.cancellation_reason AS cancel_reason,
@@ -1594,6 +1593,7 @@ exports.getFullBooking = async (req, res) => {
             COALESCE(bt.totalAmount, 0) -
             (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0))
           ) AS remainingAmount,
+          ${stay.folioNet("b.id")} AS folioNet,
           brp.adults,
           brp.children,
           gid.id_proof_type,
@@ -1708,7 +1708,7 @@ exports.getFullBooking = async (req, res) => {
     // persisted discount — and keep that discounted payable total consistent
     // with the paymentStatus threshold below.
     const discountNum = Number(summary.discountAmount || 0);
-    const payableTotal = Math.max(emittedTotal - discountNum, 0);
+    const payableTotal = Math.max(emittedTotal - discountNum + Number(summary.folioNet || 0), 0);
     const remainingAmount = Math.max(payableTotal - netPaid, 0);
 
     let paymentStatus = "Pending";
@@ -2314,10 +2314,9 @@ exports.refundBooking = async (req, res) => {
     await query(
       `UPDATE bookings
        SET advance_amount = GREATEST(advance_amount - ?, 0),
-           balance_amount = GREATEST(
-             total_amount - IFNULL(discount_amount, 0) - (advance_amount - ?), 0)
+           balance_amount = ${stay.balance}
        WHERE id = ?`,
-      [refund, refund, id],
+      [refund, id],
     );
 
     res.json({ message: "Refund Done" });
@@ -2411,10 +2410,9 @@ exports.updateAdvance = async (req, res) => {
       await query(
         `UPDATE bookings
        SET advance_amount = advance_amount + ?,
-           balance_amount = GREATEST(
-             total_amount - IFNULL(discount_amount, 0) - (advance_amount + ?), 0)
+           balance_amount = ${stay.balance}
        WHERE id = ?`,
-        [amount, amount, data.booking_id],
+        [amount, data.booking_id],
       );
     }
 
@@ -2509,21 +2507,33 @@ exports.checkInBooking = async (req, res) => {
 };
 
 exports.checkOutBooking = async (req, res) => {
+  const id = req.params.id;
+  let conn;
   try {
-    const booking = await getBookingSummaryById(req.params.id);
-    if (!booking) {
-      return res.status(404).json({ message: "Booking not found" });
+    conn = await db.getConnection();
+    await conn.beginTransaction();
+    const [[booking]] = await conn.query("SELECT status FROM bookings WHERE id=? FOR UPDATE", [id]);
+    if (!booking || booking.status !== "checked_in") {
+      await conn.rollback();
+      return res.status(booking ? 409 : 404).json({message: booking ? "Guest must be checked in" : "Booking not found"});
     }
-
-    await query("UPDATE bookings SET status = 'checked_out' WHERE id = ?", [req.params.id]);
-    await updateRoomsForBooking(booking, "Checked Out");
-
-    res.json({ message: "Booking checked out successfully" });
+    await stay.refresh(conn,id);
+    const [[row]] = await conn.query("SELECT balance_amount FROM bookings WHERE id=?", [id]);
+    const remainingAmount = Number(row.balance_amount);
+    if (!Number.isFinite(remainingAmount) || row.balance_amount == null) throw Error("Missing balance");
+    if (remainingAmount > 0) {
+      await conn.commit();
+      return res.status(409).json({message: "Collect the outstanding balance before checkout", remainingAmount});
+    }
+    await conn.query("UPDATE bookings SET status='checked_out' WHERE id=?", [id]);
+    await conn.query("UPDATE rooms r JOIN booking_rooms br ON br.room_id=r.id SET r.status='cleaning' WHERE br.booking_id=?", [id]);
+    await conn.commit();
+    res.json({message:"Booking checked out successfully"});
   } catch (error) {
-    if (process.env.NODE_ENV !== "test") {
-      console.error(error);
-    }
-    res.status(500).json({ message: "Check-out failed" });
+    if (conn) await conn.rollback();
+    res.status(500).json({message:"Check-out failed"});
+  } finally {
+    conn?.release();
   }
 };
 

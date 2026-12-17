@@ -1105,6 +1105,7 @@ async function saveRestaurantBill(data, postRoom, split) {
         (booking_id,entry_date,entry_type,category,description,amount,created_by)
         VALUES (?,CURRENT_DATE,'Extra Charge','Restaurant',?,?,?)`,
         [guest.id, "Restaurant - " + table + " (Bill #" + billId + ")", total/100, data.actorId || null]);
+      await require("../utils/stayBalance").refresh(conn, guest.id);
       // The money is collected at hotel settlement. No restaurant cash receipt here.
       await rows(`UPDATE bills SET payment_status='paid',payment_method='credit',paid_at=NOW(),
         room_booking_id=?,room_booking_code=?,folio_entry_id=? WHERE id=?`,

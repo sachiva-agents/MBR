@@ -3783,7 +3783,7 @@ const BookingFlow = () => {
   const computePaymentStatus = (booking) => {
     if (!booking) return "Pending";
     const remaining = Number(
-      booking.remainingAmount || booking.balanceAmount || 0,
+      booking.remainingAmount ?? booking.balanceAmount ?? 0,
     );
     const paid = Number(booking.netPaid || booking.paidAmount || 0);
     if (remaining <= 0 && paid > 0) return "Paid";
@@ -3804,7 +3804,7 @@ const BookingFlow = () => {
     if (action === "check-out") {
       const paymentStatus = computePaymentStatus(booking);
       const remaining = Number(
-        booking.remainingAmount || booking.balanceAmount || 0,
+        booking.remainingAmount ?? booking.balanceAmount ?? 0,
       );
       if (remaining > 0 && paymentStatus !== "Paid") {
         setCheckoutGuardModal({
@@ -3839,6 +3839,13 @@ const BookingFlow = () => {
         booking_status: newStatus,
       }));
     } catch (err) {
+      const remaining = Number(err.response?.data?.remainingAmount);
+      if (action === "check-out" && remaining > 0) {
+        const current = { ...booking, remainingAmount: remaining, balanceAmount: remaining };
+        setSelectedBooking(current);
+        setCheckoutGuardModal({ open: true, booking: current, remaining, paymentStatus: computePaymentStatus(current) });
+        return;
+      }
       console.error(err);
       showToast(
         "error",
@@ -3929,7 +3936,7 @@ const BookingFlow = () => {
         liveBooking.netPaid || liveBooking.paidAmount || 0,
       );
       const oldRemaining = Number(
-        liveBooking.remainingAmount || liveBooking.balanceAmount || 0,
+        liveBooking.remainingAmount ?? liveBooking.balanceAmount ?? 0,
       );
       const newPaid = oldPaid + amount;
       const newRemaining = Math.max(oldRemaining - amount, 0);
@@ -5253,7 +5260,7 @@ const BookingFlow = () => {
                     {(() => {
                       const status = computePaymentStatus(b);
                       const remaining = Number(
-                        b.remainingAmount || b.balanceAmount || 0,
+                        b.remainingAmount ?? b.balanceAmount ?? 0,
                       );
                       const cls =
                         status === "Paid"
@@ -6296,10 +6303,7 @@ const BookingFlow = () => {
                 d.netPaid || d.paidAmount || b.netPaid || b.paidAmount || 0,
               );
               const remaining = Number(
-                d.remainingAmount ||
-                  d.balanceAmount ||
-                  b.remainingAmount ||
-                  b.balanceAmount ||
+                d.remainingAmount ?? d.balanceAmount ?? b.remainingAmount ?? b.balanceAmount ??
                   0,
               );
               const pStatus =
@@ -6655,7 +6659,7 @@ const BookingFlow = () => {
             {(() => {
               const payStatus = computePaymentStatus(b);
               const remaining = Number(
-                b.remainingAmount || b.balanceAmount || 0,
+                b.remainingAmount ?? b.balanceAmount ?? 0,
               );
               const payCls =
                 payStatus === "Paid"

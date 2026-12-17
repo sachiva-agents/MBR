@@ -279,6 +279,7 @@ async function initializeDatabase(options = {}) {
     await bootstrapSchema("Company schema init", ensureCompanySchema);
     await bootstrapSchema("Pax schema init", ensurePaxSchema);
     await bootstrapSchema("Room tariff schema init", ensureRoomTariffSchema);
+    await bootstrapSchema("Guest folio", require("./controller/folioController").ensureFolioSchema);
     await bootstrapSchema("Advance payment schema init", ensureAdvancePaymentSchema);
     await bootstrapSchema("Payment history schema init", ensurePaymentHistorySchema);
     if (!skipPaymentSchema) {

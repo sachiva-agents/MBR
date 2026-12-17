@@ -562,6 +562,8 @@ async function testBookingV4Lifecycle() {
     `got ${JSON.stringify(afterCheckIn.body?.booking_status)}`
   );
 
+  const outstanding = Number(afterCheckIn.body.balance_amount);
+  if (outstanding > 0) await api("POST","/api/booking/advance/"+bookingId,{amount:outstanding,paymentMode:"Cash"});
   const checkOut = await api("PUT", `/api/booking/check-out/${bookingId}`, {});
   check(
     "PUT /api/booking/check-out/:id accepted",
