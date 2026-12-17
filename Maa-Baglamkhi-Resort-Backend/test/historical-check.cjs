@@ -67,3 +67,39 @@ const summary={
 console.log(summary);
 summary.exceptions=exceptions;
 fs.writeFileSync("../reports/historical-check.json",JSON.stringify(summary,null,2)+"\n");
+
+const audits=read("audit_logs").filter(r=>r.http_method==="POST" && r.endpoint?.includes("profit-center"));
+assert.equal(exceptions.length,36);
+assert.equal(orphan,0);
+const excluded=exceptions.map(e=>{
+  const t=tx.find(row=>Number(row.id)===e.transactionId);
+  let evidence, audit;
+  if(!e.lines && /^Lifecycle test (income|expense) [a-f0-9]{6}$/i.test(t.description)) evidence="Lifecycle test";
+  else if(!e.lines && /^PC-TEST\d+$/.test(t.transaction_no)) evidence="PC-TEST reference";
+  else {
+    assert.equal(e.source,"profit_center");
+    // The dump records audit times in IST and transaction creation times in UTC.
+    const matches=audits.filter(r=>Math.abs(Date.parse(r.created_at+"Z")-Date.parse(t.created_at+"Z")-19800000)<=2000);
+    assert.equal(matches.length,1);
+    audit=matches[0];
+    assert.match(audit.request_data,/debug|Playwright profit entry/i);
+    assert.equal(Number(audit.response_status),e.lines?201:500);
+    if(e.lines){
+      assert.equal(e.debitMinusCreditINR,3000);
+      assert.deepEqual(ledger.get(t.id).map(l=>[l.account_id,l.entry_type,cents(l.amount)]).sort(),[["14","credit",21000],["14","debit",321000]]);
+      assert.match(audit.request_data,/3210.*210/);
+    }
+    evidence=audit.request_data.includes("Playwright")?"Playwright":"Debug";
+  }
+  return {...e,evidence,auditId:audit?.id,httpStatus:audit?.response_status};
+});
+const posted=tx.filter(t=>!excluded.some(e=>e.transactionId===Number(t.id))).map(t=>({
+  transactionId:t.id,date:t.transaction_date,
+  lines:ledger.get(t.id).map(e=>({account:e.account_id,type:e.entry_type,paise:cents(e.amount)}))
+}));
+assert.deepEqual(posted.map(t=>t.transactionId),["283","286"]);
+const total=side=>posted.flatMap(t=>t.lines).filter(l=>l.type===side).reduce((n,l)=>n+l.paise,0)/100;
+assert.equal(total("credit"),total("debit"));
+const result={snapshot:summary.snapshot,scope:"transactions and transaction_entries only. Original records retained in the source dump. Audit links use unique POST within two seconds after IST adjustment.",debitINR:total("debit"),creditINR:total("credit"),excludedDifferenceINR:summary.absoluteDifferenceINR,posted,excluded};
+fs.writeFileSync("../reports/historical-reconciliation.json",JSON.stringify(result,null,2)+"\n");
+console.log("Balanced",result.debitINR, "Excluded",excluded.length);

@@ -23,6 +23,16 @@ async function verifyRollback() {
    try{await call('updateTransaction', id, {amount:900, description:'should rollback'}, 500)}
    finally{delete process.env.ACCOUNTS_UPDATE_INJECT_FAILURE_AFTER_DELETE}
    assert.deepEqual(await call('getTransactionById', id), before);
+   const baseline = await call('getSummary');
+   await db.query("UPDATE transaction_entries SET amount=1 WHERE transaction_id=? AND entry_type='credit'", [id]);
+   const broken = await call('getSummary');
+   assert.equal(Number(broken.ledgerReview.find(r=>r.id==id).difference),549);
+   assert.equal(baseline.manualIncome - broken.manualIncome,550);
+   assert(!(await call('getTransactions')).some(r=>r.id==id));
+   await db.query("DELETE FROM transaction_entries WHERE transaction_id=?", [id]);
+   const empty = await call('getSummary');
+   assert.equal(Number(empty.ledgerReview.find(r=>r.id==id).lineCount),0);
+   assert.equal(empty.manualIncome,broken.manualIncome);
    console.log(paymentMode, 'passed');
    }finally{await call('deleteTransaction', id)}
   }

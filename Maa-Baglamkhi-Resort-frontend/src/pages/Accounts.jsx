@@ -651,6 +651,17 @@ const Accounts = () => {
   const [toast, setToast] = useState(null);
   const [, setUpdateLoading] = useState(false);
   const [, setDeleteLoadingId] = useState(null);
+  const [review, setReview] = useState([]);
+  const [journal, setJournal] = useState(null);
+  async function inspectJournal(id) {
+    setJournal({ id, loading: true });
+    try {
+      const { data } = await API.get(`/accounts/transactions/${id}`);
+      setJournal(prev => prev?.id === id ? { id, entries: data.entries } : prev);
+    } catch {
+      setJournal(prev => prev?.id === id ? { id, error: true } : prev);
+    }
+  }
   const [summaryError, setSummaryError] = useState(false);
 
   const refreshTimerRef = useRef(null);
@@ -715,6 +726,8 @@ const Accounts = () => {
         net: Number(res.data?.net) || 0,
         gstPayable: Number(res.data?.gstPayable) || 0,
       });
+      setReview(res.data.ledgerReview || []);
+      setJournal(null);
       setSummaryError(false);
     } catch (err) {
       if (isAbortedRequest(err)) return;
@@ -2987,6 +3000,24 @@ const Accounts = () => {
             );
           })}
         </section>
+
+        {!summaryError && review.length > 0 && (
+          <details className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+            <summary className="cursor-pointer font-semibold">{review.length} journals excluded from posted totals</summary>
+            {review.map(row => <div key={row.id} className="mt-3">
+              <button type="button" className="underline" aria-expanded={journal?.id === row.id}
+                onClick={() => journal?.id === row.id ? setJournal(null) : inspectJournal(row.id)}>
+                #{row.id} {row.transaction_no}
+              </button>{" "}
+              {Number(row.lineCount) ? "Debit minus credit INR " + row.difference : "Missing ledger entries"}
+              {journal?.id === row.id && <div aria-live="polite">
+                {journal.loading ? "Loading..." : journal.error ? "Could not load journal" :
+                  journal.entries?.length ? journal.entries.map(e =>
+                    <p key={e.id}>{e.account_name} | {e.entry_type} | INR {e.amount}</p>) : "No entries recorded"}
+              </div>}
+            </div>)}
+          </details>
+        )}
 
         {/* ========================================================
             OPERATIONAL PULSE & SUMMARY STATS

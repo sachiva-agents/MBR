@@ -282,6 +282,8 @@ const ensurePaymentMethodId = async (paymentMode) => {
 // the entries; customer* is not part of the double-entry model and is omitted.
 // ---------------------------------------------------------------------------
 
+const postedJournal = `t.id IN (SELECT transaction_id FROM transaction_entries GROUP BY transaction_id HAVING SUM(CASE WHEN entry_type='debit' THEN amount ELSE 0 END) = SUM(CASE WHEN entry_type='credit' THEN amount ELSE 0 END) AND COUNT(DISTINCT entry_type)=2)`;
+
 const LEDGER_ROW_SELECT = `
   SELECT
     t.id,
@@ -325,7 +327,7 @@ const LEDGER_ROW_SELECT = `
   FROM transactions t
   LEFT JOIN transaction_entries e ON e.transaction_id = t.id
   LEFT JOIN chart_of_accounts ca ON ca.id = e.account_id
-  WHERE COALESCE(t.reference_type, '') <> 'profit_center'
+  WHERE COALESCE(t.reference_type, '') <> 'profit_center' AND ${postedJournal}
 `;
 
 // Department label from the standard chart account name (both legs), so the
@@ -504,7 +506,7 @@ const getCanonicalIncomeBasis = async (from, to) => {
      FROM transaction_entries e
      JOIN transactions t ON t.id = e.transaction_id
      JOIN chart_of_accounts ca ON ca.id = e.account_id
-     ${ledgerWhere}`,
+     ${ledgerWhere} AND ${postedJournal}`,
     ledgerParams,
   );
 
@@ -583,12 +585,23 @@ const getSummary = async (req, res) => {
       gstParams,
     );
 
+    const review = await queryRows(
+      `SELECT t.id, t.transaction_no, COUNT(e.id) AS lineCount,
+        COALESCE(SUM(CASE WHEN e.entry_type='debit' THEN e.amount ELSE -e.amount END),0) AS difference
+       FROM transactions t LEFT JOIN transaction_entries e ON e.transaction_id=t.id
+       WHERE NOT (${postedJournal})
+       ${from ? "AND t.transaction_date >= ?" : ""}
+       ${to ? "AND t.transaction_date <= ?" : ""}
+       GROUP BY t.id, t.transaction_no ORDER BY t.id DESC`,
+      [from,to].filter(Boolean)
+    );
     // FLAT shape — Accounts.jsx + AccountsDashboard.jsx read income / .expense
     // / .net / .gstPayable / .refunds. `income` is the gross collected figure
     // (both channels); `refunds` and `net` are carried additively so the UI
     // can show the netted bottom line. Both the page and the dashboard read
     // THIS endpoint, so they now show the same numbers (D2/D3).
     res.json({
+      ledgerReview: review,
       income: basis.grossIncome,
       expense: basis.expense,
       net: basis.net,
@@ -887,7 +900,8 @@ const getDepartmentSummary = async (req, res) => {
          COALESCE(SUM(e.amount), 0) AS total
        FROM transaction_entries e
        JOIN chart_of_accounts ca ON ca.id = e.account_id
-       WHERE ca.type IN ('revenue', 'expense')
+       JOIN transactions t ON t.id=e.transaction_id
+       WHERE ca.type IN ('revenue', 'expense') AND ${postedJournal}
        GROUP BY ca.id, ca.name, ca.type`,
     );
 
@@ -1264,7 +1278,8 @@ const getExtendedSummary = async (req, res) => {
       query(
         `SELECT ca.name AS account_name, ca.type AS account_type, COALESCE(SUM(e.amount), 0) AS total
            FROM transaction_entries e JOIN chart_of_accounts ca ON ca.id = e.account_id
-          WHERE ca.type IN ('revenue', 'expense')
+          JOIN transactions t ON t.id=e.transaction_id
+          WHERE ca.type IN ('revenue', 'expense') AND ${postedJournal}
           GROUP BY ca.id, ca.name, ca.type`,
       ),
     ]);
@@ -2328,7 +2343,7 @@ const listProfitCenters = async (_req, res) => {
            MAX(CASE WHEN ca.code='PC-CLEAR' THEN e.description END) AS notes
       FROM transactions t JOIN transaction_entries e ON e.transaction_id=t.id
       JOIN chart_of_accounts ca ON ca.id=e.account_id
-     WHERE t.reference_type='profit_center'
+     WHERE t.reference_type='profit_center' AND ${postedJournal}
      GROUP BY t.id,t.description,t.transaction_date
      ORDER BY t.transaction_date DESC,t.id DESC`);
   res.json(rows);

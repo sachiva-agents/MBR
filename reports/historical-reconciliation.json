@@ -1,0 +1,329 @@
+{
+  "snapshot": "2026-11-02",
+  "scope": "transactions and transaction_entries only. Original records retained in the source dump. Audit links use unique POST within two seconds after IST adjustment.",
+  "debitINR": 1000,
+  "creditINR": 1000,
+  "excludedDifferenceINR": 39000,
+  "posted": [
+    {
+      "transactionId": "283",
+      "date": "2026-10-28",
+      "lines": [
+        {
+          "account": "12",
+          "type": "debit",
+          "paise": 50000
+        },
+        {
+          "account": "1",
+          "type": "credit",
+          "paise": 50000
+        }
+      ]
+    },
+    {
+      "transactionId": "286",
+      "date": "2026-10-31",
+      "lines": [
+        {
+          "account": "40",
+          "type": "debit",
+          "paise": 50000
+        },
+        {
+          "account": "2",
+          "type": "credit",
+          "paise": 50000
+        }
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "transactionId": 83,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Debug",
+      "auditId": "35856",
+      "httpStatus": "500"
+    },
+    {
+      "transactionId": 84,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Debug",
+      "auditId": "35859",
+      "httpStatus": "500"
+    },
+    {
+      "transactionId": 85,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "PC-TEST reference"
+    },
+    {
+      "transactionId": 86,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "PC-TEST reference"
+    },
+    {
+      "transactionId": 87,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Debug",
+      "auditId": "35862",
+      "httpStatus": "500"
+    },
+    {
+      "transactionId": 88,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "PC-TEST reference"
+    },
+    {
+      "transactionId": 89,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "PC-TEST reference"
+    },
+    {
+      "transactionId": 90,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Debug",
+      "auditId": "35864",
+      "httpStatus": "500"
+    },
+    {
+      "transactionId": 91,
+      "source": "profit_center",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "PC-TEST reference"
+    },
+    {
+      "transactionId": 92,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Debug",
+      "auditId": "35867",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 93,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "36018",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 94,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Debug",
+      "auditId": "36077",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 96,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "36249",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 100,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "49548",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 104,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "50966",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 105,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "51460",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 106,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "52014",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 107,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "52601",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 115,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "57965",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 124,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 125,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 126,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "62135",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 130,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 131,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 132,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 133,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 134,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 135,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 136,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 137,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 139,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 140,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 143,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 144,
+      "source": "accounts-manual",
+      "lines": 0,
+      "debitMinusCreditINR": 0,
+      "evidence": "Lifecycle test"
+    },
+    {
+      "transactionId": 146,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "66180",
+      "httpStatus": "201"
+    },
+    {
+      "transactionId": 147,
+      "source": "profit_center",
+      "lines": 2,
+      "debitMinusCreditINR": 3000,
+      "evidence": "Playwright",
+      "auditId": "66709",
+      "httpStatus": "201"
+    }
+  ]
+}

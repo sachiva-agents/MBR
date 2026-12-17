@@ -16,6 +16,38 @@ import useDashboardAutoRefresh from "../hooks/useDashboardAutoRefresh";
 
 const todayISO = () => localDate();
 
+function PersonalPay() {
+  const [detail, setDetail] = useState(null);
+  async function toggle() {
+    if (detail) return setDetail(null);
+    setDetail({ loading: true });
+    const month = todayISO().slice(0, 7);
+    try {
+      const [salary, attendance] = await Promise.all([
+        API.get("/salary/me"),
+        API.get("/salary/me/attendance", { params: { month } }),
+      ]);
+      setDetail({ base: salary.data.salary, ...attendance.data });
+    } catch {
+      setDetail({ error: true });
+    }
+  }
+  const money = value => Number(value).toLocaleString("en-IN", { style: "currency", currency: "INR" });
+  return <section className="rounded-xl border bg-white p-4 text-sm">
+    <button type="button" className="font-semibold text-teal-800" onClick={toggle}
+      disabled={detail?.loading} aria-expanded={!!detail}>
+      {detail ? "Hide pay details" : "Show my pay this month"}
+    </button>
+    <div aria-live="polite">
+      {detail?.loading && "Loading pay details..."}
+      {detail?.error && "Pay details unavailable. Close and reopen to retry."}
+      {detail?.employee && (detail.employee.employeeId ?
+        <p>{detail.month} | Monthly base {money(detail.base)} | Attendance records {detail.attendanceRecords.length} | Calculated earnings {money(detail.totalPaid)}</p>
+        : <p>No linked employee record.</p>)}
+    </div>
+  </section>;
+}
+
 const StaffDashboard = () => {
   const cleaner = (useContext(SessionContext)?.role || localStorage.getItem("role")) === "cleaner";
   const [loading, setLoading] = useState(true);
@@ -155,7 +187,9 @@ const StaffDashboard = () => {
       onRefresh={load}
       loading={loading}
       error={error}
-    />
+    >
+      <PersonalPay />
+    </RoleDashboardShell>
   );
 };
 

@@ -44,7 +44,6 @@ Collection or summary | GET | /api/restaurant/payment-bills
 Collection or summary | GET | /api/restaurant/room-items
 Collection or summary | GET | /api/salary/employees
 Individual record lookup | GET | /api/accounts/payment-settings/:id
-Individual record lookup | GET | /api/accounts/transactions/:id
 Individual record lookup | GET | /api/hotel/booking/:id, /api/booking/booking/:id
 Individual record lookup | GET | /api/housekeeping/inspections/:id
 Individual record lookup | GET | /api/payroll/payments/:id
@@ -69,8 +68,6 @@ Kitchen and room service | GET | /api/room-service/order/:roomNumber, /api/rooms
 Kitchen and room service | PUT | /api/chef/orders/:id/cancel
 Kitchen and room service | PUT | /api/chef/orders/:id/save
 Kitchen and room service | PUT | /api/room-service/order/:orderId/status, /api/roomservice/order/:orderId/status
-Personal payroll | GET | /api/salary/me
-Personal payroll | GET | /api/salary/me/attendance
 Reporting and export | GET | /api/accounts/dashboard
 Reporting and export | GET | /api/dashboard
 Reporting and export | GET | /api/hotel/payment-history, /api/booking/payment-history

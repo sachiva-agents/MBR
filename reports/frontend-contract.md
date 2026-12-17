@@ -212,59 +212,59 @@ GET | /api/waiter/live-board | Matched | pages/LiveBoard.jsx:76 /waiter/live-boa
 POST | /api/waiter/release-lock | Matched | components/Restaurant/Payment.jsx:1635 /waiter/release-lock, components/Restaurant/Payment.jsx:1699 /waiter/release-lock
 GET | /api/accounts/dashboard | No direct caller |
 GET | /api/accounts | No direct caller |
-GET | /api/accounts/transactions | Matched | pages/Accounts.jsx:695 /accounts/transactions, pages/AccountsDashboard.jsx:51 /accounts/transactions, pages/Reports.jsx:304 /accounts/transactions, pages/Reports.jsx:319 /accounts/transactions, pages/Reports.jsx:341 /accounts/transactions, pages/reports/CollectionReport.jsx:79 /accounts/transactions, pages/reports/DaywiseCollection.jsx:70 /accounts/transactions, pages/reports/IncomeExpenditure.jsx:68 /accounts/transactions
-GET | /api/accounts/transactions/:id | No direct caller |
-PUT | /api/accounts/transactions/:id | Matched | pages/Accounts.jsx:998 /accounts/transactions/:param
-DELETE | /api/accounts/transactions/:id | Matched | pages/Accounts.jsx:1046 /accounts/transactions/:param
-GET | /api/accounts/summary | Matched | pages/Accounts.jsx:709 /accounts/summary, pages/AccountsDashboard.jsx:42 /accounts/summary, pages/reports/IncomeExpenditure.jsx:70 /accounts/summary
+GET | /api/accounts/transactions | Matched | pages/Accounts.jsx:706 /accounts/transactions, pages/AccountsDashboard.jsx:51 /accounts/transactions, pages/Reports.jsx:304 /accounts/transactions, pages/Reports.jsx:319 /accounts/transactions, pages/Reports.jsx:341 /accounts/transactions, pages/reports/CollectionReport.jsx:79 /accounts/transactions, pages/reports/DaywiseCollection.jsx:70 /accounts/transactions, pages/reports/IncomeExpenditure.jsx:68 /accounts/transactions
+GET | /api/accounts/transactions/:id | Matched | pages/Accounts.jsx:659 /accounts/transactions/:param
+PUT | /api/accounts/transactions/:id | Matched | pages/Accounts.jsx:1011 /accounts/transactions/:param
+DELETE | /api/accounts/transactions/:id | Matched | pages/Accounts.jsx:1059 /accounts/transactions/:param
+GET | /api/accounts/summary | Matched | pages/Accounts.jsx:720 /accounts/summary, pages/AccountsDashboard.jsx:42 /accounts/summary, pages/reports/IncomeExpenditure.jsx:70 /accounts/summary
 GET | /api/accounts/department-summary | Matched | pages/BankReconciliation.jsx:118 /accounts/department-summary, pages/reports/SalesReport.jsx:107 /accounts/department-summary
-GET | /api/accounts/hotel-billing | Matched | pages/Accounts.jsx:742 /accounts/hotel-billing, pages/Accounts.jsx:1090 /accounts/hotel-billing, pages/AccountsCustomerInvoices.jsx:154 /accounts/hotel-billing, pages/Reports.jsx:202 /accounts/hotel-billing, pages/Reports.jsx:338 /accounts/hotel-billing
-GET | /api/accounts/restaurant-billing | Matched | pages/Accounts.jsx:753 /accounts/restaurant-billing, pages/Accounts.jsx:1091 /accounts/restaurant-billing, pages/AccountsCustomerInvoices.jsx:164 /accounts/restaurant-billing, pages/Reports.jsx:275 /accounts/restaurant-billing, pages/Reports.jsx:339 /accounts/restaurant-billing
-POST | /api/accounts/income | Matched | pages/Accounts.jsx:969 /accounts/income
-POST | /api/accounts/expense | Matched | pages/Accounts.jsx:980 /accounts/expense
-GET | /api/accounts/extended-summary | Matched | pages/Accounts.jsx:810 /accounts/extended-summary, pages/BankReconciliation.jsx:143 /accounts/extended-summary
-GET | /api/accounts/reconciliation/summary | Matched | pages/Accounts.jsx:782 /accounts/reconciliation/summary, pages/BankReconciliation.jsx:80 /accounts/reconciliation/summary, pages/reports/CollectionReport.jsx:80 /accounts/reconciliation/summary
-GET | /api/accounts/reconciliation/items | Matched | pages/Accounts.jsx:783 /accounts/reconciliation/items, pages/BankReconciliation.jsx:81 /accounts/reconciliation/items
+GET | /api/accounts/hotel-billing | Matched | pages/Accounts.jsx:755 /accounts/hotel-billing, pages/Accounts.jsx:1103 /accounts/hotel-billing, pages/AccountsCustomerInvoices.jsx:154 /accounts/hotel-billing, pages/Reports.jsx:202 /accounts/hotel-billing, pages/Reports.jsx:338 /accounts/hotel-billing
+GET | /api/accounts/restaurant-billing | Matched | pages/Accounts.jsx:766 /accounts/restaurant-billing, pages/Accounts.jsx:1104 /accounts/restaurant-billing, pages/AccountsCustomerInvoices.jsx:164 /accounts/restaurant-billing, pages/Reports.jsx:275 /accounts/restaurant-billing, pages/Reports.jsx:339 /accounts/restaurant-billing
+POST | /api/accounts/income | Matched | pages/Accounts.jsx:982 /accounts/income
+POST | /api/accounts/expense | Matched | pages/Accounts.jsx:993 /accounts/expense
+GET | /api/accounts/extended-summary | Matched | pages/Accounts.jsx:823 /accounts/extended-summary, pages/BankReconciliation.jsx:143 /accounts/extended-summary
+GET | /api/accounts/reconciliation/summary | Matched | pages/Accounts.jsx:795 /accounts/reconciliation/summary, pages/BankReconciliation.jsx:80 /accounts/reconciliation/summary, pages/reports/CollectionReport.jsx:80 /accounts/reconciliation/summary
+GET | /api/accounts/reconciliation/items | Matched | pages/Accounts.jsx:796 /accounts/reconciliation/items, pages/BankReconciliation.jsx:81 /accounts/reconciliation/items
 POST | /api/accounts/reconciliation/match | Matched | pages/BankReconciliation.jsx:225 /accounts/reconciliation/match
 POST | /api/accounts/reconciliation/unmatch | Matched | pages/BankReconciliation.jsx:239 /accounts/reconciliation/unmatch
 POST | /api/accounts/settle-pending-bill | Matched | pages/CustomerInvoicePage.jsx:233 /accounts/settle-pending-bill
-GET | /api/accounts/bank-ledger | Matched | pages/Accounts.jsx:811 /accounts/bank-ledger, pages/BankReconciliation.jsx:107 /accounts/bank-ledger, pages/ReconciliationDataPage.jsx:478 /accounts/bank-ledger, pages/reports/CollectionReport.jsx:81 /accounts/bank-ledger
+GET | /api/accounts/bank-ledger | Matched | pages/Accounts.jsx:824 /accounts/bank-ledger, pages/BankReconciliation.jsx:107 /accounts/bank-ledger, pages/ReconciliationDataPage.jsx:478 /accounts/bank-ledger, pages/reports/CollectionReport.jsx:81 /accounts/bank-ledger
 POST | /api/accounts/bank-ledger | Matched | pages/ReconciliationDataPage.jsx:541 /accounts/bank-ledger
 PUT | /api/accounts/bank-ledger/:id | Matched | pages/ReconciliationDataPage.jsx:555 /accounts/bank-ledger/:param
 DELETE | /api/accounts/bank-ledger/:id | Matched | pages/ReconciliationDataPage.jsx:569 /accounts/bank-ledger/:param
-GET | /api/accounts/petty-cash | Matched | pages/Accounts.jsx:812 /accounts/petty-cash
-POST | /api/accounts/petty-cash | Matched | pages/Accounts.jsx:930 /accounts/petty-cash
-PUT | /api/accounts/petty-cash/:id | Matched | pages/Accounts.jsx:943 /accounts/petty-cash/:param
-DELETE | /api/accounts/petty-cash/:id | Matched | pages/Accounts.jsx:956 /accounts/petty-cash/:param
-GET | /api/accounts/gst-returns | Matched | pages/Accounts.jsx:813 /accounts/gst-returns
-POST | /api/accounts/gst-returns | Matched | pages/Accounts.jsx:930 /accounts/gst-returns
-PUT | /api/accounts/gst-returns/:id | Matched | pages/Accounts.jsx:943 /accounts/gst-returns/:param
-DELETE | /api/accounts/gst-returns/:id | Matched | pages/Accounts.jsx:956 /accounts/gst-returns/:param
-GET | /api/accounts/vendor-payments | Matched | pages/Accounts.jsx:814 /accounts/vendor-payments
-POST | /api/accounts/vendor-payments | Matched | pages/Accounts.jsx:930 /accounts/vendor-payments
-PUT | /api/accounts/vendor-payments/:id | Matched | pages/Accounts.jsx:943 /accounts/vendor-payments/:param
-DELETE | /api/accounts/vendor-payments/:id | Matched | pages/Accounts.jsx:956 /accounts/vendor-payments/:param
-GET | /api/accounts/purchase-orders | Matched | pages/Accounts.jsx:815 /accounts/purchase-orders
-POST | /api/accounts/purchase-orders | Matched | pages/Accounts.jsx:930 /accounts/purchase-orders
-PUT | /api/accounts/purchase-orders/:id | Matched | pages/Accounts.jsx:943 /accounts/purchase-orders/:param
-DELETE | /api/accounts/purchase-orders/:id | Matched | pages/Accounts.jsx:956 /accounts/purchase-orders/:param
-GET | /api/accounts/payroll | Matched | pages/Accounts.jsx:816 /accounts/payroll
-POST | /api/accounts/payroll | Matched | pages/Accounts.jsx:930 /accounts/payroll
-PUT | /api/accounts/payroll/:id | Matched | pages/Accounts.jsx:943 /accounts/payroll/:param
-DELETE | /api/accounts/payroll/:id | Matched | pages/Accounts.jsx:956 /accounts/payroll/:param
-GET | /api/accounts/profit-centers | Matched | pages/Accounts.jsx:817 /accounts/profit-centers
-POST | /api/accounts/profit-centers | Matched | pages/Accounts.jsx:930 /accounts/profit-centers
-PUT | /api/accounts/profit-centers/:id | Matched | pages/Accounts.jsx:943 /accounts/profit-centers/:param
-DELETE | /api/accounts/profit-centers/:id | Matched | pages/Accounts.jsx:956 /accounts/profit-centers/:param
-GET | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:818 /accounts/payment-settings, pages/CustomerInvoicePage.jsx:88 /accounts/payment-settings
+GET | /api/accounts/petty-cash | Matched | pages/Accounts.jsx:825 /accounts/petty-cash
+POST | /api/accounts/petty-cash | Matched | pages/Accounts.jsx:943 /accounts/petty-cash
+PUT | /api/accounts/petty-cash/:id | Matched | pages/Accounts.jsx:956 /accounts/petty-cash/:param
+DELETE | /api/accounts/petty-cash/:id | Matched | pages/Accounts.jsx:969 /accounts/petty-cash/:param
+GET | /api/accounts/gst-returns | Matched | pages/Accounts.jsx:826 /accounts/gst-returns
+POST | /api/accounts/gst-returns | Matched | pages/Accounts.jsx:943 /accounts/gst-returns
+PUT | /api/accounts/gst-returns/:id | Matched | pages/Accounts.jsx:956 /accounts/gst-returns/:param
+DELETE | /api/accounts/gst-returns/:id | Matched | pages/Accounts.jsx:969 /accounts/gst-returns/:param
+GET | /api/accounts/vendor-payments | Matched | pages/Accounts.jsx:827 /accounts/vendor-payments
+POST | /api/accounts/vendor-payments | Matched | pages/Accounts.jsx:943 /accounts/vendor-payments
+PUT | /api/accounts/vendor-payments/:id | Matched | pages/Accounts.jsx:956 /accounts/vendor-payments/:param
+DELETE | /api/accounts/vendor-payments/:id | Matched | pages/Accounts.jsx:969 /accounts/vendor-payments/:param
+GET | /api/accounts/purchase-orders | Matched | pages/Accounts.jsx:828 /accounts/purchase-orders
+POST | /api/accounts/purchase-orders | Matched | pages/Accounts.jsx:943 /accounts/purchase-orders
+PUT | /api/accounts/purchase-orders/:id | Matched | pages/Accounts.jsx:956 /accounts/purchase-orders/:param
+DELETE | /api/accounts/purchase-orders/:id | Matched | pages/Accounts.jsx:969 /accounts/purchase-orders/:param
+GET | /api/accounts/payroll | Matched | pages/Accounts.jsx:829 /accounts/payroll
+POST | /api/accounts/payroll | Matched | pages/Accounts.jsx:943 /accounts/payroll
+PUT | /api/accounts/payroll/:id | Matched | pages/Accounts.jsx:956 /accounts/payroll/:param
+DELETE | /api/accounts/payroll/:id | Matched | pages/Accounts.jsx:969 /accounts/payroll/:param
+GET | /api/accounts/profit-centers | Matched | pages/Accounts.jsx:830 /accounts/profit-centers
+POST | /api/accounts/profit-centers | Matched | pages/Accounts.jsx:943 /accounts/profit-centers
+PUT | /api/accounts/profit-centers/:id | Matched | pages/Accounts.jsx:956 /accounts/profit-centers/:param
+DELETE | /api/accounts/profit-centers/:id | Matched | pages/Accounts.jsx:969 /accounts/profit-centers/:param
+GET | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:831 /accounts/payment-settings, pages/CustomerInvoicePage.jsx:88 /accounts/payment-settings
 GET | /api/accounts/payment-settings/:id | No direct caller |
-POST | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:1639 /accounts/payment-settings
-PUT | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1641 /accounts/payment-settings/:param
-DELETE | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1658 /accounts/payment-settings/:param
-GET | /api/accounts/payment-history | Matched | pages/Accounts.jsx:819 /accounts/payment-history, pages/Accounts.jsx:1089 /accounts/payment-history, pages/reports/CollectionReport.jsx:78 /accounts/payment-history, pages/reports/DaywiseCollection.jsx:69 /accounts/payment-history, pages/reports/IncomeExpenditure.jsx:69 /accounts/payment-history
+POST | /api/accounts/payment-settings | Matched | pages/Accounts.jsx:1652 /accounts/payment-settings
+PUT | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1654 /accounts/payment-settings/:param
+DELETE | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1671 /accounts/payment-settings/:param
+GET | /api/accounts/payment-history | Matched | pages/Accounts.jsx:832 /accounts/payment-history, pages/Accounts.jsx:1102 /accounts/payment-history, pages/reports/CollectionReport.jsx:78 /accounts/payment-history, pages/reports/DaywiseCollection.jsx:69 /accounts/payment-history, pages/reports/IncomeExpenditure.jsx:69 /accounts/payment-history
 GET | /api/banquet/config | No direct caller |
 PUT | /api/banquet/config | Matched | pages/Banquet.jsx:895 /banquet/config
-GET | /api/banquet | Matched | pages/Accounts.jsx:764 /banquet, pages/AccountsCustomerInvoices.jsx:174 /banquet, pages/AccountsDashboard.jsx:54 /banquet, pages/Banquet.jsx:752 /banquet, pages/Banquet.jsx:1691 /banquet, pages/Banquet.jsx:1756 /banquet, pages/ManagerDashboard.jsx:39 /banquet, pages/Reports.jsx:251 /banquet, pages/Reports.jsx:340 /banquet, pages/reports/SalesReport.jsx:106 /banquet
+GET | /api/banquet | Matched | pages/Accounts.jsx:777 /banquet, pages/AccountsCustomerInvoices.jsx:174 /banquet, pages/AccountsDashboard.jsx:54 /banquet, pages/Banquet.jsx:752 /banquet, pages/Banquet.jsx:1691 /banquet, pages/Banquet.jsx:1756 /banquet, pages/ManagerDashboard.jsx:39 /banquet, pages/Reports.jsx:251 /banquet, pages/Reports.jsx:340 /banquet, pages/reports/SalesReport.jsx:106 /banquet
 GET | /api/banquet/halls | No direct caller |
 GET | /api/banquet/bookings | No direct caller |
 POST | /api/banquet | Matched | pages/Banquet.jsx:1350 /banquet
@@ -278,7 +278,7 @@ POST | /api/banquet/halls | Matched | pages/Banquet.jsx:1689 /banquet/halls
 PUT | /api/banquet/halls/:id | Matched | pages/Banquet.jsx:1687 /banquet/halls/:param
 DELETE | /api/banquet/halls/:id | Matched | pages/Banquet.jsx:1755 /banquet/halls/:param
 POST | /api/banquet/invoice/send-whatsapp/:bookingId | Matched | components/Banquet/BanquetWhatsAppModal.jsx:117 /banquet/invoice/send-whatsapp/:param
-GET | /api/attendance/me | Matched | pages/MyAttendance.jsx:58 /attendance/me, pages/StaffDashboard.jsx:33 /attendance/me
+GET | /api/attendance/me | Matched | pages/MyAttendance.jsx:58 /attendance/me, pages/StaffDashboard.jsx:65 /attendance/me
 GET | /api/attendance/me/salary | Matched | pages/MyAttendance.jsx:77 /attendance/me/salary
 GET | /api/attendance/employees | Matched | pages/Attendance.jsx:56 /attendance/employees
 GET | /api/attendance/report | Matched | pages/Reports.jsx:420 /attendance/report
@@ -345,7 +345,7 @@ GET | /api/reports-suite/pax | Matched | pages/reports/ReportsSuite.jsx:270 /rep
 GET | /api/reports-suite/day-end-summary | Matched | pages/reports/ReportsSuite.jsx:270 /reports-suite/day-end-summary, pages/reports/ReportsSuite.jsx:296 /reports-suite/day-end-summary, pages/reports/ReportsSuite.jsx:334 /reports-suite/day-end-summary, pages/reports/ReportsSuite.jsx:375 /reports-suite/day-end-summary
 GET | /api/reports-suite/feedback-analytics | Matched | pages/reports/ReportsSuite.jsx:270 /reports-suite/feedback-analytics, pages/reports/ReportsSuite.jsx:296 /reports-suite/feedback-analytics, pages/reports/ReportsSuite.jsx:334 /reports-suite/feedback-analytics, pages/reports/ReportsSuite.jsx:375 /reports-suite/feedback-analytics
 GET | /api/assignments/stats | Matched | pages/Assignments.jsx:290 /assignments/stats
-GET | /api/assignments | Matched | pages/AccountsDashboard.jsx:56 /assignments, pages/assignmentnotification.jsx:192 /assignments, pages/Assignments.jsx:278 /assignments, pages/HousekeepingDashboard.jsx:103 /assignments, pages/StaffDashboard.jsx:34 /assignments, components/Assignments/Assignments.jsx:47 /assignments
+GET | /api/assignments | Matched | pages/AccountsDashboard.jsx:56 /assignments, pages/assignmentnotification.jsx:192 /assignments, pages/Assignments.jsx:278 /assignments, pages/HousekeepingDashboard.jsx:103 /assignments, pages/StaffDashboard.jsx:66 /assignments, components/Assignments/Assignments.jsx:47 /assignments
 POST | /api/assignments | Matched | pages/Assignments.jsx:399 /assignments, components/Assignments/Assignments.jsx:66 /assignments
 PUT | /api/assignments/:id | Matched | pages/Assignments.jsx:388 /assignments/:param, components/Assignments/Assignments.jsx:76 /assignments/:param
 PATCH | /api/assignments/:id/status | Matched | pages/assignmentnotification.jsx:233 /assignments/:param/status, pages/Assignments.jsx:437 /assignments/:param/status
@@ -363,8 +363,8 @@ PUT | /api/token/close/:table | Matched | components/Restaurant/Payment.jsx:1698
 POST | /api/payment | Matched | pages/PaymentDesk.jsx:105 /payment
 GET | /api/payment | Matched | pages/PaymentDesk.jsx:63 /payment
 GET | /api/payment/methods | Matched | pages/PaymentDesk.jsx:51 /payment/methods
-POST | /api/invoices/create | Matched | pages/Accounts.jsx:1574 /invoices/create, components/Accounts/forms/InvoiceForm.jsx:150 /invoices/create
-GET | /api/invoices/all | Matched | pages/Accounts.jsx:731 /invoices/all, pages/AccountsCustomerInvoices.jsx:144 /invoices/all, pages/reports/SalesReport.jsx:104 /invoices/all
+POST | /api/invoices/create | Matched | pages/Accounts.jsx:1587 /invoices/create, components/Accounts/forms/InvoiceForm.jsx:150 /invoices/create
+GET | /api/invoices/all | Matched | pages/Accounts.jsx:744 /invoices/all, pages/AccountsCustomerInvoices.jsx:144 /invoices/all, pages/reports/SalesReport.jsx:104 /invoices/all
 GET | /api/invoices/by-booking/:bookingId | Alias |
 PUT | /api/invoices/update/:id | Matched | components/Accounts/forms/InvoiceForm.jsx:147 /invoices/update/:param
 PATCH | /api/invoices/payment-status/:id | No direct caller |
@@ -516,8 +516,8 @@ GET | /api/housekeeping/checkout-report | Matched | components/Housekeeping/Chec
 GET | /api/housekeeping/completed-cleaning | Matched | services/housekeepingService.js:44 /housekeeping/completed-cleaning
 POST | /api/housekeeping/completed-cleaning | Matched | services/housekeepingService.js:49 /housekeeping/completed-cleaning
 GET | /api/salary/employees | No direct caller |
-GET | /api/salary/me | No direct caller |
-GET | /api/salary/me/attendance | No direct caller |
+GET | /api/salary/me | Matched | pages/StaffDashboard.jsx:27 /salary/me
+GET | /api/salary/me/attendance | Matched | pages/StaffDashboard.jsx:28 /salary/me/attendance
 POST | /api/salary/:userId | Matched | pages/SalaryManagement.jsx:301 /salary/:param
 GET | /api/salary | Matched | pages/SalaryManagement.jsx:247 /salary
 GET | /api/salary/:userId | No direct caller |
