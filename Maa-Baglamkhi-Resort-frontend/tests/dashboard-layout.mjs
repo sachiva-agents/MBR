@@ -23,6 +23,11 @@ try {
       "/api/settings/branding": {name:"Maa Baglamukhi Resort"},
       "/api/auth/me": {id:1, role:"admin"},
       "/api/users/me": {id:1, role:"admin", name:"Admin User"},
+      "/api/dashboard/charts": {
+        monthlyRevenue: ["Jul","Aug","Sep","Oct","Nov","Dec"].map((name,i)=>({name,Online:String(1000+i*300),Offline:2000})),
+        foodSales: ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((name,i)=>({name,value:1000+i*50})),
+        roomOccupancy: [{name:"Occupied",value:0},{name:"Available",value:5},{name:"Cleaning",value:0},{name:"Maintenance",value:0}],
+      },
       "/api/housekeeping": Array.from({length:5},(_,i)=>({id:i+1,roomNumber:String(101+i),categoryName:"AC Room",status:"Available"})),
     };
     await route.fulfill({json:data[url.pathname] || []});
@@ -37,7 +42,7 @@ try {
     const sizes = await page.evaluate(()=>{
       const grid=document.querySelector(".desk-metrics");
       return [grid.clientWidth,Array.from(grid.children).filter(el=>el.offsetTop===grid.firstElementChild.offsetTop).length,
-        ...[".resort-content",".desk-layout",".desk-metrics", ".desk-day"].map(selector=>{
+        ...[".resort-content",".desk-layout",".desk-metrics", ".desk-day",".desk-panels",".desk-charts","#dashboard-footer"].map(selector=>{
           const el=document.querySelector(selector);
           return el.scrollWidth-el.clientWidth;
         })];
@@ -60,6 +65,19 @@ try {
     assert.equal(await page.locator(".desk-metrics button").count(),7);
     assert.equal(await page.locator("header").getByRole("button",{name:/notifications/i}).count(),1);
     if(sizes.slice(2).some(n=>n>1)) errors.push({width,sizes});
+    if (width === 390 || width === 1536) {
+      const day = page.locator(".desk-day").nth(1);
+      await day.click();
+      assert.equal(await day.getAttribute("aria-expanded"), "true");
+      const category = page.locator(".desk-expanded button").filter({hasText:/AC ROOM/i}).first();
+      await category.click();
+      assert.equal(await category.getAttribute("aria-expanded"),"true");
+      await page.locator(".desk-expanded").getByText(/101/).first().waitFor();
+      await page.locator(".desk-day").first().click();
+    }
+    await page.locator("#dashboard-footer").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    assert.equal(await page.locator(".desk-charts svg.recharts-surface").count(),2);
     if (process.env.DASHBOARD_PREVIEW_DIR) await page.screenshot({path:process.env.DASHBOARD_PREVIEW_DIR+"/desk-"+width+".jpg"});
   }
   assert.deepEqual(errors,[]);

@@ -106,7 +106,7 @@ const groupRoomsByType = (items = []) => {
       label,
       items: items.sort((left, right) => String(left.roomNumber).localeCompare(String(right.roomNumber), undefined, { numeric: true })),
     })),
-  ].filter((group) => AVAILABLE_ROOM_TYPE_ORDER.includes(group.label) || group.items.length > 0);
+  ].filter((group) => group.items.length > 0);
 };
 
 // /housekeeping/assignee/:id is keyed by the numeric housekeeping row id, while the board
@@ -180,6 +180,7 @@ const Dashboard = () => {
     todayCheckinDetails: [],
   });
   const [rooms, setRooms] = useState([]);
+  const [charts, setCharts] = useState({});
   const [roomsSetup, setRoomsSetup] = useState([]);
   const [bookings, setBookings] = useState([]);
 
@@ -193,12 +194,14 @@ const Dashboard = () => {
         API.get("/hotel/rooms/setup"),
         API.get("/hotel/all-bookings"),
         API.get("/users"),
+        API.get("/dashboard/charts"),
       ]);
 
-      const sources = ["metrics", "housekeeping", "room setup", "bookings", "users"];
+      const sources = ["metrics", "housekeeping", "room setup", "bookings", "users", "charts"];
       const missing = sources.filter((_, i) => results[i].status === "rejected");
       setDashboardError(missing.length ? "Could not refresh " + missing.join(", ") + ". Figures may be incomplete." : "");
-      const [metricsRes, roomsRes, roomsSetupRes, bookingsRes, usersRes] = results.map(result => result.value);
+      const [metricsRes, roomsRes, roomsSetupRes, bookingsRes, usersRes, chartsRes] = results.map(result => result.value);
+      if (chartsRes?.data) setCharts(chartsRes.data);
       if (metricsRes?.data) setApiMetrics({
         totalRooms: metricsRes.data.totalRooms || 0,
         occupiedRooms: metricsRes.data.occupiedRooms || 0,
@@ -401,7 +404,7 @@ const Dashboard = () => {
         icon: FaExclamationTriangle,
         iconClass: "text-rose-500",
         title: `${attentionCount} live room issue${attentionCount === 1 ? "" : "s"}`,
-        detail: `${dirtyRoomCount} dirty room, ${unassignedHousekeepingCount} unassigned housekeeping room.`,
+        detail: `${dirtyRoomCount} dirty, ${unassignedHousekeepingCount} without a housekeeper`,
       },
       {
         key: "confirmed",
@@ -409,7 +412,7 @@ const Dashboard = () => {
         icon: FaCalendarAlt,
         iconClass: "text-amber-500",
         title: `${selectedDaySnapshot.confirmed.length} confirmed room${selectedDaySnapshot.confirmed.length === 1 ? "" : "s"}`,
-        detail: `Confirmed for ${formatDateLabel(selectedDate)} from live booking board.`,
+        detail: `Confirmed for ${formatDateLabel(selectedDate)}.`,
       },
       {
         key: "checked-in",
@@ -417,7 +420,7 @@ const Dashboard = () => {
         icon: FaKey,
         iconClass: "text-cyan-500",
         title: `${selectedDaySnapshot.checked_in.length} checked-in room${selectedDaySnapshot.checked_in.length === 1 ? "" : "s"}`,
-        detail: `In-house rooms for ${formatDateLabel(selectedDate)} from active stay data.`,
+        detail: `In-house rooms for ${formatDateLabel(selectedDate)}.`,
       },
     ],
     [
@@ -608,20 +611,18 @@ const Dashboard = () => {
   const quickActions = [
     {
       label: "New Booking",
-      helper: "Front desk guest entry",
       liveValue: `${liveCheckins}`,
       liveLabel: "today check-ins",
-      detail: `${selectedDaySnapshot.confirmed.length} confirmed room(s) for ${formatDateLabel(selectedDate)}`,
+      detail: `${selectedDaySnapshot.confirmed.length} confirmed for ${formatDateLabel(selectedDate)}`,
       icon: FaDoorOpen,
       route: "/hotel/guest",
       tone: "from-blue-600 to-blue-500",
     },
     {
       label: "Settlement Review",
-      helper: "Track billing movement",
       liveValue: formatCurrency(pendingSettlementAmount),
       liveLabel: "balance due",
-      detail: `${pendingSettlementCount} booking(s) still waiting for settlement`,
+      detail: `${pendingSettlementCount} awaiting settlement`,
       icon: FaClipboardCheck,
       route: "/accounts",
       tone: "from-amber-500 to-amber-400",
@@ -893,6 +894,7 @@ const Dashboard = () => {
                   <div className={`overflow-hidden rounded-xl border bg-white/55 shadow-sm backdrop-blur-md ${tone.border}`}>
                     <button
                       type="button"
+                      aria-expanded={isTypeOpen}
                       onClick={() => toggleAvailableType(typeKey)}
                       className={`flex w-full items-center justify-between gap-1 border-b pl-2 pr-3 py-2.5 text-left transition ${tone.button}`}
                     >
@@ -1014,7 +1016,7 @@ const Dashboard = () => {
               );
             })
           ) : (
-            <div className="rounded-[18px] border border-dashed border-slate-400 bg-white/40 px-3 py-6 text-center text-sm text-slate-500 backdrop-blur-sm">
+            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2 py-3 text-center text-xs text-slate-500">
               No rooms
             </div>
           )}
@@ -1075,6 +1077,7 @@ const Dashboard = () => {
             <div className="flex flex-col flex-1 min-h-0 w-full px-2 py-2">
               <button
                 type="button"
+                aria-expanded={isOpen}
                 onClick={() => toggleBucket(key)}
                 className={`flex w-full items-center justify-between gap-2 rounded-[14px] border px-2.5 py-1.5 text-left text-xs shadow-sm sm:py-2 ${meta.soft}`}
               >
@@ -1322,7 +1325,7 @@ const Dashboard = () => {
           <div className="absolute inset-0 bg-[linear-gradient(rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.08)_1px,transparent_1px)] bg-[size:88px_88px] opacity-60" />
         </div>
 
-        <div className="desk-layout relative w-full space-y-4 pb-8">
+        <div className="desk-layout relative w-full space-y-4 pb-1">
           {dashboardError && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-950">{dashboardError}</p>}
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-950 via-blue-800 to-blue-500 p-4 shadow-lg sm:px-6 sm:py-5">
             {/* Animated background orbs */}
@@ -1538,7 +1541,7 @@ const Dashboard = () => {
           {/* Desktop (xl+): exact original board with 6-column grid.           */}
           {/* Mobile/tablet: compact expandable cards per day with room lists.  */}
           {/* ---------------------------------------------------------------- */}
-          <section id="dashboard-stay-overview" className="flex w-full flex-col gap-5 sm:gap-6">
+          <section id="dashboard-stay-overview" className="flex w-full flex-col gap-4">
             <div className="dashboard-card w-full self-stretch p-3 sm:p-4">
               <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                 <div>
@@ -1594,7 +1597,7 @@ const Dashboard = () => {
                       type="date"
                       aria-label="Stay overview date"
                       value={boardStartDate}
-                      onChange={(event) => jumpBoardWindow(event.target.value)}
+                      onChange={(event) => event.target.value && jumpBoardWindow(event.target.value)}
                       className="bg-transparent outline-none"
                     />
                   </div>
@@ -1625,6 +1628,7 @@ const Dashboard = () => {
                       >
                         <button
                           type="button"
+                          aria-expanded={isExpanded}
                           onClick={() => toggleBoardDay(day.date)}
                           className="desk-board desk-day w-full text-left"
                         >
@@ -1645,6 +1649,7 @@ const Dashboard = () => {
                             </span>
                           </div>
 
+                          {!isExpanded && <span className="desk-day-summary">{day.board.available.length} available</span>}
                           {boardOrder.map((key) => (
                             <div
                               key={`inline-${day.date}-${key}`}
@@ -1669,7 +1674,7 @@ const Dashboard = () => {
                               isExpanded ? "opacity-100 translate-y-0" : "pointer-events-none opacity-0 -translate-y-2"
                             }`}
                           >
-                            {renderExpandedBoard(day)}
+                            {isExpanded && renderExpandedBoard(day)}
                           </div>
                         </div>
                       </div>
@@ -1678,142 +1683,62 @@ const Dashboard = () => {
                 </div>
               </div>
 
-              {/* ===== Mobile & Tablet board removed: unified Kanban board above handles all breakpoints ===== */}
+
               </div>
 
             {/* -------------------------------------------------------------- */}
             {/* Quick actions + alerts                                         */}
             {/* -------------------------------------------------------------- */}
-            <div className="grid w-full items-stretch gap-4 sm:gap-5 lg:grid-cols-2">
-              <div className="dashboard-card flex h-full w-full min-w-0 self-start p-3 sm:p-5">
-                <div className="flex w-full flex-col">
-                  <div className="mb-4">
-                    <p className="dashboard-label text-blue-600">Quick Actions</p>
-                    <h3 className="dashboard-heading mt-1">Daily shortcuts</h3>
-                  </div>
-                  <div className="space-y-3">
-                    {quickActions.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.label}
-                          type="button"
-                          onClick={() =>
-                            navigate(
-                              item.route,
-                              item.route === "/hotel/guest"
-                                ? { state: { resetBookingDraft: true } }
-                                : undefined,
-                            )
-                          }
-                          className="dashboard-card-subtle relative flex w-full min-w-0 flex-col items-start gap-3 overflow-hidden px-3 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4"
-                        >
-                          <div className="flex w-full min-w-0 items-start gap-3 sm:w-auto sm:flex-1 sm:items-center">
-                            <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r ${item.tone} text-white sm:h-11 sm:w-11 sm:rounded-2xl`}>
-                              <Icon />
-                            </span>
-                            <div className="min-w-0">
-                              <div className="dashboard-subheading text-sm text-slate-900 sm:text-base">{item.label}</div>
-                              <div className="dashboard-body text-xs sm:text-sm">{item.helper}</div>
-                              <div className="mt-1 text-xs font-semibold leading-5 text-slate-700 sm:text-sm md:text-[15px]">
-                                {item.detail}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex w-full shrink-0 items-center justify-between gap-3 border-t border-slate-200 pt-2 text-left sm:w-auto sm:min-w-[128px] sm:flex-col sm:items-end sm:justify-center sm:border-t-0 sm:pt-0 sm:text-right">
-                            <div className="max-w-full break-words text-sm font-black text-slate-900 sm:text-base md:text-lg">{item.liveValue}</div>
-                            <div className="dashboard-label mt-0 text-[10px] tracking-[0.12em] text-slate-400 sm:mt-1 sm:text-[11px]">
-                              {item.liveLabel}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="dashboard-card flex h-full w-full min-w-0 self-start p-3 sm:p-5 lg:p-6">
-                <div className="flex w-full flex-col">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <p className="dashboard-label text-amber-500">Front Office Alert</p>
-                      <h3 className="dashboard-heading mt-1.5 text-lg sm:mt-2 sm:text-[22px]">Actionable room issues</h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate("/housekeeping")}
-                      className="dashboard-button-secondary inline-flex w-full items-center justify-center px-4 py-2 text-sm font-semibold text-amber-700 sm:w-fit"
-                    >
-                      Review All
+            <div className="desk-panels">
+              <section className="dashboard-card p-4">
+                <h2 className="desk-heading">Quick actions</h2>
+                <div className="mt-3 grid gap-2">
+                  {quickActions.map(({ label, route, icon: Icon, tone, detail, liveValue, liveLabel }) => (
+                    <button key={route} type="button"
+                      onClick={() => navigate(route, route === "/hotel/guest" ? { state: { resetBookingDraft: true } } : undefined)}
+                      className="desk-action rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-left hover:border-blue-300 hover:bg-blue-50">
+                      <span className={`grid h-9 w-9 place-items-center rounded-lg bg-gradient-to-br ${tone} text-white`}><Icon /></span>
+                      <span>
+                        <span className="block text-sm font-bold text-slate-900">{label}</span>
+                        <span className="block text-xs leading-5 text-slate-600">{detail}</span>
+                      </span>
+                      <span className="desk-action-value">
+                        <strong className="text-base text-slate-900 tabular-nums">{liveValue}</strong>
+                        <span className="text-xs text-slate-600">{liveLabel}</span>
+                      </span>
                     </button>
-                  </div>
-
-                  <div className="dashboard-card-subtle mt-4 p-3 sm:mt-6 sm:p-5">
-                    <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-100 pb-3 sm:mb-4">
-                      <div className="dashboard-heading">Alerts</div>
-                    </div>
-
-                    <div className="space-y-2">
-                      {actionableAlerts.map((item) => {
-                        const accentMap = {
-                          attention: { line: "border-rose-100/80" },
-                          confirmed: { line: "border-amber-100/80" },
-                          "checked-in": { line: "border-sky-100/80" },
-                        };
-                        const accent = accentMap[item.key] || { line: "border-slate-100" };
-                        const Icon = item.icon;
-
-                        return (
-                          <div
-                            key={item.key}
-                            className={`rounded-xl border bg-white px-3 py-3 transition hover:bg-slate-50 sm:px-4 ${accent.line}`}
-                          >
-                            <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-                              <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-50 sm:h-9 sm:w-9 ${item.iconClass}`}>
-                                <Icon className="text-sm sm:text-base" />
-                              </span>
-                              <div className="min-w-0">
-                                <div className="dashboard-subheading text-sm text-slate-900 sm:text-base">{item.title}</div>
-                                <div className="dashboard-body mt-1 text-xs sm:text-sm">{item.detail}</div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  ))}
                 </div>
-              </div>
+              </section>
+              <section className="dashboard-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="desk-heading">Front desk alerts</h2>
+                  <button type="button" className="text-xs font-semibold text-blue-700 hover:underline"
+                    onClick={() => navigate("/housekeeping")}>Open housekeeping</button>
+                </div>
+                <div className="mt-2 divide-y divide-slate-100">
+                  {actionableAlerts.map(({key, icon: Icon, iconClass, title, detail}) => (
+                    <div key={key} className="flex items-center gap-3 py-2">
+                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-50 ${iconClass}`}><Icon /></span>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">{title}</p>
+                        <p className="text-xs leading-5 text-slate-600">{detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
             </div>
           </section>
 
-          {/* ---------------------------------------------------------------- */}
-          {/* Charts                                                           */}
-          {/* ---------------------------------------------------------------- */}
-          <div className="grid w-full grid-cols-1 gap-5 sm:gap-6 xl:grid-cols-3 xl:items-stretch">
-            <div className="dashboard-card flex h-full min-w-0 flex-col px-4 py-4 sm:px-6 sm:py-6">
-              <div className="min-h-0 h-[260px] flex-1 sm:h-[320px] xl:h-[360px]">
-                <MonthlyRevenueChart />
-              </div>
+          <section aria-label="Revenue and occupancy" className="desk-charts">
+            <div className="dashboard-card"><MonthlyRevenueChart rows={charts.monthlyRevenue} /></div>
+            <div className="dashboard-card"><FoodSalesChart rows={charts.foodSales} /></div>
+            <div className="dashboard-card">
+              <h2 className="desk-heading">Room occupancy</h2>
+              <RoomOccupancyChart rows={charts.roomOccupancy} />
             </div>
-            <div className="dashboard-card flex h-full min-w-0 flex-col p-4 sm:p-5">
-              <div className="min-h-0 h-[260px] w-full flex-1 sm:h-[320px] xl:h-[360px]">
-                <FoodSalesChart />
-              </div>
-            </div>
-            <div className="dashboard-card flex h-full min-w-0 flex-col p-4 sm:p-5">
-              <div className="w-full">
-                <p className="dashboard-label text-blue-600">Room Mix</p>
-                <div className="dashboard-subheading mb-3 mt-1 text-slate-900">Occupancy overview</div>
-                <RoomOccupancyChart
-                  rooms={rooms}
-                  occupiedRooms={liveOccupiedRooms || apiMetrics.occupiedRooms || 0}
-                  totalRooms={liveTotalRooms}
-                />
-              </div>
-            </div>
-          </div>
+          </section>
         </div>
       </div>
 
