@@ -1,10 +1,11 @@
+const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { getRequestActor, isWaiterActor, namesMatch } = require("../utils/requestActor");
 
 const denyIfNotOwnedByWaiter = (record, actor, responseMessage, res) => {
   if (!isWaiterActor(actor)) return false;
-  if (!record?.waiter) return false;
-  if (namesMatch(record.waiter, actor.name)) return false;
+  const owner = record?.waiter_name ?? record?.waiter;
+  if (!owner || namesMatch(owner, actor.name)) return false;
   res.status(403).json({ message: responseMessage });
   return true;
 };
@@ -114,6 +115,10 @@ exports.addItem = async (req, res) => {
       return res.status(404).json({ message: "Token not found" });
     }
     if (denyIfNotOwnedByWaiter(token, actor, "You can add items only to your own token", res)) return;
+
+    if (isWaiterActor(actor) && await tableOwnedByAnotherWaiter(token.table_number, actor)) {
+      return res.status(403).json({ message: "This table is assigned to another waiter" });
+    }
 
     // M-F06 (HAG-30): revenue for a token is journaled to accounts at close.
     // Adding items to a settled token would bill nothing for them.

@@ -1,3 +1,4 @@
+const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { ensureFolioSchema } = require("./folioController");
 const { getRequestActor, isWaiterActor, namesMatch } = require("../utils/requestActor");
@@ -441,6 +442,9 @@ exports.addOrderItem = async (req, res) => {
   const waiterName = resolveAssignedWaiterName(req);
 
   try {
+    if (isWaiterActor(actor) && await tableOwnedByAnotherWaiter(tableNumber, actor)) {
+      return res.status(403).json({ message: "This table is assigned to another waiter" });
+    }
     let created = false;
     const [orderRows] = await db.query("SELECT id, waiter_name FROM orders WHERE table_number=? AND status='pending' ORDER BY id DESC LIMIT 1", [tableNumber]);
     let order = orderRows[0];

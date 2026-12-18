@@ -22,9 +22,7 @@
  *   - bills: same SELECT as getBills (latest 200, newest first), waiter-scoped
  *     to the actor's own bills exactly like GET /restaurant/bills.
  *   - activeTokens: the board's live-order source (active tokens + their items
- *     in one query-set). The per-table /token/items read is waiter-agnostic
- *     (tokenController denies writes only, reads are open to service roles),
- *     so no waiter scoping is applied here either.
+ *     in one query-set). Floor occupancy is shared across service roles.
  *   - rooms: the housekeeping room list (same source as GET /housekeeping);
  *     bookings: the active hotel booking rows (same source as
  *     GET /hotel/all-bookings) — the two together drive the occupied-room
@@ -77,13 +75,7 @@ const loadBillsSlice = async (req) => {
   return rows;
 };
 
-/* Active tokens + their item lists in a single query-set.
-   Unscoped on purpose: the board's legacy per-table reads
-   (/token/table/N + /token/items/ID) are waiter-agnostic — the deny check in
-   tokenController reads `record.waiter`, which the live v4 token row does not
-   carry (the column is `waiter_name`), so every service role sees every
-   active token today. Scoping here would HIDE other waiters' active orders
-   from the board, which is exactly the silent-hide failure this card fixes. */
+/* All service roles see floor occupancy. Token actions enforce waiter ownership. */
 const loadActiveTokensSlice = async () => {
   const [tokens] = await db.query(
     `

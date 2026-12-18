@@ -43,6 +43,8 @@ router.get("/payment-board", paymentBoardController.getPaymentBoard);
 
 // ─── Write section (admin / manager / accounts only) ─────────────────────────
 const WRITE_ROLES = ["admin", "manager", "accounts"];
+// Waiters can take orders without gaining table setup or settlement access.
+router.post("/order/add", roleMiddleware([...WRITE_ROLES, "waiter"]), controller.addOrderItem);
 router.use(authMiddleware, roleMiddleware(WRITE_ROLES));
 
 // TABLES — write
@@ -60,7 +62,6 @@ router.post("/item-action-requests", controller.addItemActionRequest);
 router.put("/item-action-requests/:id/review", controller.reviewItemActionRequest);
 
 // ORDERS — write
-router.post("/order/add", controller.addOrderItem);
 router.put("/order/:orderId", controller.updateOrder);
 router.delete("/order/:orderId", controller.deleteOrder);
 router.put("/order/:tableNumber/pay", controller.payOrder);

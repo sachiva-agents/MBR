@@ -364,14 +364,14 @@ const MenuPage = () => {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      // Token persistence is a best-effort side channel — a dead token endpoint
-      // must never block the actual order.
+      // A waiter must verify ownership before submitting the order.
       try {
         let tokenId = null;
         try {
           const tokenRes = await API.get(`/token/table/${table}`);
           tokenId = tokenRes.data?.id || null;
-        } catch {
+        } catch (error) {
+          if (actor.isWaiter) throw error;
           tokenId = null;
         }
         if (!tokenId) {
@@ -384,6 +384,7 @@ const MenuPage = () => {
           );
         }
       } catch (tokenErr) {
+        if (actor.isWaiter) throw tokenErr;
         console.warn("[MenuPage] Token save skipped:", tokenErr.message);
       }
       await restaurantService.createOrder(

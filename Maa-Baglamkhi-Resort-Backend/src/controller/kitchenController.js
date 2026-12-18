@@ -1,3 +1,4 @@
+const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { getRequestActor, isWaiterActor } = require("../utils/requestActor");
 const { ensureSchema } = require("../models/kitchen");
@@ -85,6 +86,9 @@ exports.createOrder = async (req, res) => {
   let kot = kotNo || null;
 
   try {
+    if (isWaiterActor(actor) && await tableOwnedByAnotherWaiter(table, actor)) {
+      return res.status(403).json({ message: "This table is assigned to another waiter" });
+    }
     const createdWaiter = isWaiterActor(actor) ? actor.name || waiter || "Waiter" : waiter || "Waiter";
     const [result] = await db.query(
       `INSERT INTO kitchen_orders
