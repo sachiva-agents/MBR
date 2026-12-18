@@ -12,7 +12,6 @@ Administrative removal | DELETE | /api/notifications/:id, /api/notification/:id
 Administrative removal | DELETE | /api/roles/:id
 Alternate write or workflow action | PATCH | /api/attendance/:id
 Alternate write or workflow action | PATCH | /api/invoices/payment-status/:id, /api/invoice/payment-status/:id
-Alternate write or workflow action | PATCH | /api/payroll/payments/:id
 Alternate write or workflow action | POST | /api/attendance/mark
 Alternate write or workflow action | POST | /api/hotel/notify/:bookingId, /api/booking/notify/:bookingId
 Alternate write or workflow action | POST | /api/hotel/rooms/validate-availability, /api/booking/rooms/validate-availability
@@ -46,11 +45,9 @@ Collection or summary | GET | /api/salary/employees
 Individual record lookup | GET | /api/accounts/payment-settings/:id
 Individual record lookup | GET | /api/hotel/booking/:id, /api/booking/booking/:id
 Individual record lookup | GET | /api/housekeeping/inspections/:id
-Individual record lookup | GET | /api/payroll/payments/:id
 Individual record lookup | GET | /api/roles/:id
 Individual record lookup | GET | /api/salary/:userId
 Individual record lookup | GET | /api/users/:id
-Inventory operations | GET | /api/inventory/:id
 Inventory operations | GET | /api/inventory/chef-issues/:id
 Inventory operations | GET | /api/inventory/items
 Inventory operations | GET | /api/inventory/menu-items
@@ -58,11 +55,9 @@ Inventory operations | GET | /api/inventory/menu-list
 Inventory operations | GET | /api/inventory/reports
 Inventory operations | GET | /api/inventory/vendors
 Inventory operations | POST | /api/inventory/purchases
-Inventory operations | POST | /api/inventory/stock
 Inventory operations | POST | /api/inventory/stock-action
 Kitchen and room service | DELETE | /api/chef/orders/:id
 Kitchen and room service | DELETE | /api/room-service/menu/:id, /api/roomservice/menu/:id
-Kitchen and room service | GET | /api/room-service/bill/:roomNumber, /api/roomservice/bill/:roomNumber
 Kitchen and room service | GET | /api/room-service/order-items/:orderId, /api/roomservice/order-items/:orderId
 Kitchen and room service | GET | /api/room-service/order/:roomNumber, /api/roomservice/order/:roomNumber
 Kitchen and room service | PUT | /api/chef/orders/:id/cancel

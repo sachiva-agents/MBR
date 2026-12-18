@@ -1,0 +1,814 @@
+[
+  {
+    "id": 1,
+    "method": "DELETE",
+    "paths": [
+      "/api/attendance/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "POST attendance",
+    "sameHandler": []
+  },
+  {
+    "id": 2,
+    "method": "DELETE",
+    "paths": [
+      "/api/employees/:id",
+      "/api/employee/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "PATCH employees/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 3,
+    "method": "DELETE",
+    "paths": [
+      "/api/hotel/folio/entry/:entryId",
+      "/api/booking/folio/entry/:entryId"
+    ],
+    "decision": "Policy",
+    "workflow": "POST hotel/folio/:bookingId",
+    "sameHandler": []
+  },
+  {
+    "id": 4,
+    "method": "DELETE",
+    "paths": [
+      "/api/housekeeping/lost-found/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "PUT housekeeping/lost-found/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 5,
+    "method": "DELETE",
+    "paths": [
+      "/api/notifications/:id",
+      "/api/notification/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "POST notifications/:id/read",
+    "sameHandler": []
+  },
+  {
+    "id": 6,
+    "method": "DELETE",
+    "paths": [
+      "/api/roles/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "PATCH roles/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 7,
+    "method": "PATCH",
+    "paths": [
+      "/api/attendance/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "POST attendance",
+    "sameHandler": []
+  },
+  {
+    "id": 8,
+    "method": "PATCH",
+    "paths": [
+      "/api/invoices/payment-status/:id",
+      "/api/invoice/payment-status/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "GET accounts/payment-history",
+    "sameHandler": []
+  },
+  {
+    "id": 9,
+    "method": "PATCH",
+    "paths": [
+      "/api/payroll/payments/:id"
+    ],
+    "decision": "Connected",
+    "workflow": "PATCH payroll/payments/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 10,
+    "method": "POST",
+    "paths": [
+      "/api/attendance/mark"
+    ],
+    "decision": "Shared",
+    "workflow": "post /api/attendance",
+    "sameHandler": [
+      "post /api/attendance"
+    ]
+  },
+  {
+    "id": 11,
+    "method": "POST",
+    "paths": [
+      "/api/hotel/notify/:bookingId",
+      "/api/booking/notify/:bookingId"
+    ],
+    "decision": "Policy",
+    "workflow": "POST hotel/guest",
+    "sameHandler": []
+  },
+  {
+    "id": 12,
+    "method": "POST",
+    "paths": [
+      "/api/hotel/rooms/validate-availability",
+      "/api/booking/rooms/validate-availability"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET hotel/rooms/setup",
+    "sameHandler": []
+  },
+  {
+    "id": 13,
+    "method": "PUT",
+    "paths": [
+      "/api/attendance/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "POST attendance",
+    "sameHandler": []
+  },
+  {
+    "id": 14,
+    "method": "PUT",
+    "paths": [
+      "/api/employees/:id",
+      "/api/employee/:id"
+    ],
+    "decision": "Shared",
+    "workflow": "patch /api/employees/:id",
+    "sameHandler": [
+      "patch /api/employees/:id"
+    ]
+  },
+  {
+    "id": 15,
+    "method": "PUT",
+    "paths": [
+      "/api/hotel/booking/:id",
+      "/api/booking/booking/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "PUT hotel/full-booking/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 16,
+    "method": "PUT",
+    "paths": [
+      "/api/roles/:id"
+    ],
+    "decision": "Shared",
+    "workflow": "patch /api/roles/:id",
+    "sameHandler": [
+      "patch /api/roles/:id"
+    ]
+  },
+  {
+    "id": 17,
+    "method": "PUT",
+    "paths": [
+      "/api/users/me"
+    ],
+    "decision": "Policy",
+    "workflow": "PUT users/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 18,
+    "method": "GET",
+    "paths": [
+      "/api/accounts"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/accounts/summary",
+    "sameHandler": [
+      "get /api/accounts/summary"
+    ]
+  },
+  {
+    "id": 19,
+    "method": "GET",
+    "paths": [
+      "/api/attendance/payroll"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET payroll/estimate/:employeeId",
+    "sameHandler": []
+  },
+  {
+    "id": 20,
+    "method": "GET",
+    "paths": [
+      "/api/banquet/bookings"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET banquet",
+    "sameHandler": []
+  },
+  {
+    "id": 21,
+    "method": "GET",
+    "paths": [
+      "/api/banquet/config"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET banquet",
+    "sameHandler": []
+  },
+  {
+    "id": 22,
+    "method": "GET",
+    "paths": [
+      "/api/banquet/halls"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET banquet",
+    "sameHandler": []
+  },
+  {
+    "id": 23,
+    "method": "GET",
+    "paths": [
+      "/api/chef"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/chef/orders",
+    "sameHandler": [
+      "get /api/chef/orders"
+    ]
+  },
+  {
+    "id": 24,
+    "method": "GET",
+    "paths": [
+      "/api/employees/attendance/employees",
+      "/api/employee/attendance/employees"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/employees",
+    "sameHandler": [
+      "get /api/employees"
+    ]
+  },
+  {
+    "id": 25,
+    "method": "GET",
+    "paths": [
+      "/api/employees/employees",
+      "/api/employee/employees"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/employees",
+    "sameHandler": [
+      "get /api/employees"
+    ]
+  },
+  {
+    "id": 26,
+    "method": "GET",
+    "paths": [
+      "/api/hotel",
+      "/api/booking"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/hotel/all-bookings",
+    "sameHandler": [
+      "get /api/hotel/all-bookings"
+    ]
+  },
+  {
+    "id": 27,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/communication",
+      "/api/booking/communication"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/hotel/booking-history",
+    "sameHandler": [
+      "get /api/hotel/booking-history"
+    ]
+  },
+  {
+    "id": 28,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/guests/search",
+      "/api/booking/guests/search"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET hotel/guests",
+    "sameHandler": []
+  },
+  {
+    "id": 29,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/room-tariff",
+      "/api/booking/room-tariff"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/hotel/booking-history",
+    "sameHandler": [
+      "get /api/hotel/booking-history"
+    ]
+  },
+  {
+    "id": 30,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/rooms",
+      "/api/booking/rooms"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/hotel/rooms/setup",
+    "sameHandler": [
+      "get /api/hotel/rooms/setup"
+    ]
+  },
+  {
+    "id": 31,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/rooms-availability",
+      "/api/booking/rooms-availability"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/hotel/rooms/setup",
+    "sameHandler": [
+      "get /api/hotel/rooms/setup"
+    ]
+  },
+  {
+    "id": 32,
+    "method": "GET",
+    "paths": [
+      "/api/kitchen"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/kitchen/orders",
+    "sameHandler": [
+      "get /api/kitchen/orders"
+    ]
+  },
+  {
+    "id": 33,
+    "method": "GET",
+    "paths": [
+      "/api/reports"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/reports/summary",
+    "sameHandler": [
+      "get /api/reports/summary"
+    ]
+  },
+  {
+    "id": 34,
+    "method": "GET",
+    "paths": [
+      "/api/restaurant"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/restaurant/bills",
+    "sameHandler": [
+      "get /api/restaurant/bills"
+    ]
+  },
+  {
+    "id": 35,
+    "method": "GET",
+    "paths": [
+      "/api/restaurant/bill"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/restaurant/bills",
+    "sameHandler": [
+      "get /api/restaurant/bills"
+    ]
+  },
+  {
+    "id": 36,
+    "method": "GET",
+    "paths": [
+      "/api/restaurant/payment"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/restaurant/bills",
+    "sameHandler": [
+      "get /api/restaurant/bills"
+    ]
+  },
+  {
+    "id": 37,
+    "method": "GET",
+    "paths": [
+      "/api/restaurant/payment-bills"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/restaurant/bills",
+    "sameHandler": [
+      "get /api/restaurant/bills"
+    ]
+  },
+  {
+    "id": 38,
+    "method": "GET",
+    "paths": [
+      "/api/restaurant/room-items"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/restaurant/order",
+    "sameHandler": [
+      "get /api/restaurant/order"
+    ]
+  },
+  {
+    "id": 39,
+    "method": "GET",
+    "paths": [
+      "/api/salary/employees"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/employees",
+    "sameHandler": [
+      "get /api/employees"
+    ]
+  },
+  {
+    "id": 40,
+    "method": "GET",
+    "paths": [
+      "/api/accounts/payment-settings/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET accounts/payment-settings",
+    "sameHandler": []
+  },
+  {
+    "id": 41,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/booking/:id",
+      "/api/booking/booking/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET hotel/full-booking/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 42,
+    "method": "GET",
+    "paths": [
+      "/api/housekeeping/inspections/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET housekeeping/inspections",
+    "sameHandler": []
+  },
+  {
+    "id": 43,
+    "method": "GET",
+    "paths": [
+      "/api/payroll/payments/:id"
+    ],
+    "decision": "Connected",
+    "workflow": "GET payroll/payments/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 44,
+    "method": "GET",
+    "paths": [
+      "/api/roles/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET roles/:id/permissions",
+    "sameHandler": []
+  },
+  {
+    "id": 45,
+    "method": "GET",
+    "paths": [
+      "/api/salary/:userId"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET salary",
+    "sameHandler": []
+  },
+  {
+    "id": 46,
+    "method": "GET",
+    "paths": [
+      "/api/users/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET users",
+    "sameHandler": []
+  },
+  {
+    "id": 47,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/:id"
+    ],
+    "decision": "Connected",
+    "workflow": "GET inventory/:id",
+    "sameHandler": []
+  },
+  {
+    "id": 48,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/chef-issues/:id"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET inventory/chef-issues",
+    "sameHandler": []
+  },
+  {
+    "id": 49,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/items"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/inventory",
+    "sameHandler": [
+      "get /api/inventory"
+    ]
+  },
+  {
+    "id": 50,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/menu-items"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/inventory",
+    "sameHandler": [
+      "get /api/inventory"
+    ]
+  },
+  {
+    "id": 51,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/menu-list"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/inventory",
+    "sameHandler": [
+      "get /api/inventory"
+    ]
+  },
+  {
+    "id": 52,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/reports"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/inventory/stock-ledger",
+    "sameHandler": [
+      "get /api/inventory/stock-ledger",
+      "get /api/inventory/reports/audit-trail"
+    ]
+  },
+  {
+    "id": 53,
+    "method": "GET",
+    "paths": [
+      "/api/inventory/vendors"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/inventory/vendor-inwards",
+    "sameHandler": [
+      "get /api/inventory/vendor-inwards",
+      "get /api/inventory/purchases"
+    ]
+  },
+  {
+    "id": 54,
+    "method": "POST",
+    "paths": [
+      "/api/inventory/purchases"
+    ],
+    "decision": "Shared",
+    "workflow": "post /api/inventory/vendor-inwards",
+    "sameHandler": [
+      "post /api/inventory/vendor-inwards"
+    ]
+  },
+  {
+    "id": 55,
+    "method": "POST",
+    "paths": [
+      "/api/inventory/stock"
+    ],
+    "decision": "Connected",
+    "workflow": "POST inventory/stock",
+    "sameHandler": []
+  },
+  {
+    "id": 56,
+    "method": "POST",
+    "paths": [
+      "/api/inventory/stock-action"
+    ],
+    "decision": "Shared",
+    "workflow": "POST inventory/stock",
+    "sameHandler": [
+      "post /api/inventory/stock"
+    ]
+  },
+  {
+    "id": 57,
+    "method": "DELETE",
+    "paths": [
+      "/api/chef/orders/:id"
+    ],
+    "decision": "Shared",
+    "workflow": "delete /api/kitchen/orders/:id",
+    "sameHandler": [
+      "delete /api/kitchen/orders/:id"
+    ]
+  },
+  {
+    "id": 58,
+    "method": "DELETE",
+    "paths": [
+      "/api/room-service/menu/:id",
+      "/api/roomservice/menu/:id"
+    ],
+    "decision": "Policy",
+    "workflow": "GET room-service/menu",
+    "sameHandler": []
+  },
+  {
+    "id": 59,
+    "method": "GET",
+    "paths": [
+      "/api/room-service/bill/:roomNumber",
+      "/api/roomservice/bill/:roomNumber"
+    ],
+    "decision": "Connected",
+    "workflow": "GET room-service/bill/:roomNumber",
+    "sameHandler": []
+  },
+  {
+    "id": 60,
+    "method": "GET",
+    "paths": [
+      "/api/room-service/order-items/:orderId",
+      "/api/roomservice/order-items/:orderId"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET room-service/bill/:roomNumber",
+    "sameHandler": []
+  },
+  {
+    "id": 61,
+    "method": "GET",
+    "paths": [
+      "/api/room-service/order/:roomNumber",
+      "/api/roomservice/order/:roomNumber"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET room-service/bill/:roomNumber",
+    "sameHandler": []
+  },
+  {
+    "id": 62,
+    "method": "PUT",
+    "paths": [
+      "/api/chef/orders/:id/cancel"
+    ],
+    "decision": "Shared",
+    "workflow": "put /api/kitchen/orders/:id/cancel",
+    "sameHandler": [
+      "put /api/kitchen/orders/:id/cancel"
+    ]
+  },
+  {
+    "id": 63,
+    "method": "PUT",
+    "paths": [
+      "/api/chef/orders/:id/save"
+    ],
+    "decision": "Shared",
+    "workflow": "put /api/kitchen/orders/:id/save",
+    "sameHandler": [
+      "put /api/kitchen/orders/:id/save"
+    ]
+  },
+  {
+    "id": 64,
+    "method": "PUT",
+    "paths": [
+      "/api/room-service/order/:orderId/status",
+      "/api/roomservice/order/:orderId/status"
+    ],
+    "decision": "Policy",
+    "workflow": "POST room-service-delivery/mark-delivered/:assignmentId",
+    "sameHandler": []
+  },
+  {
+    "id": 65,
+    "method": "GET",
+    "paths": [
+      "/api/accounts/dashboard"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/accounts/summary",
+    "sameHandler": [
+      "get /api/accounts/summary"
+    ]
+  },
+  {
+    "id": 66,
+    "method": "GET",
+    "paths": [
+      "/api/dashboard"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/dashboard/metrics",
+    "sameHandler": [
+      "get /api/dashboard/metrics"
+    ]
+  },
+  {
+    "id": 67,
+    "method": "GET",
+    "paths": [
+      "/api/hotel/payment-history",
+      "/api/booking/payment-history"
+    ],
+    "decision": "Shared",
+    "workflow": "get /api/hotel/all-bookings",
+    "sameHandler": [
+      "get /api/hotel/all-bookings"
+    ]
+  },
+  {
+    "id": 68,
+    "method": "GET",
+    "paths": [
+      "/api/invoices/:customerId/pdf",
+      "/api/invoice/:customerId/pdf"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET invoice/:customerId",
+    "sameHandler": []
+  },
+  {
+    "id": 69,
+    "method": "GET",
+    "paths": [
+      "/api/report/daywise"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET accounts/payment-history",
+    "sameHandler": []
+  },
+  {
+    "id": 70,
+    "method": "GET",
+    "paths": [
+      "/api/report/items"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET reports-suite/item-wise",
+    "sameHandler": []
+  },
+  {
+    "id": 71,
+    "method": "GET",
+    "paths": [
+      "/api/reports/data"
+    ],
+    "decision": "Workflow",
+    "workflow": "GET reports/summary",
+    "sameHandler": []
+  },
+  {
+    "id": 72,
+    "method": "GET",
+    "paths": [
+      "/api/health"
+    ],
+    "decision": "Operations",
+    "workflow": "-",
+    "sameHandler": []
+  }
+]

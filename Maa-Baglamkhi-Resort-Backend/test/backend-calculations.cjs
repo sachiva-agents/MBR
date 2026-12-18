@@ -23,9 +23,14 @@ async function main() {
   const data = {employee_id:probe.insertId, month:"2027-01", salary:1000};
   const createdPay = await call("post","payroll/payments",data,201);
   const path = "payroll/payments/"+createdPay.payment.id;
+  const original=await call("get",path);
   const revised = await call("patch",path,{allowances:100.25,deductions:50});
   assert.equal(Number(revised.payment.net_salary),1050.25);
   await call("patch",path,{deductions:2000},400);
+  await call("patch",path,{allowances:1,expectedAmounts:original},409);
+  assert.equal(Number((await call("get",path)).net_salary),1050.25);
+  await call("patch",path,{status:"approved"});
+  await call("patch",path,{allowances:1},409);
   await call("get","payroll/estimate/"+probe.insertId+"?month=2027-13",undefined,400);
   console.log("PASS payroll create, revised net and invalid inputs");
   const receipt = gst => buildPaymentReceipt({items:[{name:"Tea",price:101}],gst});

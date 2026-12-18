@@ -23,22 +23,22 @@ POST | /api/hotel/reference/:id | Matched | components/Hotel/BookingFlow.jsx:353
 POST | /api/hotel/company/:id | Matched | components/Hotel/BookingFlow.jsx:3535 /hotel/company/:param, components/Hotel/company.jsx:98 /hotel/company/:param
 POST | /api/hotel/pax/:id | Matched | components/Hotel/BookingFlow.jsx:3603 /hotel/pax/:param, components/Hotel/Pax.jsx:125 /hotel/pax/:param, components/Hotel/RoomTariff.jsx:188 /hotel/pax/:param
 POST | /api/hotel/room-tariff/:id | Matched | components/Hotel/BookingFlow.jsx:3545 /hotel/room-tariff/:param, components/Hotel/RoomTariff.jsx:205 /hotel/room-tariff/:param
-POST | /api/hotel/advance/:id | Matched | components/Hotel/Advance.jsx:128 /hotel/advance/:param, components/Hotel/BookingFlow.jsx:3554 /hotel/advance/:param, components/Hotel/BookingFlow.jsx:3897 /hotel/advance/:param, components/Hotel/CollectPayment.jsx:104 /hotel/advance/:param
-GET | /api/hotel/all-bookings | Matched | pages/AccountsDashboard.jsx:52 /hotel/all-bookings, pages/Dashboard.jsx:195 /hotel/all-bookings, pages/Hotel.jsx:308 /hotel/all-bookings, pages/ManagerDashboard.jsx:37 /hotel/all-bookings, pages/ReceptionDashboard.jsx:42 /hotel/all-bookings, pages/Reports.jsx:201 /hotel/all-bookings, components/Dashboard/Stayover.jsx:152 /hotel/all-bookings, components/Hotel/AllBooking.jsx:212 /hotel/all-bookings, components/Hotel/BookingFlow.jsx:2393 /hotel/all-bookings, components/Hotel/BookingFlow.jsx:2555 /hotel/all-bookings, components/Hotel/Communication.jsx:187 /hotel/all-bookings, components/Hotel/OccupancyForecast.jsx:59 /hotel/all-bookings, components/Hotel/Room.jsx:175 /hotel/all-bookings, components/Restaurant/Roomitem.jsx:126 /hotel/all-bookings
+POST | /api/hotel/advance/:id | Matched | components/Hotel/Advance.jsx:128 /hotel/advance/:param, components/Hotel/BookingFlow.jsx:3554 /hotel/advance/:param, components/Hotel/BookingFlow.jsx:3904 /hotel/advance/:param, components/Hotel/CollectPayment.jsx:104 /hotel/advance/:param
+GET | /api/hotel/all-bookings | Matched | pages/AccountsDashboard.jsx:52 /hotel/all-bookings, pages/Dashboard.jsx:195 /hotel/all-bookings, pages/Hotel.jsx:308 /hotel/all-bookings, pages/ManagerDashboard.jsx:37 /hotel/all-bookings, pages/ReceptionDashboard.jsx:42 /hotel/all-bookings, pages/Reports.jsx:201 /hotel/all-bookings, components/Dashboard/Stayover.jsx:152 /hotel/all-bookings, components/Hotel/AllBooking.jsx:212 /hotel/all-bookings, components/Hotel/BookingFlow.jsx:2393 /hotel/all-bookings, components/Hotel/BookingFlow.jsx:2555 /hotel/all-bookings, components/Hotel/Communication.jsx:187 /hotel/all-bookings, components/Hotel/OccupancyForecast.jsx:59 /hotel/all-bookings, components/Hotel/Room.jsx:175 /hotel/all-bookings, components/Restaurant/Roomitem.jsx:145 /hotel/all-bookings
 GET | /api/hotel | No direct caller |
 GET | /api/hotel/payment-history | No direct caller |
 GET | /api/hotel/room-tariff | No direct caller |
 GET | /api/hotel/communication | No direct caller |
 GET | /api/hotel/booking/:id | No direct caller |
 GET | /api/hotel/wizard/:id | Matched | components/Hotel/CollectPayment.jsx:35 /hotel/wizard/:param, components/Hotel/RoomTariff.jsx:60 /hotel/wizard/:param
-GET | /api/hotel/rooms/setup | Matched | pages/Assignments.jsx:303 /hotel/rooms/setup, pages/Dashboard.jsx:194 /hotel/rooms/setup, pages/Hotel.jsx:306 /hotel/rooms/setup, components/Hotel/BookingFlow.jsx:2393 /hotel/rooms/setup, components/Hotel/BookingFlow.jsx:5120 /hotel/rooms/setup, components/Hotel/GroupBooking.jsx:149 /hotel/rooms/setup, components/Hotel/OccupancyForecast.jsx:61 /hotel/rooms/setup, components/Hotel/Room.jsx:242 /hotel/rooms/setup, components/Hotel/RoomMaintenance.jsx:257 /hotel/rooms/setup, components/Hotel/RoomTariff.jsx:44 /hotel/rooms/setup
+GET | /api/hotel/rooms/setup | Matched | pages/Assignments.jsx:303 /hotel/rooms/setup, pages/Dashboard.jsx:194 /hotel/rooms/setup, pages/Hotel.jsx:306 /hotel/rooms/setup, components/Hotel/BookingFlow.jsx:2393 /hotel/rooms/setup, components/Hotel/BookingFlow.jsx:5127 /hotel/rooms/setup, components/Hotel/GroupBooking.jsx:149 /hotel/rooms/setup, components/Hotel/OccupancyForecast.jsx:61 /hotel/rooms/setup, components/Hotel/Room.jsx:242 /hotel/rooms/setup, components/Hotel/RoomMaintenance.jsx:257 /hotel/rooms/setup, components/Hotel/RoomTariff.jsx:44 /hotel/rooms/setup
 GET | /api/hotel/rooms | No direct caller |
 GET | /api/hotel/rooms-availability | No direct caller |
 PUT | /api/hotel/booking/:id | No direct caller |
 PUT | /api/hotel/full-booking/:id | Matched | components/Dashboard/Stayover.jsx:666 /hotel/full-booking/:param, components/Hotel/BookingFlow.jsx:3641 /hotel/full-booking/:param, components/Hotel/EditBooking.jsx:149 /hotel/full-booking/:param
 PUT | /api/hotel/check-in/:id | Matched | pages/Dashboard.jsx:1291 /hotel/check-in/:param, components/Dashboard/Stayover.jsx:546 /hotel/check-in/:param, components/Dashboard/Stayover.jsx:878 /hotel/check-in/:param, components/Hotel/AllBooking.jsx:228 /hotel/check-in/:param, components/Hotel/BookingFlow.jsx:3821 /hotel/check-in/:param, components/Hotel/Communication.jsx:595 /hotel/check-in/:param
 PUT | /api/hotel/check-out/:id | Matched | pages/Dashboard.jsx:1291 /hotel/check-out/:param, components/Dashboard/Stayover.jsx:546 /hotel/check-out/:param, components/Dashboard/Stayover.jsx:878 /hotel/check-out/:param, components/Hotel/AllBooking.jsx:228 /hotel/check-out/:param, components/Hotel/BookingFlow.jsx:3821 /hotel/check-out/:param, components/Hotel/Communication.jsx:595 /hotel/check-out/:param
-PUT | /api/hotel/cancel/:id | Matched | components/Dashboard/Stayover.jsx:911 /hotel/cancel/:param, components/Hotel/AllBooking.jsx:263 /hotel/cancel/:param, components/Hotel/BookingCancelAction.jsx:41 /hotel/cancel/:param, components/Hotel/BookingFlow.jsx:3864 /hotel/cancel/:param, components/Hotel/Guest.jsx:314 /hotel/cancel/:param
+PUT | /api/hotel/cancel/:id | Matched | components/Dashboard/Stayover.jsx:911 /hotel/cancel/:param, components/Hotel/AllBooking.jsx:263 /hotel/cancel/:param, components/Hotel/BookingCancelAction.jsx:41 /hotel/cancel/:param, components/Hotel/BookingFlow.jsx:3871 /hotel/cancel/:param, components/Hotel/Guest.jsx:314 /hotel/cancel/:param
 PUT | /api/hotel/rooms/category/:id/price | Matched | components/Hotel/Room.jsx:545 /hotel/rooms/category/:param/price
 PUT | /api/hotel/rooms/state/:roomNumber | Matched | pages/Dashboard.jsx:1235 /hotel/rooms/state/:param, pages/Dashboard.jsx:1244 /hotel/rooms/state/:param, components/Dashboard/Stayover.jsx:848 /hotel/rooms/state/:param, components/Dashboard/Stayover.jsx:857 /hotel/rooms/state/:param
 POST | /api/hotel/rooms/validate-availability | No direct caller |
@@ -46,9 +46,9 @@ GET | /api/hotel/full-booking/:id | Matched | pages/Dashboard.jsx:707 /hotel/ful
 GET | /api/hotel/booking-history | Matched | pages/AccountsDashboard.jsx:53 /hotel/booking-history, pages/Hotel.jsx:309 /hotel/booking-history, components/Hotel/AllBooking.jsx:213 /hotel/booking-history, components/Hotel/BookingFlow.jsx:2598 /hotel/booking-history, components/Hotel/BookingHistory.jsx:59 /hotel/booking-history
 DELETE | /api/hotel/rooms/:roomNumber | Matched | components/Hotel/Room.jsx:513 /hotel/rooms/:param
 POST | /api/hotel/rooms | Matched | components/Hotel/Room.jsx:461 /hotel/rooms
-POST | /api/hotel/refund/:id | Matched | components/Hotel/AllBooking.jsx:310 /hotel/refund/:param, components/Hotel/BookingFlow.jsx:4025 /hotel/refund/:param
+POST | /api/hotel/refund/:id | Matched | components/Hotel/AllBooking.jsx:310 /hotel/refund/:param, components/Hotel/BookingFlow.jsx:4032 /hotel/refund/:param
 GET | /api/hotel/payment-history/:id | Matched | pages/Hotel.jsx:360 /hotel/payment-history/:param, components/Hotel/BookingFlow.jsx:863 /hotel/payment-history/:param, components/Hotel/BookingFlow.jsx:1294 /hotel/payment-history/:param, components/Hotel/BookingFlow.jsx:2625 /hotel/payment-history/:param, components/Hotel/BookingFlow.jsx:3104 /hotel/payment-history/:param, components/Hotel/PaymentHistroy.jsx:29 /hotel/payment-history/:param
-GET | /api/hotel/folio/:bookingId | Matched | components/Hotel/BookingFlow.jsx:1293 /hotel/folio/:param, components/Hotel/BookingFlow.jsx:2688 /hotel/folio/:param, components/Hotel/BookingFlow.jsx:3092 /hotel/folio/:param, components/Hotel/BookingFlow.jsx:4123 /hotel/folio/:param, components/Hotel/FolioView.jsx:301 /hotel/folio/:param
+GET | /api/hotel/folio/:bookingId | Matched | components/Hotel/BookingFlow.jsx:1293 /hotel/folio/:param, components/Hotel/BookingFlow.jsx:2688 /hotel/folio/:param, components/Hotel/BookingFlow.jsx:3092 /hotel/folio/:param, components/Hotel/BookingFlow.jsx:4130 /hotel/folio/:param, components/Hotel/FolioView.jsx:301 /hotel/folio/:param
 POST | /api/hotel/folio/:bookingId | Matched | components/Hotel/FolioView.jsx:136 /hotel/folio/:param
 DELETE | /api/hotel/folio/entry/:entryId | No direct caller |
 GET | /api/hotel/folio/:bookingId/totals | Matched | components/Hotel/FolioView.jsx:302 /hotel/folio/:param/totals
@@ -65,7 +65,7 @@ GET | /api/hotel/guest-documents/:bookingId | Matched | components/Hotel/Booking
 POST | /api/hotel/guest-documents/:bookingId | Matched | components/Hotel/BookingFlow.jsx:1075 /hotel/guest-documents/:param, components/Hotel/Communication.jsx:561 /hotel/guest-documents/:param
 DELETE | /api/hotel/guest-documents/:bookingId/:documentId | Matched | components/Hotel/BookingFlow.jsx:1094 /hotel/guest-documents/:param/:param
 PUT | /api/hotel/guest/phone/:bookingId | Matched | components/Hotel/AllBooking.jsx:341 /hotel/guest/phone/:param
-POST | /api/hotel/invoice/pdf | Matched | components/Hotel/BookingFlow.jsx:4184 /hotel/invoice/pdf
+POST | /api/hotel/invoice/pdf | Matched | components/Hotel/BookingFlow.jsx:4191 /hotel/invoice/pdf
 POST | /api/hotel/group-booking | Matched | components/Hotel/GroupBooking.jsx:420 /hotel/group-booking
 POST | /api/hotel/notify/:bookingId | No direct caller |
 POST | /api/booking/guest | Alias |
@@ -121,7 +121,7 @@ POST | /api/booking/group-booking | Alias |
 POST | /api/booking/notify/:bookingId | No direct caller |
 GET | /api/restaurant/tables | Matched | services/restaurantService.js:5 /restaurant/tables
 GET | /api/restaurant/waiter-performance | Matched | services/restaurantService.js:191 /restaurant/waiter-performance
-GET | /api/restaurant/menu | Matched | pages/Banquet.jsx:779 /restaurant/menu, pages/InventoryMenuItemsPage.jsx:301 /restaurant/menu, pages/InventoryMenuListPage.jsx:107 /restaurant/menu, services/restaurantService.js:25 /restaurant/menu, components/Inventory/InventoryDashboard.jsx:4177 /restaurant/menu, components/Inventory/InventoryDashboard.jsx:4843 /restaurant/menu, components/Restaurant/AddMenuItemPage.jsx:26 /restaurant/menu, components/Restaurant/MenuPage.jsx:138 /restaurant/menu
+GET | /api/restaurant/menu | Matched | pages/Banquet.jsx:786 /restaurant/menu, pages/InventoryMenuItemsPage.jsx:301 /restaurant/menu, pages/InventoryMenuListPage.jsx:107 /restaurant/menu, services/restaurantService.js:25 /restaurant/menu, components/Inventory/InventoryDashboard.jsx:4177 /restaurant/menu, components/Inventory/InventoryDashboard.jsx:4843 /restaurant/menu, components/Restaurant/AddMenuItemPage.jsx:26 /restaurant/menu, components/Restaurant/MenuPage.jsx:138 /restaurant/menu
 GET | /api/restaurant/item-action-requests | Matched | services/restaurantService.js:200 /restaurant/item-action-requests
 GET | /api/restaurant/order | Matched | services/restaurantService.js:76 /restaurant/order
 GET | /api/restaurant/order/:tableNumber | Matched | services/restaurantService.js:56 /restaurant/order/:param
@@ -131,7 +131,7 @@ GET | /api/restaurant/payment | No direct caller |
 GET | /api/restaurant/payment-bills | No direct caller |
 GET | /api/restaurant/room-items | No direct caller |
 GET | /api/restaurant/bill | No direct caller |
-GET | /api/restaurant/bills | Matched | pages/AccountsDashboard.jsx:55 /restaurant/bills, services/restaurantService.js:81 /restaurant/bills, components/Restaurant/PaymentBills.jsx:136 /restaurant/bills, components/Restaurant/Roomitem.jsx:147 /restaurant/bills, components/Restaurant/TablePage.jsx:95 /restaurant/bills, pages/reports/SalesReport.jsx:105 /restaurant/bills
+GET | /api/restaurant/bills | Matched | pages/AccountsDashboard.jsx:55 /restaurant/bills, services/restaurantService.js:81 /restaurant/bills, components/Restaurant/PaymentBills.jsx:136 /restaurant/bills, components/Restaurant/Roomitem.jsx:166 /restaurant/bills, components/Restaurant/TablePage.jsx:95 /restaurant/bills, pages/reports/SalesReport.jsx:105 /restaurant/bills
 GET | /api/restaurant/payment-board | Matched | Context/RestaurantContext.jsx:26 /restaurant/payment-board, services/restaurantService.js:228 /restaurant/payment-board
 POST | /api/restaurant/tables | Matched | services/restaurantService.js:10 /restaurant/tables
 PUT | /api/restaurant/tables/:id | Matched | services/restaurantService.js:15 /restaurant/tables/:param
@@ -182,10 +182,10 @@ GET | /api/room-service/menu | Matched | services/roomService.js:28 /room-servic
 DELETE | /api/room-service/menu/:id | No direct caller |
 POST | /api/room-service/order/add | Matched | services/roomService.js:20 /room-service/order/add
 GET | /api/room-service/order/:roomNumber | No direct caller |
-PUT | /api/room-service/order/:roomNumber/pay | Matched | components/Restaurant/Roomitem.jsx:78 /room-service/order/:param/pay
+PUT | /api/room-service/order/:roomNumber/pay | Matched | components/Restaurant/Roomitem.jsx:96 /room-service/order/:param/pay
 GET | /api/room-service/order-items/:orderId | No direct caller |
-POST | /api/room-service/bill | Matched | components/Restaurant/Roomitem.jsx:102 /room-service/bill
-GET | /api/room-service/bill/:roomNumber | No direct caller |
+POST | /api/room-service/bill | Matched | components/Restaurant/Roomitem.jsx:121 /room-service/bill
+GET | /api/room-service/bill/:roomNumber | Matched | components/Restaurant/Roomitem.jsx:81 /room-service/bill/:param
 PUT | /api/room-service/order/:orderId/status | No direct caller |
 POST | /api/roomservice/rooms | Alias |
 GET | /api/roomservice/rooms | Alias |
@@ -197,7 +197,7 @@ GET | /api/roomservice/order/:roomNumber | No direct caller |
 PUT | /api/roomservice/order/:roomNumber/pay | Alias |
 GET | /api/roomservice/order-items/:orderId | No direct caller |
 POST | /api/roomservice/bill | Alias |
-GET | /api/roomservice/bill/:roomNumber | No direct caller |
+GET | /api/roomservice/bill/:roomNumber | Alias |
 PUT | /api/roomservice/order/:orderId/status | No direct caller |
 POST | /api/room-service-delivery/assign-waiter | Matched | services/restaurantService.js:133 /room-service-delivery/assign-waiter, components/Restaurant/WaiterAssignmentCard.jsx:71 /room-service-delivery/assign-waiter
 GET | /api/room-service-delivery/waiter-queue | Matched | pages/WaiterDeliveryQueue.jsx:34 /room-service-delivery/waiter-queue, services/restaurantService.js:138 /room-service-delivery/waiter-queue
@@ -263,20 +263,20 @@ PUT | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1654 /ac
 DELETE | /api/accounts/payment-settings/:id | Matched | pages/Accounts.jsx:1671 /accounts/payment-settings/:param
 GET | /api/accounts/payment-history | Matched | pages/Accounts.jsx:832 /accounts/payment-history, pages/Accounts.jsx:1102 /accounts/payment-history, pages/reports/CollectionReport.jsx:78 /accounts/payment-history, pages/reports/DaywiseCollection.jsx:69 /accounts/payment-history, pages/reports/IncomeExpenditure.jsx:69 /accounts/payment-history
 GET | /api/banquet/config | No direct caller |
-PUT | /api/banquet/config | Matched | pages/Banquet.jsx:895 /banquet/config
-GET | /api/banquet | Matched | pages/Accounts.jsx:777 /banquet, pages/AccountsCustomerInvoices.jsx:174 /banquet, pages/AccountsDashboard.jsx:54 /banquet, pages/Banquet.jsx:752 /banquet, pages/Banquet.jsx:1691 /banquet, pages/Banquet.jsx:1756 /banquet, pages/ManagerDashboard.jsx:39 /banquet, pages/Reports.jsx:251 /banquet, pages/Reports.jsx:340 /banquet, pages/reports/SalesReport.jsx:106 /banquet
+PUT | /api/banquet/config | Matched | pages/Banquet.jsx:902 /banquet/config
+GET | /api/banquet | Matched | pages/Accounts.jsx:777 /banquet, pages/AccountsCustomerInvoices.jsx:174 /banquet, pages/AccountsDashboard.jsx:54 /banquet, pages/Banquet.jsx:759 /banquet, pages/Banquet.jsx:1698 /banquet, pages/Banquet.jsx:1763 /banquet, pages/ManagerDashboard.jsx:39 /banquet, pages/Reports.jsx:251 /banquet, pages/Reports.jsx:340 /banquet, pages/reports/SalesReport.jsx:106 /banquet
 GET | /api/banquet/halls | No direct caller |
 GET | /api/banquet/bookings | No direct caller |
-POST | /api/banquet | Matched | pages/Banquet.jsx:1350 /banquet
-PUT | /api/banquet/:id | Matched | pages/Banquet.jsx:1315 /banquet/:param
-PUT | /api/banquet/:id/cancel | Matched | pages/Banquet.jsx:1319 /banquet/:param/cancel, pages/Banquet.jsx:1402 /banquet/:param/cancel
-PUT | /api/banquet/:id/refund | Matched | pages/Banquet.jsx:1460 /banquet/:param/refund
-DELETE | /api/banquet/:id | Matched | pages/Banquet.jsx:1513 /banquet/:param
-PUT | /api/banquet/:id/complete | Matched | pages/Banquet.jsx:1381 /banquet/:param/complete
-PUT | /api/banquet/:id/bill | Matched | pages/Banquet.jsx:1535 /banquet/:param/bill
-POST | /api/banquet/halls | Matched | pages/Banquet.jsx:1689 /banquet/halls
-PUT | /api/banquet/halls/:id | Matched | pages/Banquet.jsx:1687 /banquet/halls/:param
-DELETE | /api/banquet/halls/:id | Matched | pages/Banquet.jsx:1755 /banquet/halls/:param
+POST | /api/banquet | Matched | pages/Banquet.jsx:1357 /banquet
+PUT | /api/banquet/:id | Matched | pages/Banquet.jsx:1322 /banquet/:param
+PUT | /api/banquet/:id/cancel | Matched | pages/Banquet.jsx:1326 /banquet/:param/cancel, pages/Banquet.jsx:1409 /banquet/:param/cancel
+PUT | /api/banquet/:id/refund | Matched | pages/Banquet.jsx:1467 /banquet/:param/refund
+DELETE | /api/banquet/:id | Matched | pages/Banquet.jsx:1520 /banquet/:param
+PUT | /api/banquet/:id/complete | Matched | pages/Banquet.jsx:1388 /banquet/:param/complete
+PUT | /api/banquet/:id/bill | Matched | pages/Banquet.jsx:1542 /banquet/:param/bill
+POST | /api/banquet/halls | Matched | pages/Banquet.jsx:1696 /banquet/halls
+PUT | /api/banquet/halls/:id | Matched | pages/Banquet.jsx:1694 /banquet/halls/:param
+DELETE | /api/banquet/halls/:id | Matched | pages/Banquet.jsx:1762 /banquet/halls/:param
 POST | /api/banquet/invoice/send-whatsapp/:bookingId | Matched | components/Banquet/BanquetWhatsAppModal.jsx:117 /banquet/invoice/send-whatsapp/:param
 GET | /api/attendance/me | Matched | pages/MyAttendance.jsx:58 /attendance/me, pages/StaffDashboard.jsx:65 /attendance/me
 GET | /api/attendance/me/salary | Matched | pages/MyAttendance.jsx:77 /attendance/me/salary
@@ -354,9 +354,9 @@ GET | /api/dashboard | No direct caller |
 GET | /api/dashboard/metrics | Matched | pages/AccountsDashboard.jsx:50 /dashboard/metrics, pages/Dashboard.jsx:192 /dashboard/metrics, pages/ManagerDashboard.jsx:36 /dashboard/metrics
 GET | /api/dashboard/charts | Matched | components/Dashboard/Charts/FoodSalesChart.jsx:17 /dashboard/charts, components/Dashboard/Charts/MonthlyRevenueChart.jsx:39 /dashboard/charts, components/Dashboard/Charts/RoomOccupancyChart.jsx:21 /dashboard/charts
 POST | /api/token/create | Matched | components/Restaurant/MenuPage.jsx:378 /token/create, components/Restaurant/TokenPage.jsx:54 /token/create
-GET | /api/token/table/:table | Matched | components/Restaurant/EditToken.jsx:166 /token/table/:param, components/Restaurant/EditToken.jsx:211 /token/table/:param, components/Restaurant/MenuPage.jsx:372 /token/table/:param, components/Restaurant/Roomitem.jsx:266 /token/table/:param, components/Restaurant/TokenItempage.jsx:20 /token/table/:param, components/Restaurant/TokenPage.jsx:25 /token/table/:param
+GET | /api/token/table/:table | Matched | components/Restaurant/EditToken.jsx:166 /token/table/:param, components/Restaurant/EditToken.jsx:211 /token/table/:param, components/Restaurant/MenuPage.jsx:372 /token/table/:param, components/Restaurant/Roomitem.jsx:285 /token/table/:param, components/Restaurant/TokenItempage.jsx:20 /token/table/:param, components/Restaurant/TokenPage.jsx:25 /token/table/:param
 POST | /api/token/item | Matched | components/Restaurant/MenuPage.jsx:383 /token/item
-GET | /api/token/items/:tokenId | Matched | components/Restaurant/EditToken.jsx:176 /token/items/:param, components/Restaurant/Payment.jsx:1035 /token/items/:param, components/Restaurant/Payment.jsx:1478 /token/items/:param, components/Restaurant/Roomitem.jsx:274 /token/items/:param, components/Restaurant/TokenItempage.jsx:28 /token/items/:param, components/Restaurant/TokenPage.jsx:36 /token/items/:param
+GET | /api/token/items/:tokenId | Matched | components/Restaurant/EditToken.jsx:176 /token/items/:param, components/Restaurant/Payment.jsx:1035 /token/items/:param, components/Restaurant/Payment.jsx:1478 /token/items/:param, components/Restaurant/Roomitem.jsx:293 /token/items/:param, components/Restaurant/TokenItempage.jsx:28 /token/items/:param, components/Restaurant/TokenPage.jsx:36 /token/items/:param
 PUT | /api/token/item | Matched | services/restaurantService.js:234 /token/item, components/Restaurant/EditToken.jsx:297 /token/item
 DELETE | /api/token/item/:id | Matched | services/restaurantService.js:239 /token/item/:param, components/Restaurant/EditToken.jsx:273 /token/item/:param
 PUT | /api/token/close/:table | Matched | components/Restaurant/Payment.jsx:1698 /token/close/:param
@@ -372,11 +372,11 @@ GET | /api/invoices/:customerId/pdf | No direct caller |
 GET | /api/invoices/:customerId | Alias |
 POST | /api/invoice/create | Alias |
 GET | /api/invoice/all | Alias |
-GET | /api/invoice/by-booking/:bookingId | Matched | components/Hotel/BookingFlow.jsx:1259 /invoice/by-booking/:param, components/Hotel/BookingFlow.jsx:2470 /invoice/by-booking/:param, components/Hotel/BookingFlow.jsx:4078 /invoice/by-booking/:param
+GET | /api/invoice/by-booking/:bookingId | Matched | components/Hotel/BookingFlow.jsx:1259 /invoice/by-booking/:param, components/Hotel/BookingFlow.jsx:2470 /invoice/by-booking/:param, components/Hotel/BookingFlow.jsx:4085 /invoice/by-booking/:param
 PUT | /api/invoice/update/:id | Alias |
 PATCH | /api/invoice/payment-status/:id | No direct caller |
 GET | /api/invoice/:customerId/pdf | No direct caller |
-GET | /api/invoice/:customerId | Matched | pages/CustomerInvoicePage.jsx:68 /invoice/:param, pages/CustomerInvoicePage.jsx:156 /invoice/:param, components/Hotel/BookingFlow.jsx:1264 /invoice/:param, components/Hotel/BookingFlow.jsx:2477 /invoice/:param, components/Hotel/BookingFlow.jsx:4085 /invoice/:param
+GET | /api/invoice/:customerId | Matched | pages/CustomerInvoicePage.jsx:68 /invoice/:param, pages/CustomerInvoicePage.jsx:156 /invoice/:param, components/Hotel/BookingFlow.jsx:1264 /invoice/:param, components/Hotel/BookingFlow.jsx:2477 /invoice/:param, components/Hotel/BookingFlow.jsx:4092 /invoice/:param
 POST | /api/kitchen/order | Matched | services/restaurantService.js:127 /kitchen/order
 GET | /api/kitchen | No direct caller |
 GET | /api/kitchen/orders | Matched | services/restaurantService.js:165 /kitchen/orders, components/Restaurant/EditToken.jsx:212 /kitchen/orders
@@ -405,7 +405,7 @@ POST | /api/notification/:id/read | Alias |
 POST | /api/notification/mark-all-read | Alias |
 POST | /api/notification | Alias |
 DELETE | /api/notification/:id | No direct caller |
-GET | /api/inventory | Matched | pages/InventoryHubPage.jsx:52 /inventory, pages/InventoryItemsPage.jsx:229 /inventory, pages/ManagerDashboard.jsx:38 /inventory, services/chefService.js:61 /inventory, components/Inventory/InventoryDashboard.jsx:4176 /inventory, components/Inventory/InventoryDashboard.jsx:4261 /inventory
+GET | /api/inventory | Matched | pages/InventoryHubPage.jsx:52 /inventory, pages/InventoryItemsPage.jsx:228 /inventory, pages/ManagerDashboard.jsx:38 /inventory, services/chefService.js:61 /inventory, components/Inventory/InventoryDashboard.jsx:4176 /inventory, components/Inventory/InventoryDashboard.jsx:4261 /inventory
 GET | /api/inventory/items | No direct caller |
 GET | /api/inventory/vendors | No direct caller |
 GET | /api/inventory/menu-list | No direct caller |
@@ -455,14 +455,14 @@ GET | /api/inventory/reports/expiry-batches | Matched | components/Inventory/Inv
 GET | /api/inventory/reports/consumption | Matched | components/Inventory/InventoryFlow.jsx:851 /inventory/reports/consumption
 GET | /api/inventory/reports/audit-trail | Matched | components/Inventory/InventoryFlow.jsx:851 /inventory/reports/audit-trail
 POST | /api/inventory/purchases | No direct caller |
-POST | /api/inventory/stock | No direct caller |
+POST | /api/inventory/stock | Matched | pages/InventoryItemsPage.jsx:321 /inventory/stock
 POST | /api/inventory/stock-action | No direct caller |
-GET | /api/inventory/:id | No direct caller |
-POST | /api/inventory | Matched | pages/InventoryItemsPage.jsx:281 /inventory, components/Inventory/InventoryDashboard.jsx:4922 /inventory
-PUT | /api/inventory/:id | Matched | pages/InventoryItemsPage.jsx:278 /inventory/:param, components/Inventory/InventoryDashboard.jsx:4920 /inventory/:param
+GET | /api/inventory/:id | Matched | pages/InventoryItemsPage.jsx:302 /inventory/:param
+POST | /api/inventory | Matched | pages/InventoryItemsPage.jsx:280 /inventory, components/Inventory/InventoryDashboard.jsx:4922 /inventory
+PUT | /api/inventory/:id | Matched | pages/InventoryItemsPage.jsx:277 /inventory/:param, components/Inventory/InventoryDashboard.jsx:4920 /inventory/:param
 DELETE | /api/inventory/:id | Matched | components/Inventory/InventoryDashboard.jsx:4939 /inventory/:param
 GET | /api/inventory-masters/sections | Matched | services/inventoryMastersService.js:5 /inventory-masters/sections
-GET | /api/inventory-masters/:sectionKey | Matched | pages/InventoryHubPage.jsx:53 /inventory-masters/vendors, pages/InventoryHubPage.jsx:54 /inventory-masters/menu-categories, pages/InventoryHubPage.jsx:55 /inventory-masters/units, pages/InventoryItemsPage.jsx:241 /inventory-masters/stock-categories, pages/InventoryItemsPage.jsx:242 /inventory-masters/units, pages/InventoryItemsPage.jsx:243 /inventory-masters/locations, pages/InventoryMenuItemsPage.jsx:308 /inventory-masters/menu-categories, services/inventoryMastersService.js:14 /inventory-masters/:param
+GET | /api/inventory-masters/:sectionKey | Matched | pages/InventoryHubPage.jsx:53 /inventory-masters/vendors, pages/InventoryHubPage.jsx:54 /inventory-masters/menu-categories, pages/InventoryHubPage.jsx:55 /inventory-masters/units, pages/InventoryItemsPage.jsx:240 /inventory-masters/stock-categories, pages/InventoryItemsPage.jsx:241 /inventory-masters/units, pages/InventoryItemsPage.jsx:242 /inventory-masters/locations, pages/InventoryMenuItemsPage.jsx:308 /inventory-masters/menu-categories, services/inventoryMastersService.js:14 /inventory-masters/:param
 GET | /api/inventory-masters/:sectionKey/:id | Matched | services/inventoryMastersService.js:19 /inventory-masters/:param/:param
 POST | /api/inventory-masters/:sectionKey | Matched | services/inventoryMastersService.js:24 /inventory-masters/:param
 PUT | /api/inventory-masters/:sectionKey/:id | Matched | services/inventoryMastersService.js:29 /inventory-masters/:param/:param
@@ -486,10 +486,10 @@ PUT | /api/backups/settings | Matched | pages/BackupSettings.jsx:49 /backups/set
 POST | /api/backups/run | Matched | pages/BackupSettings.jsx:64 /backups/run
 GET | /api/backups/list | Matched | pages/BackupSettings.jsx:31 /backups/list
 POST | /api/backups/restore | Matched | pages/BackupSettings.jsx:80 /backups/restore
-GET | /api/housekeeping | Matched | pages/Assignments.jsx:302 /housekeeping, pages/Dashboard.jsx:193 /housekeeping, pages/Kitchen.jsx:127 /housekeeping, pages/ReceptionDashboard.jsx:43 /housekeeping, pages/Reports.jsx:289 /housekeeping, services/housekeepingService.js:5 /housekeeping, components/Dashboard/Stayover.jsx:153 /housekeeping, components/Housekeeping/Housekeeping.jsx:103 /housekeeping, components/Restaurant/PaymentBills.jsx:137 /housekeeping, components/Restaurant/Roomitem.jsx:125 /housekeeping
+GET | /api/housekeeping | Matched | pages/Assignments.jsx:302 /housekeeping, pages/Dashboard.jsx:193 /housekeeping, pages/Kitchen.jsx:127 /housekeeping, pages/ReceptionDashboard.jsx:43 /housekeeping, pages/Reports.jsx:289 /housekeeping, services/housekeepingService.js:5 /housekeeping, components/Dashboard/Stayover.jsx:153 /housekeeping, components/Housekeeping/Housekeeping.jsx:103 /housekeeping, components/Restaurant/PaymentBills.jsx:137 /housekeeping, components/Restaurant/Roomitem.jsx:144 /housekeeping
 GET | /api/housekeeping/logs | Matched | services/housekeepingService.js:10 /housekeeping/logs, components/Housekeeping/Housekeeping.jsx:135 /housekeeping/logs
 GET | /api/housekeeping/notifications | Matched | pages/Dashboard.jsx:291 /housekeeping/notifications, pages/housekeepernotification.jsx:71 /housekeeping/notifications, pages/HousekeepingDashboard.jsx:102 /housekeeping/notifications, components/Dashboard/Stayover.jsx:136 /housekeeping/notifications, components/Dashboard/Stayover.jsx:251 /housekeeping/notifications, components/Housekeeping/Housekeeping.jsx:104 /housekeeping/notifications
-POST | /api/housekeeping | Matched | services/housekeepingService.js:19 /housekeeping, components/Restaurant/Roomitem.jsx:341 /housekeeping
+POST | /api/housekeeping | Matched | services/housekeepingService.js:19 /housekeeping, components/Restaurant/Roomitem.jsx:360 /housekeeping
 PUT | /api/housekeeping/:id | Matched | services/housekeepingService.js:24 /housekeeping/:param
 PUT | /api/housekeeping/status/:id | Matched | pages/Dashboard.jsx:310 /housekeeping/status/:param, pages/Dashboard.jsx:1165 /housekeeping/status/:param, pages/Dashboard.jsx:1293 /housekeeping/status/:param, services/housekeepingService.js:29 /housekeeping/status/:param, components/Dashboard/Stayover.jsx:278 /housekeeping/status/:param, components/Dashboard/Stayover.jsx:531 /housekeeping/status/:param, components/Dashboard/Stayover.jsx:549 /housekeeping/status/:param, components/Dashboard/Stayover.jsx:722 /housekeeping/status/:param, components/Dashboard/Stayover.jsx:786 /housekeeping/status/:param, components/Dashboard/Stayover.jsx:884 /housekeeping/status/:param, components/Hotel/BookingFlow.jsx:3751 /housekeeping/status/:param, components/Housekeeping/CheckoutReportModal.jsx:24 /housekeeping/status/:param
 PUT | /api/housekeeping/assignee/:id | Matched | pages/Dashboard.jsx:1164 /housekeeping/assignee/:param, services/housekeepingService.js:34 /housekeeping/assignee/:param, components/Dashboard/Stayover.jsx:721 /housekeeping/assignee/:param
@@ -544,21 +544,21 @@ GET | /api/employee/:id | Alias |
 PUT | /api/employee/:id | No direct caller |
 PATCH | /api/employee/:id | Alias |
 DELETE | /api/employee/:id | No direct caller |
-GET | /api/roles/permissions | Matched | pages/Payroll.jsx:714 /roles/permissions
+GET | /api/roles/permissions | Matched | pages/Payroll.jsx:759 /roles/permissions
 GET | /api/roles | Matched | pages/Employees.jsx:85 /roles, pages/Payroll.jsx:66 /roles, pages/Payroll.jsx:96 /roles
-POST | /api/roles | Matched | pages/Payroll.jsx:622 /roles
+POST | /api/roles | Matched | pages/Payroll.jsx:667 /roles
 GET | /api/roles/:id | No direct caller |
-PATCH | /api/roles/:id | Matched | pages/Payroll.jsx:610 /roles/:param
+PATCH | /api/roles/:id | Matched | pages/Payroll.jsx:655 /roles/:param
 PUT | /api/roles/:id | No direct caller |
 DELETE | /api/roles/:id | No direct caller |
-GET | /api/roles/:id/permissions | Matched | pages/Payroll.jsx:714 /roles/:param/permissions
-PUT | /api/roles/:id/permissions | Matched | pages/Payroll.jsx:733 /roles/:param/permissions
-GET | /api/payroll/payments | Matched | pages/Payroll.jsx:64 /payroll/payments, pages/Payroll.jsx:130 /payroll/payments, pages/Payroll.jsx:142 /payroll/payments
+GET | /api/roles/:id/permissions | Matched | pages/Payroll.jsx:759 /roles/:param/permissions
+PUT | /api/roles/:id/permissions | Matched | pages/Payroll.jsx:778 /roles/:param/permissions
+GET | /api/payroll/payments | Matched | pages/Payroll.jsx:64 /payroll/payments, pages/Payroll.jsx:130 /payroll/payments, pages/Payroll.jsx:172 /payroll/payments
 POST | /api/payroll/payments | Matched | pages/Payroll.jsx:121 /payroll/payments
-GET | /api/payroll/payments/:id | No direct caller |
-PATCH | /api/payroll/payments/:id | No direct caller |
-POST | /api/payroll/payments/:id/mark-paid | Matched | pages/Payroll.jsx:141 /payroll/payments/:param/mark-paid
-GET | /api/payroll/estimate/:employeeId | Matched | pages/Payroll.jsx:157 /payroll/estimate/:param
+GET | /api/payroll/payments/:id | Matched | pages/Payroll.jsx:144 /payroll/payments/:param
+PATCH | /api/payroll/payments/:id | Matched | pages/Payroll.jsx:159 /payroll/payments/:param
+POST | /api/payroll/payments/:id/mark-paid | Matched | pages/Payroll.jsx:171 /payroll/payments/:param/mark-paid
+GET | /api/payroll/estimate/:employeeId | Matched | pages/Payroll.jsx:187 /payroll/estimate/:param
 POST | /api/print/queue | Matched | services/printService.js:5 /print/queue
 POST | /api/print/reprint | Matched | services/printService.js:14 /print/reprint
 GET | /api/print/history | Matched | services/printService.js:23 /print/history

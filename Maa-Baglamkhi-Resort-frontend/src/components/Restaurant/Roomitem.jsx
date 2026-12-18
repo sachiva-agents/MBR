@@ -71,11 +71,30 @@ const Roomitem = () => {
     setTimeout(() => setRoomServiceMsg(""), 6000);
   };
 
+  const [pendingBill, setPendingBill] = useState(null);
+  const previewBill = async roomRef => {
+    if (roomServiceBusy) return;
+    if (pendingBill?.ref === roomRef) return setPendingBill(null);
+    setPendingBill(null);
+    setRoomServiceBusy(roomRef + ":preview");
+    try {
+      const { data } = await API.get(`/room-service/bill/${encodeURIComponent(roomRef)}`);
+      setPendingBill({...data, ref: roomRef});
+    } catch (error) {
+      sayRoomService(error.response?.status === 404
+        ? "No pending room-service order for room " + roomRef
+        : "Could not load the pending room-service bill.");
+    } finally {
+      setRoomServiceBusy("");
+    }
+  };
+
   const markRoomOrderPaid = async (room) => {
     const roomRef = String(room.roomNo);
     setRoomServiceBusy(`${roomRef}:pay`);
     try {
       await API.put(`/room-service/order/${roomRef}/pay`);
+      setPendingBill(null);
       sayRoomService(`Room ${roomRef} order marked paid.`);
       refreshTokenSnapshots([room]);
     } catch (error) {
@@ -710,11 +729,31 @@ const Roomitem = () => {
                         <span />
                       )}
 
-                      {/* Room-service settlement actions (HAG-12) */}
+                      <button type="button" disabled={!!roomServiceBusy}
+                        onClick={() => previewBill(roomRef)}
+                        aria-expanded={pendingBill?.ref === roomRef}
+                        className="col-span-2 rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-700">
+                        {roomServiceBusy === roomRef + ":preview" ? "Loading..." :
+                          pendingBill?.ref === roomRef ? "Hide room-service bill" : "View pending room-service bill"}
+                      </button>
+                      {pendingBill?.ref === roomRef && (
+                        <section className="col-span-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-800" aria-live="polite">
+                          <strong>Room service order #{pendingBill.orderId}</strong>
+                          {pendingBill.items.map(item => (
+                            <div className="flex justify-between gap-2 py-1" key={item.id}>
+                              <span>{item.quantity} x {item.name}</span>
+                              <span>{formatCurrency(Number(item.price) * item.quantity)}</span>
+                            </div>
+                          ))}
+                          <p>Subtotal {formatCurrency(pendingBill.subtotal)}</p>
+                          <p>Tax {formatCurrency(pendingBill.tax)}</p>
+                          <strong>Total {formatCurrency(pendingBill.total)}</strong>
+                        </section>
+                      )}
                       <button
                         type="button"
                         onClick={() => markRoomOrderPaid(room)}
-                        disabled={roomServiceBusy === `${roomRef}:pay`}
+                        disabled={!!roomServiceBusy}
                         className="col-span-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-700 shadow-sm transition-all duration-200 hover:bg-emerald-100 disabled:opacity-50 sm:text-[12px]"
                       >
                         {roomServiceBusy === `${roomRef}:pay` ? "Marking paid…" : "Mark Order Paid"}

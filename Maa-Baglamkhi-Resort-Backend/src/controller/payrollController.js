@@ -269,6 +269,10 @@ exports.updatePayment = async (req, res) => {
     const values = [];
 
     const fields = ["basic_salary", "allowances", "deductions"];
+    const editingAmounts = fields.some(key => body[key] !== undefined);
+    if (editingAmounts && payment.status !== "draft") {
+      return res.status(409).json({message:"Only draft amounts can be edited."});
+    }
     const amounts = fields.map(key => Number(body[key] ?? payment[key] ?? 0));
     const [base, extra, deduction] = amounts.map(n => Math.round(n * 100));
     if (!amounts.every(validAmount) || deduction > base + extra ||
@@ -309,10 +313,16 @@ exports.updatePayment = async (req, res) => {
       values.push(body.payment_method);
     }
 
-    await db.query(
-      `UPDATE salary_payments SET ${assignments.join(", ")} WHERE id = ?`,
-      [...values, id]
+    const expected = body.expectedAmounts ?? payment;
+    const guard = editingAmounts
+      ? " AND status='draft' AND basic_salary <=> ? AND allowances <=> ? AND deductions <=> ?" : "";
+    const [result] = await db.query(
+      "UPDATE salary_payments SET " + assignments.join(", ") + " WHERE id = ?" + guard,
+      [...values, id, ...(editingAmounts ? fields.map(key=>expected[key] ?? null) : [])]
     );
+    if (editingAmounts && !result.affectedRows) {
+      return res.status(409).json({message:"Draft changed. Reopen it before editing."});
+    }
 
     const [updated] = await db.query(PAYMENTS_LIST_QUERY + " WHERE sp.id = ? LIMIT 1", [id]);
     return res.json({ message: "Salary payment updated", payment: updated && updated[0] ? updated[0] : null });

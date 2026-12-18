@@ -136,6 +136,36 @@ const Payroll = () => {
     }
   };
 
+  const [draft, setDraft] = useState(null);
+  const [draftError, setDraftError] = useState("");
+  const editDraft = async id => {
+    setSaving(true);
+    try {
+      const {data} = await API.get(`/payroll/payments/${id}`);
+      if (data.status !== "draft") return flash("error","Payment is no longer a draft. Refresh payroll.");
+      setDraftError("");
+      setDraft(data);
+    } catch { flash("error","Could not load draft"); }
+    finally { setSaving(false); }
+  };
+
+  const saveDraft = async event => {
+    event.preventDefault();
+    if (saving || !draft) return;
+    const amounts = Object.fromEntries(new FormData(event.currentTarget));
+    const {basic_salary, allowances, deductions} = draft;
+    setSaving(true);
+    try {
+      const {data} = await API.patch(`/payroll/payments/${draft.id}`,{
+        ...amounts, expectedAmounts:{basic_salary, allowances, deductions}
+      });
+      setPayments(rows=>rows.map(row=>row.id===draft.id ? data.payment : row));
+      setDraft(null);
+      flash("success","Salary draft updated");
+    } catch (err) { setDraftError(err.response?.data?.message || "Could not update salary draft"); }
+    finally { setSaving(false); }
+  };
+
   const markPaid = async (id) => {
     try {
       await API.post(`/payroll/payments/${id}/mark-paid`, {});
@@ -383,7 +413,22 @@ const Payroll = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        {p.status !== "paid" && p.status !== "cancelled" && (
+                        {p.status === "draft" && !draft && (
+                          <button disabled={saving} onClick={()=>editDraft(p.id)} className="mr-2 font-semibold text-blue-700">Edit draft</button>
+                        )}
+                        {draft?.id === p.id && (
+                          <form className="grid gap-2 min-w-48" onSubmit={saveDraft}>
+                            {Object.entries({basic_salary:"Basic salary",allowances:"Allowances",deductions:"Deductions"}).map(([key,label])=>(
+                              <label key={key}>{label}
+                                <input className="block rounded border p-2" type="number" min="0" step="0.01" required name={key} defaultValue={draft[key] ?? 0}/>
+                              </label>
+                            ))}
+                            {draftError && <p role="alert" className="text-red-700">{draftError}</p>}
+                            <button disabled={saving} className="font-bold text-blue-700">Save draft</button>
+                            <button type="button" disabled={saving} onClick={()=>setDraft(null)}>Cancel</button>
+                          </form>
+                        )}
+                        {!draft && p.status !== "paid" && p.status !== "cancelled" && (
                           <button
                             onClick={() => markPaid(p.id)}
                             className="rounded-full border border-emerald-300 bg-emerald-50 px-4 py-1.5 text-[13px] font-bold text-emerald-700 transition hover:bg-emerald-600 hover:text-white"

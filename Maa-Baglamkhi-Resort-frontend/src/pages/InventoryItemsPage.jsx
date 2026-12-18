@@ -2,14 +2,8 @@
 // Items & Stock list — fetches from /api/inventory
 // Add / Edit via modal; page is the default landing for /inventory.
 //
-// ⚠️ RESPONSIVE PASS ONLY — Desktop (≥1280px / "xl") layout is untouched.
-// Laptop (1024–1279px) uses the tablet/mobile stacked layout.
-// Tablet (768–1023px) stacks the header, full-width search/filter, and
-// keeps the table with a sticky header + horizontal scroll.
-// Mobile (<768px) converts each row into a card.
-// No functionality, API calls, state, validation, business logic,
-// content or typography sizes were changed — only responsive layout classes.
-
+import { SessionContext } from "../components/ProtectedRoute";
+import { normalizeRole } from "../utils/roleHome";
 import React, { useEffect, useMemo, useState } from "react";
 
 import {
@@ -186,7 +180,7 @@ const ItemCard = ({ item, stockLow, onEdit }) => (
       </div>
       <div>
         <div className="text-[15px] font-semibold" style={{ color: c.muted }}>Reorder Level</div>
-        <div className="text-[17px]" style={{ color: c.text }}>{item.reorder_point ?? 5}</div>
+        <div className="text-[17px]" style={{ color: c.text }}>{item.reorderPoint ?? 5}</div>
       </div>
       <div>
         <div className="text-[15px] font-semibold" style={{ color: c.muted }}>Price (₹)</div>
@@ -198,15 +192,20 @@ const ItemCard = ({ item, stockLow, onEdit }) => (
       </div>
     </div>
 
-    <button type="button" onClick={() => onEdit(item)} className={`${rowActionBtn("primary")} w-full`}>
+    {onEdit && <>    <button type="button" onClick={() => onEdit(item)} className={`${rowActionBtn("primary")} w-full`}>
       <FaEdit /> Edit
-    </button>
+    </button><button type="button" className={rowActionBtn("primary")} onClick={() => onEdit(item,true)}>Adjust stock</button></>}
   </div>
 );
 
 /* ─────────────────────────────── Main Component ─────────────────────────────── */
 
 const InventoryItemsPage = () => {
+  const role = normalizeRole(React.useContext(SessionContext)?.role);
+  const canEdit = ["admin","manager","receptionist"].includes(role);
+  const [movement,setMovement] = useState(null);
+  const [movementError,setMovementError] = useState("");
+  const loadingItem = React.useRef(false);
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -296,15 +295,42 @@ const InventoryItemsPage = () => {
     setShowForm(true);
   };
 
-  const openEdit = (item) => {
-    setEditingItem(item);
-    setShowForm(true);
+  const openEdit = async (item, adjust = false) => {
+    if (!canEdit || loadingItem.current || saving) return;
+    loadingItem.current = true;
+    try {
+      const {data} = await API.get(`/inventory/${item.id}`);
+      if (adjust) {
+        setMovementError("");
+        setMovement(data);
+      } else {
+        setEditingItem(data);
+        setShowForm(true);
+      }
+    } catch {
+      setToast({open:true,type:"error",title:"Item unavailable",message:"Refresh the inventory and try again."});
+    } finally { loadingItem.current = false; }
+  };
+
+  const adjustStock = async event => {
+    event.preventDefault();
+    if (saving || !movement) return;
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    setSaving(true);
+    try {
+      const {data} = await API.post("/inventory/stock", {...fields,itemId:movement.id});
+      setMovement(null);
+      setToast({open:true,type:"success",title:"Stock adjusted",message:movement.name+" now has "+data.stock+" "+(movement.unit || "")});
+      await fetchItems();
+    } catch (err) {
+      setMovementError(err.response?.data?.message || "Check the stock ledger before retrying. The result could not be confirmed.");
+    } finally { setSaving(false); }
   };
 
   const closeToast = () => setToast((t) => ({ ...t, open: false }));
 
   const stockLow = (item) => {
-    const reorder = Number(item.reorder_point || 5);
+    const reorder = Number(item.reorderPoint ?? 5);
     return Number(item.stock || 0) <= reorder;
   };
 
@@ -341,14 +367,14 @@ const InventoryItemsPage = () => {
               </p>
             </div>
           </div>
-          <button
+          {canEdit && (          <button
             type="button"
             onClick={openAdd}
             className={`${primaryBtn} w-full xl:w-auto`}
             style={primaryBtnStyle}
           >
             <FaPlus className="text-sm" /> Add Item
-          </button>
+          </button>)}
         </div>
       </div>
 
@@ -432,16 +458,16 @@ const InventoryItemsPage = () => {
                           <span className="text-[17px] font-semibold" style={{ color: c.text }}>{Number(item.stock || 0)}</span>
                         )}
                       </td>
-                      <td className="py-3.5 pr-4 text-[17px]" style={{ color: c.text }}>{item.reorder_point ?? 5}</td>
+                      <td className="py-3.5 pr-4 text-[17px]" style={{ color: c.text }}>{item.reorderPoint ?? 5}</td>
                       <td className="py-3.5 pr-4"><Badge value={item.unit} /></td>
                       <td className="py-3.5 pr-4 text-[17px] font-medium" style={{ color: c.text }}>{item.price ? Number(item.price).toFixed(2) : "-"}</td>
                       <td className="py-3.5 pr-4 text-[17px]" style={{ color: c.text }}>{item.expiry ? String(item.expiry).slice(0, 10) : "-"}</td>
                       <td className="py-3.5 pr-4"><Badge value={item.branch} /></td>
                       <td className="py-3.5 pr-6">
                         <div className="flex gap-1.5">
-                          <button type="button" onClick={() => openEdit(item)} className={rowActionBtn("primary")}>
+{canEdit && <>                          <button type="button" onClick={() => openEdit(item)} className={rowActionBtn("primary")}>
                             <FaEdit /> Edit
-                          </button>
+                          </button><button type="button" className={rowActionBtn("primary")} onClick={() => openEdit(item,true)}>Adjust stock</button></>}
                         </div>
                       </td>
                     </tr>
@@ -466,7 +492,7 @@ const InventoryItemsPage = () => {
             ) : (
               <div className="flex flex-col gap-3">
                 {filtered.map((item) => (
-                  <ItemCard key={item.id} item={item} stockLow={stockLow} onEdit={openEdit} />
+                  <ItemCard key={item.id} item={item} stockLow={stockLow} onEdit={canEdit ? openEdit : null} />
                 ))}
               </div>
             )}
@@ -496,6 +522,19 @@ const InventoryItemsPage = () => {
       </div>
 
       {/* ── Item form modal ── */}
+      <Modal open={!!movement} title="Adjust stock" subtitle={movement?.name}
+        onClose={() => !saving && setMovement(null)}>
+        {movement && <form onSubmit={adjustStock} className="space-y-4">
+          <p>Current stock {movement.stock} {movement.unit}</p>
+          <label className={labelCls}>Movement<select name="direction" className={fieldCls}>
+            <option value="IN">Stock in</option><option value="OUT">Stock out</option>
+          </select></label>
+          <label className={labelCls}>Quantity<input className={fieldCls} required name="quantity" type="number" min="0.01" step="0.01" max="99999999.99" /></label>
+          <label className={labelCls}>Reason<input className={fieldCls} required name="remarks" maxLength={200} /></label>
+          {movementError && <p role="alert" className="text-red-700">{movementError}</p>}
+          <button disabled={saving} className={primaryBtn} style={primaryBtnStyle} type="submit">{saving ? "Saving..." : "Record movement"}</button>
+        </form>}
+      </Modal>
       <ItemFormModal
         open={showForm}
         onClose={() => { setShowForm(false); setEditingItem(null); }}
@@ -520,7 +559,7 @@ const ItemFormModal = ({ open, onClose, onSave, initial, categories, units, stor
     stock: "",
     unit: "",
     price: "",
-    reorder_point: "5",
+    reorderPoint: "5",
     expiry: "",
     branch: "",
   });
@@ -535,12 +574,12 @@ const ItemFormModal = ({ open, onClose, onSave, initial, categories, units, stor
           stock: String(initial.stock ?? 0),
           unit: initial.unit || "",
           price: String(initial.price ?? 0),
-          reorder_point: String(initial.reorder_point ?? 5),
+          reorderPoint: String(initial.reorderPoint ?? 5),
           expiry: initial.expiry ? String(initial.expiry).slice(0, 10) : "",
           branch: initial.branch || "",
         });
       } else {
-        setForm({ name: "", category: "", subcategory: "", stock: "", unit: "", price: "", reorder_point: "5", expiry: "", branch: "" });
+        setForm({ name: "", category: "", subcategory: "", stock: "", unit: "", price: "", reorderPoint: "5", expiry: "", branch: "" });
       }
     }
   }, [open, initial]);
@@ -551,9 +590,9 @@ const ItemFormModal = ({ open, onClose, onSave, initial, categories, units, stor
     if (!form.name.trim()) return;
     onSave({
       ...form,
-      stock: Number(form.stock) || 0,
+      stock: initial ? undefined : Number(form.stock) || 0,
       price: Number(form.price) || 0,
-      reorder_point: Number(form.reorder_point) || 5,
+      reorderPoint: Number(form.reorderPoint || 0),
     });
   };
 
@@ -614,12 +653,12 @@ const ItemFormModal = ({ open, onClose, onSave, initial, categories, units, stor
           </select>
         </div>
         <div className="field">
-          <label className={labelCls}>Initial stock</label>
-          <input type="number" className={fieldCls} placeholder="0" value={form.stock} onChange={(e) => setField("stock", e.target.value)} />
+          <label className={labelCls}>{initial ? "Current stock (use Adjust stock)" : "Initial stock"}</label>
+          <input type="number" className={fieldCls} placeholder="0" disabled={!!initial} min="0" step="0.01" value={form.stock} onChange={(e) => setField("stock", e.target.value)} />
         </div>
         <div className="field">
           <label className={labelCls}>Reorder level</label>
-          <input type="number" className={fieldCls} placeholder="5" value={form.reorder_point} onChange={(e) => setField("reorder_point", e.target.value)} />
+          <input type="number" className={fieldCls} placeholder="5" value={form.reorderPoint} onChange={(e) => setField("reorderPoint", e.target.value)} />
         </div>
         <div className="field">
           <label className={labelCls}>Price per unit (₹)</label>

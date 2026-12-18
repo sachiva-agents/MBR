@@ -31,6 +31,7 @@ try {
   const roles = active.map(row=>row.name).filter(role=>!process.env.QA_CUSTOM_ONLY || role.startsWith('custom'));
   assert(roles.length);
   for (const role of roles) {
+    if (process.env.QA_ROUTE_REVIEW && !['admin','chef'].includes(role)) continue;
     let [rows] = await db.query('select u.id,u.session_version version,r.name role from users u join roles r on r.id=u.role_id where u.status=\'active\' and r.name=? order by u.id desc', [role]);
     const user = rows.find(x => x.version === 0) || rows[0];
     assert(user, 'Missing test user for ' + role);
@@ -124,8 +125,33 @@ try {
         staff: ['/my-attendance','/profile']
       };
       await p.setViewportSize({width:1440,height:960});
-      for (const path of routes[role]) {
+      for (const path of (process.env.QA_ROUTE_REVIEW ? (role==='admin'?['/inventory/items','/payroll']:['/inventory/items']) : routes[role])) {
         await p.goto(base+path,{waitUntil:'networkidle'});
+        if (path === '/inventory/items' && role === 'chef') {
+          assert.equal(await p.getByRole('button',{name:/Adjust stock|Add Item/}).count(),0);
+        }
+        if (path === '/inventory/items' && role === 'admin') {
+          const headers={Authorization:'Bearer '+token};
+          const name='StockQA'+Date.now();
+          const api=base+'/api/inventory';
+          const saved=await p.request.post(api,{headers,data:{name,stock:10,price:12.5,branch:'QA',unit:'kg',category:'QA',reorderPoint:0}});
+          assert.equal(saved.status(),201);
+          const {id}=await saved.json();
+          try {
+            await p.reload({waitUntil:'networkidle'});
+            await p.getByPlaceholder(/Search items by name/).fill(name);
+            await p.getByRole('button',{name:'Adjust stock'}).click({timeout:5000});
+            await p.locator('[name="direction"]').selectOption('OUT',{timeout:5000});
+            await p.locator('[name="quantity"]').fill('1.25');
+            await p.locator('[name="remarks"]').fill('QA reconciliation');
+            const response=p.waitForResponse(r=>r.url()===api+'/stock' && r.request().method()==='POST',{timeout:5000});
+            await p.getByRole('button',{name:'Record movement'}).click();
+            assert.equal((await response).status(),200);
+            const item=await (await p.request.get(api+'/'+id,{headers})).json();
+            assert.equal(Number(item.stock),8.75);
+            assert.equal(Number(item.reorderPoint),0);
+          } finally {await p.request.delete(api+'/'+id,{headers});}
+        }
         if (path === '/payment-desk') {
           await p.getByPlaceholder('e.g. 42 or booking id').fill('PW'+Date.now());
           await p.getByRole('spinbutton').first().fill('12.50');
@@ -134,6 +160,29 @@ try {
           await p.getByText('Payment captured.',{exact:true}).waitFor({timeout:5000});
         }
         if (path === '/payroll') {
+          const code='QA'+Date.now();
+          const [employee]=await db.query("INSERT INTO employees (employee_code,first_name,base_salary,is_active) VALUES (?, ?, 31000, 1)",[code,code]);
+          const payroll=base+'/api/payroll/payments';
+          const auth={Authorization:'Bearer '+token};
+          try {
+            const createdPay=await p.request.post(payroll,{headers:auth,data:{employee_id:employee.insertId,month:"2027-01",salary:31000}});
+            assert.equal(createdPay.status(),201);
+            const {payment}=await createdPay.json();
+            await p.reload({waitUntil:'networkidle'});
+            const row=p.getByRole('row').filter({hasText:code});
+            await row.getByRole('button',{name:'Edit draft'}).click({timeout:5000});
+            await row.getByLabel('Allowances').fill('1250.25',{timeout:5000});
+            await row.getByLabel('Deductions').fill('250');
+            const patch=p.waitForResponse(r=>r.request().method()==='PATCH' && r.url()===payroll+'/'+payment.id,{timeout:5000});
+            await row.getByRole('button',{name:'Save draft'}).click();
+            assert.equal((await patch).status(),200);
+            const updated=await (await p.request.get(payroll+'/'+payment.id,{headers:auth})).json();
+            assert.equal(Number(updated.net_salary),32000.25);
+            console.log('PASS payroll draft correction');
+          } finally {
+            await db.query('DELETE FROM salary_payments WHERE employee_id=?',[employee.insertId]);
+            await db.query('DELETE FROM employees WHERE id=? AND employee_code=?',[employee.insertId,code]);
+          }
           const name = 'qaeditor'+Date.now();
           const api = base+'/api/roles';
           const headers = {Authorization:'Bearer '+token};
