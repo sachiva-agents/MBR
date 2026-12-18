@@ -9,6 +9,7 @@ import {
 } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 
+import { SessionContext } from "../components/ProtectedRoute";
 import API, { getErrorMessage } from "../api";
 
 /**
@@ -22,7 +23,7 @@ import API, { getErrorMessage } from "../api";
  *   PATCH /api/employees/:id           -> edit form
  *   GET  /api/employees/stats          -> headcount strip
  *
- * Route is admin-gated in App.jsx (role guard); list reads are also
+ * List reads are also
  * permitted for manager/accountant by the backend, but the create/edit
  * writes are admin-only server-side.
  */
@@ -39,7 +40,19 @@ const label =
 const input =
   "w-full rounded-[14px] border border-blue-200 bg-white px-3.5 py-2.5 text-[15px] font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
+const emptyForm = () => ({
+  name: "",
+  email: "",
+  phone: "",
+  role: "",
+  department_id: "",
+  designation_id: "",
+  base_salary: "",
+  password: "",
+});
+
 const Employees = () => {
+  const canEdit = React.useContext(SessionContext)?.role === "admin";
   const navigate = useNavigate();
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -54,19 +67,13 @@ const Employees = () => {
   const [editing, setEditing] = useState(null); // employee id in edit mode
   const [creating, setCreating] = useState(false);
 
-  const [form, setForm] = useState(emptyForm());
-  const [flash, setFlash] = useState({ type: "", text: "" });
+  const panelRef = React.useRef(null);
+  useEffect(() => {
+    panelRef.current?.scrollIntoView({ block: "center" });
+  }, [creating, detail, editing]);
 
-  const emptyForm = () => ({
-    name: "",
-    email: "",
-    phone: "",
-    role: "",
-    department_id: "",
-    designation_id: "",
-    base_salary: "",
-    password: "",
-  });
+  const [form, setForm] = useState(emptyForm);
+  const [flash, setFlash] = useState({ type: "", text: "" });
 
   const flashMsg = (type, text) => {
     setFlash({ type, text });
@@ -82,7 +89,7 @@ const Employees = () => {
         API.get("/employees/departments"),
         API.get("/employees/designations"),
         API.get("/employees/stats"),
-        API.get("/roles"),
+        canEdit ? API.get("/roles") : { data: [] },
       ]);
       setEmployees(empRes.status === "fulfilled" && Array.isArray(empRes.value.data) ? empRes.value.data : []);
       setDepartments(depRes.status === "fulfilled" && Array.isArray(depRes.value.data) ? depRes.value.data : []);
@@ -96,7 +103,7 @@ const Employees = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canEdit]);
 
   useEffect(() => {
     fetchAll();
@@ -132,6 +139,7 @@ const Employees = () => {
   /* ---------- detail ---------- */
 
   const openDetail = async (id) => {
+    setCreating(false);
     setEditing(null);
     try {
       const res = await API.get(`/employees/${id}`);
@@ -140,10 +148,10 @@ const Employees = () => {
       setForm({
         name: String(field(row, "username", "name", "first_name") || ""),
         email: String(field(row, "email") || ""),
-        phone: String(field(row, "phone", "mobile") || ""),
+        phone: String(field(row, "phone", "employee_phone", "mobile") || ""),
         role: String(field(row, "role", "role_name") || ""),
-        department_id: String(field(row, "department_id", "department") || ""),
-        designation_id: String(field(row, "designation_id", "designation") || ""),
+        department_id: String(row.department_id ?? departments.find(d => d.name === row.department)?.id ?? ""),
+        designation_id: String(row.designation_id ?? designations.find(d => d.name === row.designation)?.id ?? ""),
         base_salary: String(field(row, "base_salary", "salary") ?? ""),
         password: "",
       });
@@ -155,18 +163,19 @@ const Employees = () => {
   /* ---------- edit (PATCH) ---------- */
 
   const startEdit = (row) => {
+    setCreating(false);
     setDetail(row);
     setEditing(row.employee_id ?? row.id);
-    setForm((f) => ({
-      ...f,
-      name: String(f.name || field(row, "username", "name", "first_name") || ""),
+    setForm({
+      ...emptyForm(),
+      name: String(field(row, "username", "name", "first_name") || ""),
       email: String(field(row, "email") || ""),
-      phone: String(field(row, "phone", "mobile") || ""),
+      phone: String(field(row, "phone", "employee_phone", "mobile") || ""),
       role: String(field(row, "role", "role_name") || ""),
-      department_id: String(field(row, "department_id", "department") || ""),
-      designation_id: String(field(row, "designation_id", "designation") || ""),
+      department_id: String(row.department_id ?? departments.find(d => d.name === row.department)?.id ?? ""),
+      designation_id: String(row.designation_id ?? designations.find(d => d.name === row.designation)?.id ?? ""),
       base_salary: String(field(row, "base_salary", "salary") ?? ""),
-    }));
+    });
   };
 
   const handleUpdate = async () => {
@@ -219,7 +228,7 @@ const Employees = () => {
   };
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 p-2 sm:p-6">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -233,10 +242,10 @@ const Employees = () => {
             People &amp; Roster
           </h2>
           <p className="mt-1 max-w-2xl text-[15px] font-semibold text-slate-500">
-            Create, view and edit employees. Pick department and designation from the master lists.
+            {canEdit ? "Create, view and edit employees." : "Search the employee roster and view details."}
           </p>
         </div>
-        <button
+        {canEdit && <button
           type="button"
           onClick={() => {
             setDetail(null);
@@ -247,7 +256,7 @@ const Employees = () => {
           className="inline-flex items-center gap-2 self-start rounded-full bg-gradient-to-r from-blue-700 to-sky-500 px-6 py-3 text-[15px] font-bold text-white shadow-lg transition hover:-translate-y-0.5"
         >
           <FaPlus /> New Employee
-        </button>
+        </button>}
       </div>
 
       {flash.type && (
@@ -295,11 +304,12 @@ const Employees = () => {
 
       {/* Create form */}
       {creating && (
-        <section className="rounded-[22px] border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5 shadow-sm sm:p-6">
+        <section ref={panelRef} className="rounded-[22px] border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5 shadow-sm sm:p-6">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-[19px] font-extrabold text-slate-900">New Employee</h3>
             <button
               type="button"
+              aria-label="Close new employee"
               onClick={() => setCreating(false)}
               className="rounded-full border border-slate-200 p-2 text-slate-400 transition hover:bg-slate-50 hover:text-slate-600"
             >
@@ -371,7 +381,7 @@ const Employees = () => {
 
       {/* Detail + edit panel */}
       {detail && (
-        <section className="rounded-[22px] border border-blue-200 bg-white p-5 shadow-sm sm:p-6">
+        <section ref={panelRef} className="rounded-[22px] border border-blue-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-[19px] font-extrabold text-slate-900">
               <FaUserCircle className="text-blue-500" />
@@ -379,6 +389,7 @@ const Employees = () => {
             </h3>
             <button
               type="button"
+              aria-label="Close employee details"
               onClick={() => {
                 setDetail(null);
                 setEditing(null);
@@ -537,13 +548,13 @@ const Employees = () => {
                           >
                             View
                           </button>
-                          <button
+                          {canEdit && <button
                             type="button"
                             onClick={() => startEdit(row)}
                             className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-[12px] font-bold text-slate-600 transition hover:bg-slate-50"
                           >
                             Edit
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -559,9 +570,9 @@ const Employees = () => {
               </tbody>
             </table>
           </div>
-          <div className="border-t border-blue-50 px-5 py-3.5 text-[13px] font-semibold text-slate-500">
+          {canEdit && <div className="border-t border-blue-50 px-5 py-3.5 text-[13px] font-semibold text-slate-500">
             Manage this person's login in <button type="button" className="font-bold text-blue-700 hover:underline" onClick={() => navigate("/user")}>User Management</button>.
-          </div>
+          </div>}
         </section>
       )}
     </div>

@@ -27,6 +27,8 @@ try {
       return route.fulfill({json:resort});
     }
     const json = {
+      "/api/employees": [{employee_id:11,username:"Roster Test",employee_code:"E011"}],
+      "/api/employees/11": {employee_id:11,username:"Roster Test",employee_code:"E011"},
       "/api/auth/me": {id:1, role:"admin"},
       "/api/users/me": {id:1, role:"admin", name:"Database Name"},
       "/api/accounts/hotel-billing": [400,2095].map((paid,i)=>({
@@ -91,7 +93,7 @@ try {
   const content = (await readFile(await pdf.path())).toString("latin1");
   assert(content.startsWith("%PDF-") && content.split("/Type /Page\n").length >= 3);
   console.log("Mobile PDF passed");
-  for (const route of ["resort-details","invoice/42","reports","assignments","inventory","housekeeping","accounts","banquet","hotel/guest","hotel/all-bookings","restaurant/payment","dashboard","profile","kitchen"]) {
+  for (const route of ["employees","resort-details","invoice/42","reports","assignments","inventory","housekeeping","accounts","banquet","hotel/guest","hotel/all-bookings","restaurant/payment","dashboard","profile","kitchen"]) {
     await page.goto(server.resolvedUrls.local[0]+route,{waitUntil:"domcontentloaded"});
     await page.locator(".resort-content").waitFor();
     await page.getByText("Loading page...", {exact:true}).waitFor({state:"hidden"});
@@ -101,6 +103,16 @@ try {
       await page.waitForTimeout(400);
       const extra=await page.locator(".resort-content").evaluate(el=>el.scrollWidth-el.clientWidth);
       if(extra>1) errors.push({route,width,extra});
+    }
+    if (route === "employees") {
+      const button = name => page.getByRole("button",{name, exact:true});
+      await page.locator(".resort-content input[type=search]").fill("E011");
+      await button("View").click();
+      await button("Close employee details").click();
+      await button("New Employee").click();
+      await button("Close new employee").click();
+      await button("Edit").click();
+      await page.getByText("Edit Employee",{exact:true}).waitFor();
     }
     assert.equal(new URL(page.url()).pathname,"/"+route);
     console.log(route);
