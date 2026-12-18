@@ -291,34 +291,6 @@ html, body {
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
 }
 
-@media (min-width: 1024px) {
-  .profile-page {
-    zoom: 1.12;
-  }
-}
-
-
-
-@supports not (zoom: 1.12) {
-  @media (min-width: 1024px) {
-    .profile-page {
-      transform: scale(1.12);
-      transform-origin: top left;
-      width: calc(100% / 1.12);
-    }
-  }
-}
-
-@media (max-width: 767px) {
-  .profile-page {
-    zoom: 1;
-  }
-}
-
-:root {
-  --desktop-ui-scale: 0.67;
-}
-
 .desktop-scale-shell {
   width: 100%;
   min-height: 100vh;
@@ -335,50 +307,39 @@ html, body {
   background: #020617;
 }
 
-@media (min-width: 1024px) {
-  .desktop-scale-content {
-    zoom: var(--desktop-ui-scale);
-  }
+/* Keep navigation, page content and body portals on the same pixel grid. */
+.desktop-scale-sidebar { height: 100dvh; }
 
-  .auth-route-content {
-    zoom: 1 !important;
+@media screen {
+  .resort-content { min-width: 0; scroll-padding-block: 1rem; }
+  .resort-content :where(form, fieldset, .grid > *, .flex > *) { min-width: 0; }
+  .resort-content :where(input, textarea, select) { max-width: 100%; }
+  .resort-content :where(table) { font-variant-numeric: tabular-nums; }
+  .resort-content :where(div, section):has(> table) {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
   }
-
-  /* FIX: the sidebar sits at top:0 with no separate top-header pushing it
-     down (the brand box lives inside the sidebar itself), so it needs the
-     FULL viewport height. The previous "- 70px" subtraction assumed a
-     70px header offset that doesn't apply here — after the 0.67 zoom
-     compensation that shortfall rendered as a real ~70px gap of exposed
-     black page background under the Logout button. Removed. */
-  .desktop-scale-sidebar {
-    height: calc(100vh / var(--desktop-ui-scale)) !important;
+  .resort-content :where(th, td) { overflow-wrap: anywhere; }
+  .resort-content :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
   }
 }
-
-@supports not (zoom: 0.67) {
-  @media (min-width: 1024px) {
-    .desktop-scale-shell {
-      overflow-x: auto;
-      overflow-y: auto;
-    }
-
-    .desktop-scale-content {
-      width: calc(100% / var(--desktop-ui-scale));
-      min-height: calc(100vh / var(--desktop-ui-scale));
-      transform: scale(var(--desktop-ui-scale));
-      transform-origin: top left;
-    }
-
-    .auth-route-shell {
-      overflow: hidden;
-    }
-
-    .auth-route-content {
-      width: 100%;
-      min-height: 100vh;
-      transform: none;
-    }
+@media screen and (max-width: 767px) {
+  .resort-content :where(input, select, textarea) { font-size: 16px; }
+  .resort-content :where(th, td) { overflow-wrap: normal; }
+  .resort-content :where(th) { white-space: nowrap; }
+  .resort-content :where([role="dialog"]) {
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
   }
+}
+@media print {
+  .resort-content :where(thead) { display: table-header-group; }
+  .resort-content :where(tr) { break-inside: avoid; }
+  .resort-content :where(th, td) { overflow-wrap: anywhere; }
 }
 
 /* ─── Scrollbars ─────────────────────────────────────────────────── */

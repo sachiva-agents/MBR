@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import { FaTimes, FaClipboardList, FaCheck, FaExclamationTriangle, FaSyncAlt, FaDownload } from "react-icons/fa";
 import API from "../../api";
@@ -96,8 +97,7 @@ export default function InspectionChecklistModal({ rooms, onClose, apiBase }) {
   const exportCSV = () => {
     const rows = [["Room", "Inspector", "Score", "Priority", "Date", "Notes"]];
     history.forEach(h => rows.push([h.room_no, h.inspector_name, h.score + "%", h.priority, h.created_at?.slice(0, 10), h.notes]));
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = "inspections.csv"; a.click();
+    downloadCsv("inspections.csv", rows);
   };
 
   return (

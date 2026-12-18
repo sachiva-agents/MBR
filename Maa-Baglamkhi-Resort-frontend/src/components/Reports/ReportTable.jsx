@@ -11,7 +11,12 @@ const getColumns = (reportType) => {
       { key: "roomType", label: "Room Type" },
       { key: "status", label: "Status" },
       { key: "paymentMode", label: "Payment Mode" },
-      { key: "revenue", label: "Revenue" },
+      { key: "roomCharges", label: "Room Charges" },
+      { key: "folioCharges", label: "Folio Charges" },
+      { key: "updatedTotalAmount", label: "Total Amount" },
+      { key: "advancePaid", label: "Net Paid" },
+      { key: "remainingAmount", label: "Balance Due" },
+      { key: "paymentStatus", label: "Payment Status" },
     ];
   }
 
@@ -53,7 +58,8 @@ const getColumns = (reportType) => {
   if (reportType === "housekeeping") {
     return [
       { key: "date", label: "Date" },
-      { key: "roomType", label: "Room" },
+      { key: "roomNo", label: "Room No" },
+      { key: "roomType", label: "Room Type" },
       { key: "status", label: "Status" },
       { key: "assignee", label: "Assignee" },
       { key: "rooms", label: "Rooms" },
@@ -98,9 +104,10 @@ const getColumns = (reportType) => {
   return [];
 };
 
+const money = new Set(["amount", "revenue", "roomCharges", "folioCharges", "updatedTotalAmount", "advancePaid", "remainingAmount"]);
 const formatCell = (key, value) => {
-  if (key === "amount" || key === "revenue") {
-    return `Rs. ${Number(value || 0).toLocaleString("en-IN")}`;
+  if (money.has(key)) {
+    return `Rs. ${Number(value || 0).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
   }
 
   return value ?? "-";
@@ -229,7 +236,7 @@ const ReportTable = ({ reportType, rows, loading }) => {
                     ) : (
                       <span
                         className={
-                          column.key === "amount" || column.key === "revenue"
+                          money.has(column.key)
                             ? "font-bold text-slate-900"
                             : ""
                         }

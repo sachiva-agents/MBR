@@ -451,134 +451,6 @@ const WASTE_FIELDS = [
   { key: "date",      label: "Date",            type: "date",   required: true },
 ];
 
-const DEFAULT_MASTER_DATA = {
-  segments: [
-    { id: 1, name: "Food", description: "Kitchen raw material", status: "Active" },
-    { id: 2, name: "Beverage", description: "Soft drinks and mocktails", status: "Active" },
-  ],
-  vendors: [
-    { id: 1, name: "Fresh Farm Supply", contact: "Ravi", phone: "9876543210", email: "", city: "Varanasi", gstin: "", status: "Active" },
-    { id: 2, name: "Royal Traders", contact: "Amit", phone: "9988776655", email: "", city: "Mirzapur", gstin: "", status: "On Hold" },
-  ],
-  units: [
-    { id: 1, name: "Kilogram", shortName: "kg", type: "Weight" },
-    { id: 2, name: "Litre", shortName: "ltr", type: "Volume" },
-    { id: 3, name: "Piece", shortName: "pcs", type: "Count" },
-  ],
-  "store-kitchen": [
-    { id: 1, name: "Main Store", type: "Store", manager: "Mohan", status: "Open" },
-    { id: 2, name: "Live Kitchen", type: "Kitchen", manager: "Chef Arjun", status: "Open" },
-    { id: 3, name: "Bar Counter", type: "Bar", manager: "Suresh", status: "Open" },
-    { id: 4, name: "Banquet Store", type: "Banquet", manager: "Dinesh", status: "Open" },
-  ],
-  "item-groups": [
-    { id: 1, name: "Dry Store", segment: "Food", status: "Active" },
-    { id: 2, name: "Cold Storage", segment: "Food", status: "Active" },
-  ],
-  ingredients: [
-    { id: 1, name: "Basmati Rice", group: "Dry Store", unit: "kg", status: "Active" },
-    { id: 2, name: "Cooking Oil", group: "Kitchen Essentials", unit: "ltr", status: "Active" },
-  ],
-  "purchase-items": [
-    { id: 1, itemName: "Paneer", vendor: "Fresh Farm Supply", quantity: 20, unit: "kg", ratePerUnit: 240, amount: 4800, invoiceNo: "INV-001", date: "2026-03-14" },
-    { id: 2, itemName: "Cold Drink", vendor: "Royal Traders", quantity: 48, unit: "pcs", ratePerUnit: 75, amount: 3600, invoiceNo: "INV-002", date: "2026-03-15" },
-  ],
-  "purchase-services": [
-    { id: 1, serviceName: "Deep Cleaning", vendor: "Royal Traders", amount: 4500, date: "2026-03-12", status: "Completed" },
-  ],
-  "stock-transfer": [
-    { id: 1, itemName: "Soft Drinks", fromStore: "Main Store", toStore: "Bar Counter", quantity: 24, unit: "pcs", approvedBy: "Manager", date: "2026-03-15" },
-  ],
-  "purchase-orders": [
-    { id: 1, poNumber: "PO-001", vendor: "Fresh Farm Supply", itemName: "Basmati Rice", quantity: 50, unit: "kg", rate: 85, expectedDate: "2026-03-28", status: "Sent" },
-  ],
-  "waste-log": [
-    { id: 1, itemName: "Paneer", quantity: 2, unit: "kg", reason: "Expired", store: "Live Kitchen", remarks: "Past expiry date", date: "2026-03-15" },
-  ],
-  "menu-categories": [
-    { id: 1, name: "Veg Starter", parent: "Starters", status: "Active" },
-    { id: 2, name: "Non Veg Starter", parent: "Starters", status: "Active" },
-    { id: 3, name: "Soups", parent: "Starters", status: "Active" },
-    { id: 4, name: "Salads", parent: "Starters", status: "Active" },
-    { id: 5, name: "Main Course Veg", parent: "Main Course", status: "Active" },
-    { id: 6, name: "Main Course Non Veg", parent: "Main Course", status: "Active" },
-    { id: 7, name: "Breads", parent: "Main Course", status: "Active" },
-    { id: 8, name: "Rice & Biryani", parent: "Main Course", status: "Active" },
-    { id: 9, name: "Chinese", parent: "Speciality", status: "Active" },
-    { id: 10, name: "South Indian", parent: "Speciality", status: "Active" },
-    { id: 11, name: "Snacks", parent: "Quick Bites", status: "Active" },
-    { id: 12, name: "Fast Food", parent: "Quick Bites", status: "Active" },
-    { id: 13, name: "Combos", parent: "Meals", status: "Active" },
-    { id: 14, name: "Thali", parent: "Meals", status: "Active" },
-    { id: 15, name: "Breakfast", parent: "Meals", status: "Active" },
-    { id: 16, name: "Beverages", parent: "Drinks", status: "Active" },
-    { id: 17, name: "Mocktails", parent: "Drinks", status: "Active" },
-    { id: 18, name: "Tea & Coffee", parent: "Drinks", status: "Active" },
-    { id: 19, name: "Desserts", parent: "Sweet Section", status: "Active" },
-    { id: 20, name: "Sweets", parent: "Sweet Section", status: "Active" },
-    { id: 21, name: "Ice Cream", parent: "Sweet Section", status: "Active" },
-    { id: 22, name: "Jain Food", parent: "Speciality", status: "Active" },
-    { id: 23, name: "Kids Menu", parent: "Speciality", status: "Active" },
-    { id: 24, name: "Tandoor", parent: "Speciality", status: "Active" },
-  ],
-  "menu-items": [
-    { id: 1, name: "Paneer Butter Masala", category: "Main Course", price: 280, imageUrl: "", description: "Rich tomato gravy with soft paneer cubes.", foodType: "Veg", status: "Available" },
-    { id: 2, name: "Veg Thali", category: "Combos", price: 250, imageUrl: "", description: "Complete thali with sabzi, dal, rice and roti.", foodType: "Veg", status: "Available" },
-  ],
-};
-const PRESET_MENU_CATEGORY_OPTIONS = Array.from(
-  new Set(
-    [
-      ...(DEFAULT_MASTER_DATA["menu-categories"] || []).flatMap((item) => [
-        String(item.name || "").trim(),
-        String(item.parent || "").trim(),
-      ]),
-      "Starters",
-      "Veg Starters",
-      "Non Veg Starters",
-      "Soups",
-      "Salads",
-      "Main Course",
-      "Main Course Veg",
-      "Main Course Non Veg",
-      "Breads",
-      "Rice",
-      "Rice & Biryani",
-      "Dal Specials",
-      "Tandoor",
-      "Chinese",
-      "South Indian",
-      "North Indian",
-      "Punjabi",
-      "Jain Food",
-      "Breakfast",
-      "Snacks",
-      "Fast Food",
-      "Street Food",
-      "Quick Bites",
-      "Meals",
-      "Combos",
-      "Thali",
-      "Desserts",
-      "Sweets",
-      "Ice Cream",
-      "Bakery",
-      "Beverage",
-      "Beverages",
-      "Cold Beverages",
-      "Hot Beverages",
-      "Mocktails",
-      "Tea & Coffee",
-      "Shakes",
-      "Juices",
-      "Kids Menu",
-      "Chef Specials",
-    ].filter(Boolean),
-  ),
-).sort((a, b) => a.localeCompare(b));
-
-// ─── Utility Functions ────────────────────────────────────────────────────────
-
 function loadStoredValue(key, fallback) {
   try {
     if (typeof window === "undefined" || !window.localStorage) {
@@ -1689,13 +1561,10 @@ function GenericMasterSection({ section, records, onSave, onEdit, onDelete, draf
 
   const itemOptions = buildSelectOptions([
     ...(masterData?.["purchase-items"] || []).map((row) => row.itemName),
-    ...DEFAULT_MASTER_DATA["purchase-items"].map((row) => row.itemName),
   ]);
   const selectedPurchaseVendor = String(draft.vendor || "").trim();
   const purchaseVendorHistory = [
     ...(masterData?.["purchase-items"] || []),
-    ...DEFAULT_MASTER_DATA["purchase-items"],
-    ...(vendorInsights?.vendors || []).flatMap(() => []),
   ];
   const vendorInwardHistory = Array.isArray(vendorInwards) ? vendorInwards : [];
   const vendorScopedItemRows = [
@@ -4115,7 +3984,7 @@ export default function InventoryDashboard({ procurementOnly = false }) {
     Object.keys(STORAGE_KEYS).reduce((acc, key) => {
       acc[key] = API_BACKED_MASTER_SECTIONS.has(key)
         ? []
-        : loadStoredValue(STORAGE_KEYS[key], DEFAULT_MASTER_DATA[key] || []);
+        : loadStoredValue(STORAGE_KEYS[key], []);
       return acc;
     }, {})
   );
@@ -4153,9 +4022,14 @@ export default function InventoryDashboard({ procurementOnly = false }) {
     const load = async () => {
       try {
         setItemsLoading(true);
-        const masterSectionEntries = await Promise.all(
+        const unavailable = [];
+        const optional = async (label, promise, fallback) => {
+          try { return await promise; }
+          catch { unavailable.push(label); return fallback; }
+        };
+        const masterSections = Promise.all(
           Object.entries(INVENTORY_MASTER_API_SECTION_MAP).map(async ([sectionKey, apiSectionKey]) => {
-            const records = await fetchInventoryMasterRecords(apiSectionKey);
+            const records = await optional(sectionKey, fetchInventoryMasterRecords(apiSectionKey), []);
             return [sectionKey, records];
           }),
         );
@@ -4172,20 +4046,23 @@ export default function InventoryDashboard({ procurementOnly = false }) {
           stockFlowRes,
           consumptionLogRes,
           vendorInsightsRes,
+          masterSectionEntries,
         ] = await Promise.all([
           API.get("/inventory"),
-          API.get("/restaurant/menu"),
-          API.get("/inventory/waste"),
-          API.get("/inventory/purchase-orders"),
-          API.get("/inventory/transfers"),
-          API.get("/inventory/audit/report"),
-          API.get("/inventory/vendor-inwards"),
-          API.get("/inventory/vendor-payments"),
-          API.get("/inventory/stock-ledger"),
-          API.get("/inventory/reports/stock-flow"),
-          API.get("/menu-recipes/consumption-log", { params: { limit: 500 } }),
-          API.get("/inventory/vendor-insights"),
+          optional("/restaurant/menu", API.get("/restaurant/menu"), { data: null }),
+          optional("/inventory/waste", API.get("/inventory/waste"), { data: null }),
+          optional("/inventory/purchase-orders", API.get("/inventory/purchase-orders"), { data: null }),
+          optional("/inventory/transfers", API.get("/inventory/transfers"), { data: null }),
+          optional("/inventory/audit/report", API.get("/inventory/audit/report"), { data: null }),
+          optional("/inventory/vendor-inwards", API.get("/inventory/vendor-inwards"), { data: null }),
+          optional("/inventory/vendor-payments", API.get("/inventory/vendor-payments"), { data: null }),
+          optional("/inventory/stock-ledger", API.get("/inventory/stock-ledger"), { data: null }),
+          optional("/inventory/reports/stock-flow", API.get("/inventory/reports/stock-flow"), { data: null }),
+          optional("/menu-recipes/consumption-log", API.get("/menu-recipes/consumption-log", { params: { limit: 500 } }), { data: null }),
+          optional("/inventory/vendor-insights", API.get("/inventory/vendor-insights"), { data: null }),
+          masterSections,
         ]);
+        if (unavailable.length) setItemsError("Some inventory data could not load. Refresh before editing: " + unavailable.join(", "));
         const nextMasterSections = Object.fromEntries(masterSectionEntries);
         setInventoryItems(Array.isArray(inventoryRes.data) ? inventoryRes.data : []);
         setMenuItemsData(
@@ -4391,7 +4268,6 @@ export default function InventoryDashboard({ procurementOnly = false }) {
     const optionMap = new Map();
 
     [
-      ...PRESET_MENU_CATEGORY_OPTIONS,
       ...(masterData["menu-categories"] || []).map((item) => String(item.name || "").trim()),
       ...menuItemsData.map((item) => String(item.category || "").trim()),
       String(menuDraft.category || "").trim(),

@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import { FaTimes, FaBroom, FaPlus, FaSyncAlt, FaDownload, FaChevronLeft, FaChevronRight } from "react-icons/fa";
 import API from "../../api";
@@ -81,8 +82,7 @@ export default function ShiftRosterModal({ housekeepers, onClose, apiBase }) {
     housekeepers.forEach(h => {
       rows.push([h, ...weekDates.map(d => roster[h]?.[localDate(d)] || "Off")]);
     });
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = `roster_${weekStart}.csv`; a.click();
+    downloadCsv(`roster_${weekStart}.csv`, rows);
   };
 
   // Stats

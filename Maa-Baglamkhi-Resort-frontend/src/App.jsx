@@ -113,6 +113,7 @@ const ROLES = {
 };
 
 const HEADER_HEIGHT = 92;
+const MOBILE_HEADER_HEIGHT = 128;
 const HEADER_CONTENT_GAP = 18;
 
 function Layout({ children, setIsAuthenticated, fullWidth }) {
@@ -198,8 +199,8 @@ function Layout({ children, setIsAuthenticated, fullWidth }) {
         />
         <div
           ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto"
-          style={{ paddingTop: `${HEADER_HEIGHT + HEADER_CONTENT_GAP}px` }}
+          className="resort-content min-w-0 flex-1 overflow-y-auto"
+          style={{ paddingTop: `${(isMobile ? MOBILE_HEADER_HEIGHT : HEADER_HEIGHT) + HEADER_CONTENT_GAP}px` }}
         >
           <div
             className={fullWidth ? "p-3 sm:p-4 lg:p-5" : "p-3 sm:p-4 lg:p-5"}
@@ -236,7 +237,7 @@ function AppRoutes({ isAuthenticated, setIsAuthenticated, protect }) {
     );
   }
 
-  // Auth routes render WITHOUT the desktop zoom wrapper
+  // Auth routes render WITHOUT the desktop wrapper
   if (isAuthRoute) {
     return (
       <Routes>
@@ -261,7 +262,7 @@ function AppRoutes({ isAuthenticated, setIsAuthenticated, protect }) {
     );
   }
 
-  // All other routes render with the desktop layout shell + zoom
+  // All other routes render with the desktop layout shell
   return (
     <div className="desktop-scale-shell">
       <div className="desktop-scale-content">

@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import { FaTimes, FaSignOutAlt, FaSyncAlt, FaDownload, FaCheck, FaExclamationTriangle } from "react-icons/fa";
 import API from "../../api";
@@ -32,8 +33,7 @@ export default function CheckoutReportModal({ onClose, apiBase }) {
   const exportCSV = () => {
     const rows = [["Room", "Guest", "Check-Out", "HK Status", "Assignee"]];
     checkouts.forEach(r => rows.push([r.room_no || r.roomNo, r.guest_name, r.checkout_date?.slice(0, 10), r.hk_status, r.assignee]));
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = `checkout_report_${dateFilter}.csv`; a.click();
+    downloadCsv(`checkout_report_${dateFilter}.csv`, rows);
   };
 
   const pendingClean = checkouts.filter(c => c.hk_status === "Vacant Dirty" || !c.hk_status);

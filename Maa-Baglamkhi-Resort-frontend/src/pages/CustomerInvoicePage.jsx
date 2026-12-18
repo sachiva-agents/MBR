@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { jsPDF } from "jspdf";
-import html2canvas from "html2canvas";
+import { saveInvoicePdf } from "../utils/invoicePdf";
 
 import API from "../api";
 
@@ -177,38 +176,11 @@ const CustomerInvoicePage = () => {
       return;
     }
     try {
-      // Mirror the @media print rules for the capture so the PDF looks
-      // identical to the printed / saved-as-PDF output.
-      sheet.classList.add("pdf-snapshot");
-      const canvas = await html2canvas(sheet, {
-        scale: 2,
-        backgroundColor: "#ffffff",
-        useCORS: true,
-      });
-      sheet.classList.remove("pdf-snapshot");
-
-      const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const imgWidth = pageWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
-
-      let position = 0;
-      doc.addImage(dataUrl, "JPEG", 0, position, imgWidth, imgHeight);
-      let heightLeft = imgHeight - pageHeight;
-      while (heightLeft > 0) {
-        position -= pageHeight;
-        doc.addPage();
-        doc.addImage(dataUrl, "JPEG", 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
-
-      doc.save(`${invoiceNoDisplay}.pdf`);
+      await saveInvoicePdf(sheet, invoiceNoDisplay);
     } catch (err) {
       console.error("PDF download failed:", err);
+      alert("Could not download the invoice. Use Print and choose Save as PDF.");
     } finally {
-      sheet.classList.remove("pdf-snapshot");
       setPdfBusy(false);
     }
   };
@@ -387,18 +359,19 @@ const CustomerInvoicePage = () => {
             <button
               type="button"
               onClick={handleDownloadPdf}
+              disabled={pdfBusy}
               className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-white transition hover:bg-amber-600"
             >
               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              Download PDF
+              {pdfBusy ? "Preparing PDF..." : "Download PDF"}
             </button>
           </div>
         </section>
 
         {/* ── Invoice preview card (screen view) ─────────────────── */}
-        <section className="invoice-a4-sheet rounded-2xl border-2 border-slate-900 bg-white p-6 shadow-sm">
+        <section className="invoice-a4-sheet break-words rounded-2xl border-2 border-slate-900 bg-white p-3 sm:p-6 shadow-sm">
           <div className="flex items-center justify-center gap-3 border-b-2 border-dashed border-slate-300 pb-3">
             <h2 className="text-center text-xl font-black tracking-wide text-slate-900">
               {RESORT_NAME}
@@ -414,13 +387,13 @@ const CustomerInvoicePage = () => {
             GSTIN: {RESORT_GSTIN} | State: {RESORT_STATE_CODE}
           </div>
 
-          <div className="mt-3 flex items-center justify-between border-y border-slate-300 py-2">
+          <div className="mt-3 flex flex-wrap items-center justify-between border-y border-slate-300 py-2">
             <div className="text-sm font-bold uppercase tracking-wider">Tax Invoice</div>
             <div className="text-sm font-semibold">#{invoiceNoDisplay}</div>
             <div className="text-sm">Date: {formatDate(invoice?.date)}</div>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-4 border border-slate-200 p-3">
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 border border-slate-200 p-3">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-slate-900">Guest</div>
               <div className="mt-1 text-sm font-bold text-slate-900">{invoice?.customerName || "Guest"}</div>
@@ -479,7 +452,7 @@ const CustomerInvoicePage = () => {
             </table>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-4">
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4">
             <div className="border border-slate-200 p-3">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-900">Payment Info</div>
               <div className="mt-1 text-xs font-semibold text-slate-900">

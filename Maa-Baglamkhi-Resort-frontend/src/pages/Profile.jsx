@@ -211,6 +211,7 @@ const Profile = () => {
       if (urlFromServer) {
         setAvatarUrl(urlFromServer);
         localStorage.setItem("avatarUrl", urlFromServer);
+        window.dispatchEvent(new Event("avatar-updated"));
       }
 
       setMessage("Profile picture updated successfully.");

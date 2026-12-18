@@ -941,6 +941,7 @@ const getDepartmentSummary = async (req, res) => {
 // Accounts.jsx accepts snake_case `room_no`, `total_amount`, `paid_amount`
 // etc. or camelCase; we emit the camelCase form its group-print logic prefers.
 // ---------------------------------------------------------------------------
+const { folioNet } = require("../utils/stayBalance");
 const getHotelBillingRecords = async (req, res) => {
   const { from, to, status } = req.query;
 
@@ -963,11 +964,10 @@ const getHotelBillingRecords = async (req, res) => {
       b.total_amount AS totalAmount,
       b.advance_amount,
       b.balance_amount AS booking_stage_balance,
-      COALESCE(b.total_amount, 0) - COALESCE((
-        SELECT COALESCE(SUM(p.amount), 0)
-          FROM payments p
-         WHERE p.booking_id = b.id AND p.status = 'completed'
-      ), 0) AS remainingAmount,
+      ${folioNet("b.id")} AS folioCharges,
+      (SELECT GROUP_CONCAT(DISTINCT rc.name ORDER BY rc.name SEPARATOR ', ')
+       FROM booking_rooms br JOIN room_categories rc ON rc.id = br.category_id
+       WHERE br.booking_id = b.id) AS roomType,
       b.created_at,
       (
         SELECT GROUP_CONCAT(r.room_number ORDER BY r.room_number SEPARATOR ', ')
@@ -975,11 +975,11 @@ const getHotelBillingRecords = async (req, res) => {
         WHERE br.booking_id = b.id
       ) AS rooms,
       (
-        SELECT GROUP_CONCAT(COALESCE(bg.first_name, '') SEPARATOR ', ')
+        SELECT GROUP_CONCAT(TRIM(CONCAT_WS(' ', bg.first_name, bg.last_name)) SEPARATOR ', ')
         FROM booking_guests bg WHERE bg.booking_id = b.id
       ) AS guest_name,
       (
-        SELECT COALESCE(SUM(p.amount), 0) FROM payments p
+        SELECT SUM(CASE WHEN p.payment_type = 'refund' THEN -p.amount ELSE p.amount END) FROM payments p
         WHERE p.booking_id = b.id AND p.status = 'completed'
       ) AS paid_amount,
       (
@@ -1012,16 +1012,22 @@ const getHotelBillingRecords = async (req, res) => {
 
     const records = rows.map((row) => {
       const total = round2(row.total_amount);
-      const paid = round2(row.paid_amount);
+      const roomCharges = round2(total - Number(row.discount_amount ?? 0));
+      const folioCharges = round2(row.folioCharges);
+      const updatedTotalAmount = round2(roomCharges + folioCharges);
+      const paid = round2(row.paid_amount ?? row.advance_amount ?? 0);
       const bookingBalance = round2(row.booking_stage_balance || 0);
-      const remaining = round2(row.remainingAmount || total - paid);
+      const remaining = Math.max(0, round2(updatedTotalAmount - paid));
       let paymentStatus = "Pending";
       if (normalizeText(row.status) === "cancelled") paymentStatus = "Cancelled";
-      else if (remaining <= 0 && paid > 0) paymentStatus = "Paid";
+      else if (remaining <= 0) paymentStatus = "Paid";
       else if (paid > 0) paymentStatus = "Partial";
 
       return {
         ...row,
+        roomCharges,
+        folioCharges,
+        updatedTotalAmount,
         total_amount: total,
         totalAmount: total,
         paid_amount: paid,

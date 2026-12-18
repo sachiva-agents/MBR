@@ -81,8 +81,25 @@ const fireWhatsAppInvoice = async (bookingId) => {
 };
 
 const query = async (sql, params = []) => {
-  const [results] = await db.query(sql, params);
-  return results;
+  try {
+    const [results] = await db.query(sql, params);
+    return results;
+  } catch (error) {
+    // Older installations can serve guest reads before the optional profile
+    // columns migrate. Never retry a write or suppress unrelated SQL errors.
+    if (error.code !== "ER_BAD_FIELD_ERROR" || !/^\s*SELECT\b/i.test(sql) ||
+        !sql.includes(primaryGuestJoin) || !/gp\.(owner_name|company_name|company_gst)\b/.test(error.sqlMessage)) {
+      throw error;
+    }
+    const [columns] = await db.query("SHOW COLUMNS FROM guest_profiles");
+    const existing = new Set(columns.map(column => column.Field));
+    const compatible = primaryGuestJoin.replace(
+      /MIN\(gp\.(owner_name|company_name|company_gst)\)/g,
+      (expression, field) => existing.has(field) ? expression : "NULL"
+    );
+    const [results] = await db.query(sql.replace(primaryGuestJoin, compatible), params);
+    return results;
+  }
 };
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
@@ -1365,8 +1382,8 @@ exports.fetchAllBookingsRows = async () =>
       DATE_FORMAT(b.check_in, '%Y-%m-%d') AS check_in,
       DATE_FORMAT(b.check_out, '%Y-%m-%d') AS check_out,
       b.status AS booking_status,
-      NULL AS company_name,
-      NULL AS bookingType,
+      pg.company_name,
+      (SELECT name FROM booking_sources WHERE id = b.source_id) AS bookingType,
       COALESCE(bt.totalAmount, 0) AS totalAmount,
       IFNULL(pay.paidAmount, 0) AS paidAmount,
       0 AS discountAmount,

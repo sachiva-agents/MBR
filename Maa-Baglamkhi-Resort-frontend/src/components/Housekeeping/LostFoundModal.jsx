@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import { FaTimes, FaSearch, FaPlus, FaSyncAlt, FaDownload, FaCheckCircle, FaBoxOpen } from "react-icons/fa";
 import API from "../../api";
@@ -105,8 +106,7 @@ export default function LostFoundModal({ rooms, onClose, apiBase }) {
   const exportCSV = () => {
     const rows = [["#", "Date", "Room", "Category", "Description", "Found By", "Guest", "Status", "Storage", "Notes"]];
     items.forEach((it, i) => rows.push([i + 1, it.found_date?.slice(0, 10), it.found_room, it.category, it.description, it.found_by, it.guest_name, it.status, it.storage_location, it.notes]));
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = "lost_found.csv"; a.click();
+    downloadCsv("lost_found.csv", rows);
   };
 
   const stats = {

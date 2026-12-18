@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import {
   FaTimes,
@@ -110,8 +111,7 @@ export default function RoomCostingModal({ rooms, onClose, apiBase }) {
   const exportCSV = () => {
     const rows = [["Room", "Staff Cost", "Linen", "Toiletries", "Misc", "Total", "Date", "By"]];
     costLogs.forEach(r => rows.push([r.room_no, r.staff_cost, r.linen_cost, r.toiletrie_cost, r.misc_cost, r.total_cost, r.created_at?.slice(0, 10), r.logged_by]));
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = "room_costing.csv"; a.click();
+    downloadCsv("room_costing.csv", rows);
   };
 
   return (

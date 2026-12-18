@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import {
   FaPlus, FaTimes, FaCheck, FaSyncAlt, FaExclamationTriangle,
@@ -91,8 +92,7 @@ export default function Assignments() {
   const exportCSV = () => {
     const rows = [["Staff", "Room", "Task", "Priority", "Status", "Assigned By", "Created"]];
     assignments.forEach(a => rows.push([a.staff_name, a.room_number, a.task, a.priority || "Normal", a.status, a.assigned_by, a.created_at?.slice(0, 10)]));
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = "assignments.csv"; a.click();
+    downloadCsv("assignments.csv", rows);
   };
 
   const stats = {

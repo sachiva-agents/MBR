@@ -89,8 +89,9 @@ const getHotelBookingPaymentMode = (booking) =>
   normalizePaymentMode(booking.paymentMode || booking.payment_mode || "");
 
 const getHotelBookingPaymentStatus = (booking) => {
-  const remaining = toNumber(booking.remainingAmount || booking.balanceAmount);
-  const paid = toNumber(booking.netPaid || booking.paidAmount);
+  if (booking.paymentStatus) return booking.paymentStatus;
+  const remaining = toNumber(booking.remainingAmount ?? booking.balanceAmount);
+  const paid = toNumber(booking.netPaid ?? booking.paidAmount);
 
   if (remaining <= 0 && paid > 0) return "Paid";
   if (paid > 0) return "Partial";
@@ -2019,7 +2020,7 @@ const Accounts = () => {
   );
   filteredHotelBookings.forEach((booking) => {
     const total = toNumber(
-      booking.totalAmount || booking.total_amount || booking.netPaid || booking.paidAmount,
+      booking.updatedTotalAmount ?? booking.totalAmount ?? booking.total_amount ?? booking.netPaid ?? booking.paidAmount,
     );
     filteredHotelTotals.roomAmount += total;
     filteredHotelTotals.finalAmount += total;
@@ -2036,7 +2037,7 @@ const Accounts = () => {
       date: invoice.date || "--",
       total: toNumber(invoice.totalAmount ?? invoice.total_amount ?? invoice.final_total),
       paidAmount: toNumber(invoice.paidAmount || invoice.paid_amount || invoice.amount_paid || 0),
-      remainingAmount: toNumber(invoice.remainingAmount || invoice.balanceAmount || invoice.remaining_amount || 0),
+      remainingAmount: toNumber(invoice.remainingAmount ?? invoice.balanceAmount ?? invoice.remaining_amount ?? 0),
       paymentMode: getInvoicePaymentMode(invoice),
       paymentStatus: invoice.paymentStatus || invoice.payment_status || invoice.status || "Pending",
       actionId: invoice.booking_id || invoice.customer_id,
@@ -2052,11 +2053,12 @@ const Accounts = () => {
       locationLabel: getHotelBookingRoomValue(booking) ? `Room ${getHotelBookingRoomValue(booking)}` : "--",
       date: booking.check_out || booking.checkOut || booking.check_in || booking.checkIn || "--",
       total: toNumber(
-        booking.totalAmount || booking.total_amount || booking.netPaid || booking.paidAmount,
+        booking.updatedTotalAmount ?? booking.totalAmount ?? booking.total_amount ?? booking.netPaid ?? booking.paidAmount,
       ),
       paymentMode: getHotelBookingPaymentMode(booking),
       paymentStatus: getHotelBookingPaymentStatus(booking),
-      remainingAmount: toNumber(booking.remainingAmount || booking.balanceAmount || 0),
+      paidAmount: toNumber(booking.netPaid ?? booking.paidAmount ?? 0),
+      remainingAmount: toNumber(booking.remainingAmount ?? booking.balanceAmount ?? 0),
       actionId: booking.bookingId || booking.id,
       actionKind: "hotel-booking",
       raw: booking,
@@ -2073,7 +2075,7 @@ const Accounts = () => {
       date: bill.created_at || bill.date || "--",
       total: toNumber(bill.total),
       paidAmount: toNumber(bill.paidAmount || bill.paid_amount || bill.amount_paid || 0),
-      remainingAmount: toNumber(bill.remainingAmount || bill.balanceAmount || bill.remaining_amount || 0),
+      remainingAmount: toNumber(bill.remainingAmount ?? bill.balanceAmount ?? bill.remaining_amount ?? 0),
       paymentMode: getRestaurantBillPaymentMode(bill),
       paymentStatus: bill.paymentStatus || getRestaurantBillStatus(bill),
       actionId: bill.actionId || bill.id,
@@ -2092,7 +2094,7 @@ const Accounts = () => {
         booking.grandTotal || booking.grand_total || booking.totalAmount || booking.total_amount,
       ),
       paidAmount: toNumber(booking.paidAmount || booking.paid_amount || booking.amount_paid || 0),
-      remainingAmount: toNumber(booking.remainingAmount || booking.balanceAmount || 0),
+      remainingAmount: toNumber(booking.remainingAmount ?? booking.balanceAmount ?? 0),
       paymentMode: getBanquetPaymentMode(booking),
       paymentStatus: getBanquetPaymentStatus(booking),
       actionId: booking.id,
@@ -4165,7 +4167,7 @@ const Accounts = () => {
                     <SummaryRow
                       label="Booking Total"
                       value={formatINR(
-                        group.hotelBookings.reduce((sum, booking) => sum + toNumber(booking.totalAmount || booking.total_amount || 0), 0),
+                        group.hotelBookings.reduce((sum, booking) => sum + toNumber(booking.updatedTotalAmount ?? booking.totalAmount ?? booking.total_amount ?? 0), 0),
                       )}
                       tone="text-blue-700"
                     />

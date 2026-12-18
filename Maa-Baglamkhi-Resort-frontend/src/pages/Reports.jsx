@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { downloadCsv } from "../utils/reportCsv";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FaCalendarAlt,
   FaChartLine,
@@ -28,27 +29,8 @@ const REPORT_TYPES = [
   { id: "attendance", label: "Attendance", note: "Daily staff attendance and earned pay" },
 ];
 
-const PAYMENT_MODES = ["Cash", "Card", "UPI", "Bank Transfer"];
-const HALLS = [
-  "Grand Ballroom",
-  "Garden Banquet",
-  "Crystal Hall",
-  "Board Room",
-];
-const STATUSES = [
-  "All",
-  "Pending",
-  "Confirmed",
-  "Completed",
-  "Billed",
-  "Vacant Dirty",
-  "Vacant Clean",
-  "Occupied",
-  "Posted",
-];
-
 const formatCurrency = (amount) =>
-  `Rs. ${Number(amount || 0).toLocaleString("en-IN")}`;
+  `Rs. ${Number(amount || 0).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 
 const todayISO = () => localDate();
 const normalizeDate = (value) => {
@@ -80,27 +62,6 @@ function inDateRange(dateISO, fromISO, toISO) {
   if (fromISO && dateISO < fromISO) return false;
   if (toISO && dateISO > toISO) return false;
   return true;
-}
-
-function toCSV(rows) {
-  if (!rows.length) return "";
-  const headers = Object.keys(rows[0]);
-  const escape = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
-
-  return [
-    headers.join(","),
-    ...rows.map((r) => headers.map((h) => escape(r[h])).join(",")),
-  ].join("\n");
-}
-
-function downloadText(filename, content) {
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 function getPrimaryValue(reportType, rows) {
@@ -197,36 +158,12 @@ function getInsight(reportType, rows) {
 }
 
 async function loadRoomReportRows() {
-  const [bookingRes, folioRes] = await Promise.all([
-    API.get("/hotel/all-bookings"),
-    API.get("/accounts/hotel-billing"),
-  ]);
-
-  const rows = Array.isArray(bookingRes.data) ? bookingRes.data : [];
-  const billingRows = Array.isArray(folioRes.data) ? folioRes.data : [];
-
-  // Build a map of bookingId -> billing data (includes folioCharges, paidAmount, remainingAmount, paymentStatus)
-  const billingMap = new Map();
-  billingRows.forEach((r) => {
-    billingMap.set(String(r.bookingId || r.id), {
-      folioCharges: Number(r.folioCharges) || 0,
-      paidAmount: Number(r.paidAmount) || 0,
-      remainingAmount: Number(r.remainingAmount) || 0,
-      paymentStatus: r.paymentStatus || "Pending",
-      paymentMode: r.paymentMode || "Pending",
-      totalAmount: Number(r.totalAmount) || 0,
-      updatedTotalAmount: Number(r.updatedTotalAmount) || Number(r.totalAmount) || 0,
-    });
-  });
-
-  return rows.map((row) => {
-    const bid = String(row.bookingId || row.id);
-    const b = billingMap.get(bid) || {};
-
-    const roomCharges = Number(row.totalAmount) || 0;
-    const folioCharges = b.folioCharges || 0;
-    const updatedTotal = roomCharges + folioCharges;
-
+  const { data } = await API.get("/accounts/hotel-billing");
+  if (!Array.isArray(data)) throw new Error("Invalid hotel billing response");
+  return data.filter(row => row.status !== "cancelled").map(row => {
+    const roomCharges = Number(row.roomCharges ?? row.totalAmount);
+    const folioCharges = Number(row.folioCharges ?? 0);
+    const updatedTotal = Number(row.updatedTotalAmount ?? roomCharges + folioCharges);
     return {
       id: row.bookingId || row.id,
       date: normalizeDate(row.check_in || row.date),
@@ -234,14 +171,14 @@ async function loadRoomReportRows() {
       roomNumber: row.rooms || row.roomNo || row.roomNumber || "-",
       roomType: row.roomType || row.room_type || row.categoryName || row.category_name || "Room",
       status: row.booking_status || row.bookingStatus || "Confirmed",
-      paymentMode: normalizePaymentMode(b.paymentMode || row.paymentMode, "Pending"),
+      paymentMode: normalizePaymentMode(row.paymentMode, "Pending"),
       revenue: updatedTotal,
       roomCharges,
       folioCharges,
       updatedTotalAmount: updatedTotal,
-      advancePaid: b.paidAmount || 0,
-      remainingAmount: b.remainingAmount || updatedTotal,
-      paymentStatus: b.paymentStatus || "Pending",
+      advancePaid: Number(row.netPaid ?? row.paidAmount ?? 0),
+      remainingAmount: Number(row.remainingAmount ?? Math.max(0, updatedTotal - (row.paidAmount ?? 0))),
+      paymentStatus: row.paymentStatus || "Pending",
       checkOut: normalizeDate(row.check_out),
     };
   });
@@ -292,7 +229,7 @@ async function loadHousekeepingReportRows() {
   return rows.map((row) => ({
     id: row.id,
     date: normalizeDate(row.updated_at || row.created_at || row.date),
-    roomNo: row.roomNo || row.room_number || "-",
+    roomNo: row.roomNo || row.room_no || row.room_number || "-",
     roomType: row.roomType || row.room_type || row.categoryName || row.category_name || "Room",
     status: row.status || "Pending",
     assignee: row.assignee || "Unassigned",
@@ -347,7 +284,7 @@ async function loadAllBillsReportRows() {
     source: "Hotel",
     billNo: row.bookingCode || `HOT-${String(row.bookingId || row.id || "").padStart(6, "0")}`,
     description: `${row.customerName || row.guest_name || "Guest"} / Room ${row.roomNo || row.rooms || "-"}`,
-    amount: Number(row.totalAmount) || 0,
+    amount: Number(row.updatedTotalAmount ?? row.totalAmount) || 0,
     paymentMode: normalizePaymentMode(row.paymentMode, "Pending"),
     status: row.paymentStatus || row.bookingStatus || "Pending",
     type: "Income",
@@ -524,33 +461,13 @@ const Reports = () => {
 
   const options = useMemo(
     () => {
-      const dynamicStatuses = Array.from(
-        new Set(data.map((row) => row.status).filter(Boolean)),
-      );
-      const dynamicHalls = Array.from(
-        new Set(data.map((row) => row.hall).filter(Boolean)),
-      );
-      const dynamicRoomTypes = Array.from(
-        new Set(data.map((row) => row.roomType).filter(Boolean)),
-      );
-      const dynamicPaymentModes = Array.from(
-        new Set(data.map((row) => row.paymentMode).filter(Boolean)),
-      );
-      const dynamicDepartments = Array.from(
-        new Set(data.map((row) => row.department).filter(Boolean)),
-      );
-
-      const mergeOptions = (defaults, dynamic) => [
-        "All",
-        ...Array.from(new Set([...defaults, ...dynamic].filter((item) => item && item !== "All"))),
-      ];
-
+      const values = key => ["All", ...new Set(data.map(row => row[key]).filter(value => value && value !== "All"))];
       return {
-        statuses: mergeOptions(STATUSES, dynamicStatuses),
-        halls: mergeOptions(HALLS, dynamicHalls),
-        roomTypes: mergeOptions([], dynamicRoomTypes),
-        paymentModes: mergeOptions(PAYMENT_MODES, dynamicPaymentModes),
-        departments: mergeOptions([], dynamicDepartments),
+        statuses: values("status"),
+        halls: values("hall"),
+        roomTypes: values("roomType"),
+        paymentModes: values("paymentMode"),
+        departments: values("department"),
       };
     },
     [data]
@@ -631,21 +548,26 @@ const Reports = () => {
     });
   }, [data, filters, query]);
 
+  const request = useRef(0);
   const fetchData = useCallback(async () => {
+    const id = ++request.current;
+    setData([]);
     setLoading(true);
     setError("");
     let lastError = null;
 
     try {
       const rows = await loadReportRows(reportType, filters);
+      if (id !== request.current) return;
       setData(Array.isArray(rows) ? rows : []);
       setLastFetchedAt(new Date());
     } catch (err) {
+      if (id !== request.current) return;
       lastError = err;
       console.error("Error fetching report data", err);
       setData([]);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
 
     if (lastError) {
@@ -668,37 +590,9 @@ const Reports = () => {
     window.setTimeout(() => setActionNotice(""), 4000);
   };
 
-  const exportCSV = () => {
-    const csv = toCSV(filtered);
-    if (!csv) {
-      flashActionNotice("No rows to export");
-      return;
-    }
-    downloadText(`report-${reportType}-${todayISO()}.csv`, csv);
-  };
+  const fmtCurrency = formatCurrency;
 
-  const printReport = () => {
-    const rows = filtered;
-    if (!rows.length) {
-      flashActionNotice("No data to print.");
-      return;
-    }
-
-    const reportLabel = reportMeta?.label || reportType;
-    const today = todayISO();
-    const dateRangeText =
-      filters.dateFrom && filters.dateTo
-        ? `${filters.dateFrom} to ${filters.dateTo}`
-        : filters.dateFrom
-          ? `From ${filters.dateFrom}`
-          : filters.dateTo
-            ? `Until ${filters.dateTo}`
-            : "All dates";
-
-    const fmtCurrency = (v) =>
-      `Rs. ${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    // Build columns based on report type
+  const reportColumns = () => {
     let columns = [];
     if (reportType === "room") {
       columns = [
@@ -711,7 +605,7 @@ const Reports = () => {
         { key: "roomCharges", label: "Room Charges", format: fmtCurrency },
         { key: "folioCharges", label: "Folio Charges", format: fmtCurrency },
         { key: "updatedTotalAmount", label: "Total Amount", format: fmtCurrency },
-        { key: "advancePaid", label: "Advance Paid", format: fmtCurrency },
+        { key: "advancePaid", label: "Net Paid", format: fmtCurrency },
         { key: "remainingAmount", label: "Balance Due", format: fmtCurrency },
         { key: "paymentStatus", label: "Payment Status" },
       ];
@@ -785,33 +679,62 @@ const Reports = () => {
       ];
     }
 
-    // Build table rows
+    return columns;
+  };
+
+  const exportCSV = () => {
+    const columns = reportColumns();
+    if (loading || !filtered.length) {
+      flashActionNotice("No rows to export");
+      return;
+    }
+    downloadCsv(`report-${reportType}-${todayISO()}.csv`, [
+      columns.map(col => col.label),
+      ...filtered.map(row => columns.map(col => row[col.key])),
+    ]);
+  };
+
+  const printReport = () => {
+    const rows = filtered;
+    if (!rows.length) {
+      flashActionNotice("No data to print.");
+      return;
+    }
+
+    const reportLabel = reportMeta?.label || reportType;
+    const today = todayISO();
+    const dateRangeText =
+      filters.dateFrom && filters.dateTo
+        ? `${filters.dateFrom} to ${filters.dateTo}`
+        : filters.dateFrom
+          ? `From ${filters.dateFrom}`
+          : filters.dateTo
+            ? `Until ${filters.dateTo}`
+            : "All dates";
+
+    const columns = reportColumns();
+    const escapeCell = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     const bodyRows = rows
       .map(
         (row) =>
           `<tr>${columns
             .map(
               (col) =>
-                `<td class="td-${col.key}">${col.format ? col.format(row[col.key]) : (row[col.key] || "-")}</td>`,
+                `<td class="td-${col.key}">${escapeCell(col.format ? col.format(row[col.key]) : (row[col.key] ?? "-"))}</td>`,
             )
             .join("")}</tr>`,
       )
       .join("");
 
     // Compute totals for currency columns
-    const totalsRow =
-      columns.some((c) => c.format) ?
-        `<tr class="totals-row">
-          <td colspan="${columns.findIndex((c) => c.format)}" style="font-weight:800;text-align:right">Total</td>
-          ${columns
-            .filter((c) => c.format)
-            .map(
-              (c) =>
-                `<td style="font-weight:800;text-align:right">${fmtCurrency(rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0))}</td>`,
-            )
-            .join("")}
-        </tr>` :
-        "";
+    const totalsRow = columns.some(column => column.format)
+      ? '<tr class="totals-row">' + columns.map((column, index) => {
+          const total = column.format
+            ? fmtCurrency(rows.reduce((sum, row) => sum + (Number(row[column.key]) || 0), 0))
+            : index === 0 ? "Total" : "";
+          return '<td style="font-weight:800;text-align:right">' + total + '</td>';
+        }).join("") + "</tr>"
+      : "";
 
     const win = window.open("", "_blank", "width=1000,height=700");
     if (!win) return;
@@ -1075,7 +998,11 @@ const Reports = () => {
             </div>
             <ReportTypeSelector
               value={reportType}
-              onChange={setReportType}
+              onChange={type => {
+                setQuery("");
+                setFilters(previous => ({ ...previous, status: "All", hall: "All", roomType: "All", paymentMode: "All", department: "All" }));
+                setReportType(type);
+              }}
               types={REPORT_TYPES}
             />
           </div>

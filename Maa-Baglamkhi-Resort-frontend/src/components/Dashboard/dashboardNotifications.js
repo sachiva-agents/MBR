@@ -1,4 +1,4 @@
-const NOTIFICATIONS_KEY = "hotel_dashboard_notifications";
+const notificationKey = () => "hotel_dashboard_notifications:" + (localStorage.getItem("email") || localStorage.getItem("name") || "guest");
 
 const safeParse = (value) => {
   try {
@@ -18,7 +18,7 @@ const safeStringify = (value) => {
 
 export const getDashboardNotifications = () => {
   try {
-    const raw = localStorage.getItem(NOTIFICATIONS_KEY);
+    const raw = localStorage.getItem(notificationKey());
     const parsed = safeParse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -41,7 +41,7 @@ export const pushDashboardNotification = (notification) => {
   const next = [nextItem, ...current].slice(0, 50);
 
   try {
-    localStorage.setItem(NOTIFICATIONS_KEY, safeStringify(next));
+    localStorage.setItem(notificationKey(), safeStringify(next));
     window.dispatchEvent(new CustomEvent("dashboard-notifications-updated"));
   } catch {
     // ignore
@@ -78,7 +78,7 @@ export const upsertDashboardNotification = (notification, matchKeys = []) => {
   const next = [nextItem, ...normalized].slice(0, 50);
 
   try {
-    localStorage.setItem(NOTIFICATIONS_KEY, safeStringify(next));
+    localStorage.setItem(notificationKey(), safeStringify(next));
     window.dispatchEvent(new CustomEvent("dashboard-notifications-updated"));
   } catch {
     // ignore
@@ -87,9 +87,21 @@ export const upsertDashboardNotification = (notification, matchKeys = []) => {
   return nextItem;
 };
 
+export const markDashboardRead = (id) => {
+  try {
+    const next = getDashboardNotifications().map(item =>
+      id == null || item.id === id ? { ...item, isRead: true } : item
+    );
+    localStorage.setItem(notificationKey(), safeStringify(next));
+    window.dispatchEvent(new CustomEvent("dashboard-notifications-updated"));
+  } catch {
+    // Storage may be disabled in private browsing.
+  }
+};
+
 export const clearDashboardNotifications = () => {
   try {
-    localStorage.removeItem(NOTIFICATIONS_KEY);
+    localStorage.removeItem(notificationKey());
     window.dispatchEvent(new CustomEvent("dashboard-notifications-updated"));
   } catch {
     // ignore

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { downloadCsv } from "../../utils/reportCsv";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FaBan,
   FaBoxOpen,
@@ -238,7 +239,7 @@ export default function ReportsSuite() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [, setDownloading] = useState(false);
+  const request = useRef(0);
   const [printAllData, setPrintAllData] = useState(null);
   const [printAllBusy, setPrintAllBusy] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -261,6 +262,10 @@ export default function ReportsSuite() {
   const clearSearch = () => { setSearchTerm(""); setAppliedSearch(""); };
 
   const load = useCallback(async () => {
+    const id = ++request.current;
+    setRows([]);
+    setColumns([]);
+    setSummary(null);
     setLoading(true);
     setError("");
     try {
@@ -268,11 +273,13 @@ export default function ReportsSuite() {
       if (from) params.from = from;
       if (to) params.to = to;
       const res = await API.get(`/reports-suite/${reportKey}`, { params });
+      if (id !== request.current) return;
       const data = res.data || {};
       setColumns(data.columns || []);
       setRows(data.rows || []);
       setSummary(data.summary || null);
     } catch (err) {
+      if (id !== request.current) return;
       setError(err?.response?.data?.message || "Report could not be loaded.");
     }
     setLoading(false);
@@ -366,26 +373,12 @@ export default function ReportsSuite() {
 
   const printRoot = typeof document !== "undefined" ? document.getElementById("reports-print-root") : null;
 
-  const downloadNow = async () => {
-    setDownloading(true);
-    try {
-      const params = { format: "csv" };
-      if (from) params.from = from;
-      if (to) params.to = to;
-      const res = await API.get(`/reports-suite/${reportKey}`, { params, responseType: "blob" });
-      const blob = res.data;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${reportKey}_${from || "all"}_${to || "all"}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch {
-      setError("CSV download failed.");
-    }
-    setDownloading(false);
+  const downloadNow = () => {
+    downloadCsv(`${reportKey}_${from || "all"}_${to || "all"}.csv`, [
+      columns,
+      ...filteredRows.map(row => columns.map(column => row[column])),
+      ...(!appliedSearch && summary ? Object.entries(summary).map(([key, value]) => [key, value]) : []),
+    ]);
   };
 
   return (
@@ -419,7 +412,7 @@ export default function ReportsSuite() {
             <button
               type="button"
               onClick={downloadNow}
-              disabled={loading || rows.length === 0}
+              disabled={loading || filteredRows.length === 0}
               className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[14px] font-bold text-slate-700 transition-all duration-200 hover:bg-slate-50 disabled:opacity-40 sm:px-5 sm:py-3 sm:text-[15px]"
             >
               <FaDownload size={14} /> Download CSV

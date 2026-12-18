@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 import { useState, useEffect, useCallback } from "react";
 import { FaTimes, FaPlus, FaBoxOpen, FaSyncAlt, FaDownload, FaTrash } from "react-icons/fa";
 import API from "../../api";
@@ -90,8 +91,7 @@ export default function AmenitiesConsumptionModal({ rooms, onClose, apiBase }) {
   const exportCSV = () => {
     const rows = [["Room", "Category", "Item", "Qty", "Unit Cost", "Total", "Date", "By"]];
     records.forEach(r => rows.push([r.room_no, r.category, r.item_name, r.quantity, r.unit_cost, r.total_cost, r.created_at?.slice(0, 10), r.logged_by]));
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const a = document.createElement("a"); a.href = "data:text/csv," + encodeURIComponent(csv); a.download = "amenities.csv"; a.click();
+    downloadCsv("amenities.csv", rows);
   };
 
   return (

@@ -1,3 +1,4 @@
+import { downloadCsv } from "../../utils/reportCsv";
 // src/components/Hotel/BookingFlow.jsx
 //
 // ✅ SINGLE-PAGE BOOKING MODULE
@@ -48,8 +49,7 @@
 // -----------------------------------------------------------------------------
 
 import axios from "axios";
-import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
+import { saveInvoicePdf } from "../../utils/invoicePdf";
 import { getBackendBaseURL } from "../../api";
 
 // Booking uploads are large and slow, so this file keeps its own instance with a
@@ -5030,58 +5030,13 @@ const BookingFlow = () => {
       idoc.head.appendChild(bodyStyle);
       await new Promise((r) => setTimeout(r, 80));
 
-      const canvas = await html2canvas(idoc.body, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        windowWidth: 794,
-      });
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const imgData = canvas.toDataURL("image/jpeg", 0.92);
-
-      // Place the image with a page margin instead of edge-to-edge.
-      const margin = 8;
-      const contentW = pageW - margin * 2;
-      let imgH = (canvas.height * contentW) / canvas.width;
-      let imgW = contentW;
-
-      if (imgH <= pageH - margin * 2 + 1) {
-        pdf.addImage(imgData, "JPEG", margin, margin, imgW, imgH);
-      } else {
-        // Content is taller than one page: scale it to fit the printable
-        // height (keeps margins), or fall back to multi-page tiling.
-        const scaleFit = (pageH - margin * 2) / imgH;
-        if (scaleFit > 0.55) {
-          imgW = imgW * scaleFit;
-          imgH = (pageH - margin * 2);
-          pdf.addImage(
-            imgData,
-            "JPEG",
-            (pageW - imgW) / 2,
-            margin,
-            imgW,
-            imgH,
-          );
-        } else {
-          let position = 0;
-          let pageNo = 0;
-          while (position < imgH) {
-            if (pageNo > 0) pdf.addPage();
-            pdf.addImage(imgData, "JPEG", margin, margin - position, imgW, imgH);
-            position += pageH - margin * 2;
-            pageNo += 1;
-          }
-        }
-      }
       const docNo =
         (bookingDetail?.invoice_no ||
           bookingDetail?.invoiceNo ||
           selectedBooking?.bookingCode ||
           `INV-${selectedBooking?.bookingId}`) ||
           "invoice";
-      pdf.save(`Tax_Invoice_${docNo}.pdf`);
+      await saveInvoicePdf(idoc.body, docNo);
     } catch (err) {
       console.error("Hotel invoice PDF failed:", err);
       alert(
@@ -5150,16 +5105,7 @@ const BookingFlow = () => {
       b.booking_status || "",
       b.bookingType || "",
     ]);
-    const csv = [headers, ...rows]
-      .map((r) => r.map((v) => `"${v}"`).join(","))
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "bookings.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv("bookings.csv", [headers, ...rows]);
   };
 
   /* ─────────────────────────── render: All Bookings (list) ─────────────────────────── */

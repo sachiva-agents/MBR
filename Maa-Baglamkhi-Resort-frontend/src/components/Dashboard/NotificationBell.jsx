@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   FaBell,
   FaCheck,
@@ -7,31 +7,33 @@ import {
   FaSpinner,
 } from "react-icons/fa";
 
+import { SessionContext } from "../ProtectedRoute";
 import API, { getErrorMessage } from "../../api";
 
-/**
- * Live notification bell (HAG-12, gap 1).
- *
- * Wires the REST notification center:
- *   GET  /api/notifications          -> the list shown in the dropdown
- *   POST /api/notifications/:id/read -> "mark read" on a single item
- *   POST /api/notifications/mark-all-read
- *
- * Mounted in the app header next to the static dashboard bell. Purely
- * additive: it owns its own fetch + state and never touches the existing
- * dashboard-notifications flow.
- */
-const NotificationBell = () => {
-  const [open, setOpen] = useState(false);
+import { createPortal } from "react-dom";
+import { getDashboardNotifications, markDashboardRead } from "./dashboardNotifications";
+
+const NotificationBell = ({ open, onToggle, onNavigate, menuRef }) => {
+  const [local, setLocal] = useState(getDashboardNotifications);
+  useEffect(() => {
+    const sync = () => setLocal(getDashboardNotifications());
+    window.addEventListener("dashboard-notifications-updated", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("dashboard-notifications-updated", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [acting, setActing] = useState(null);
-  const wrapRef = useRef(null);
+
 
   // Admin broadcast (POST /api/notifications) — the 4th gap route, folded
   // into the bell so the whole center stays one surface.
-  const isAdmin = (localStorage.getItem("role") || "").toLowerCase() === "admin";
+  const session = useContext(SessionContext);
+  const canBroadcast = ["admin", "manager"].includes(session?.role?.toLowerCase());
   const [showBroadcast, setShowBroadcast] = useState(false);
   const [broadcast, setBroadcast] = useState({ user_role: "admin", type: "announcement", title: "", message: "" });
   const [sending, setSending] = useState(false);
@@ -52,22 +54,20 @@ const NotificationBell = () => {
 
   useEffect(() => {
     load();
+    const refresh = () => load(true);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
 
   useEffect(() => {
     if (!open) return;
     load(true);
-
-    const onDown = (event) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  const unreadCount = items.filter((n) => !n.is_read && !n.isRead).length;
+  const feed = [...items, ...local.map(item => ({ ...item, local: true }))]
+    .sort((a, b) => Date.parse(b.created_at || b.createdAt) - Date.parse(a.created_at || a.createdAt));
+
+  const unreadCount = feed.filter((n) => !n.is_read && !n.isRead).length;
 
   const markRead = async (id) => {
     setActing(id);
@@ -86,7 +86,8 @@ const NotificationBell = () => {
   const markAll = async () => {
     setActing("__all__");
     try {
-      await API.post("/notifications/mark-all-read");
+      if (items.some(n => !n.is_read && !n.isRead)) await API.post("/notifications/mark-all-read");
+      markDashboardRead();
       setItems((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
     } catch (err) {
       setError(getErrorMessage(err, "Could not mark all read"));
@@ -133,10 +134,11 @@ const NotificationBell = () => {
   };
 
   return (
-    <div className="relative" ref={wrapRef}>
+    <div className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={onToggle}
+        aria-expanded={open}
         aria-label="Live notifications"
         title="Live notifications"
         className="group relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-violet-200/80 bg-violet-50/90 text-violet-600 shadow-[0_12px_28px_rgba(124,58,237,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:border-violet-300 hover:bg-violet-100/90 sm:h-12 sm:w-12 md:h-14 md:w-14"
@@ -151,12 +153,12 @@ const NotificationBell = () => {
         )}
       </button>
 
-      {open && (
-        <div
-          className="absolute right-0 top-[calc(100%+10px)] z-[99998] w-[min(92vw,420px)] overflow-hidden rounded-[22px] border border-violet-100 bg-white p-3 shadow-[0_24px_58px_rgba(15,23,42,0.16)] sm:p-4"
+      {open && createPortal(
+        <div ref={menuRef} role="region" aria-label="Notifications"
+          className="fixed right-3 top-[72px] sm:top-[92px] z-[99998] w-[min(calc(100vw-24px),420px)] max-h-[calc(100dvh-104px)] overflow-y-auto overscroll-contain rounded-[22px] border border-violet-100 bg-white p-3 shadow-[0_24px_58px_rgba(15,23,42,0.16)] sm:p-4"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-violet-500 sm:text-xs">
                 Live Feed
@@ -189,7 +191,7 @@ const NotificationBell = () => {
           )}
 
           {/* Admin broadcast (POST /notifications) */}
-          {isAdmin && (showBroadcast ? (
+          {canBroadcast && (showBroadcast ? (
             <div className="mb-3 space-y-2 rounded-[16px] border border-violet-200 bg-violet-50/60 p-3">
               <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-violet-600">
                 Send announcement
@@ -249,20 +251,27 @@ const NotificationBell = () => {
           ))}
 
           <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1">
-            {items.length ? (
-              items.map((item) => {
+            {feed.length ? (
+              feed.map((item) => {
                 const isRead = Boolean(item.is_read || item.isRead);
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => !isRead && markRead(item.id)}
+                    onClick={() => {
+                      if (item.local) {
+                        markDashboardRead(item.id);
+                        if (item.route) onNavigate(item.route);
+                      } else if (!isRead) {
+                        markRead(item.id);
+                      }
+                    }}
                     className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-[16px] border px-3 py-2.5 text-left transition sm:px-3.5 ${
                       isRead
                         ? "border-slate-100 bg-slate-50/70 opacity-70 hover:opacity-100"
                         : "border-violet-200 bg-violet-50/70 hover:bg-violet-100/70"
                     }`}
-                    title={isRead ? undefined : "Click to mark read"}
+                    title={item.local ? item.title : isRead ? undefined : "Click to mark read"}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -282,7 +291,7 @@ const NotificationBell = () => {
                         {timeLabel(item.created_at || item.createdAt)}
                       </p>
                     </div>
-                    {!isRead && acting !== item.id && (
+                    {!item.local && !isRead && acting !== item.id && (
                       <FaCheck className="mt-1 shrink-0 text-[11px] text-violet-400" />
                     )}
                     {acting === item.id && (
@@ -297,7 +306,7 @@ const NotificationBell = () => {
               </div>
             )}
           </div>
-        </div>
+        </div>, document.body
       )}
     </div>
   );
