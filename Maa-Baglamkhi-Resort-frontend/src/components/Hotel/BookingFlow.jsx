@@ -4749,7 +4749,7 @@ const BookingFlow = () => {
   margin: 0;
 }
 
-/* FOR MAA BAGLAMUKHI RESORT - TOP LEFT */
+/* RESORT SIGNATURE - TOP LEFT */
 .sig-row .for {
   position: absolute;
   /* top: 0 sat the text on the signature-area's top border line. */

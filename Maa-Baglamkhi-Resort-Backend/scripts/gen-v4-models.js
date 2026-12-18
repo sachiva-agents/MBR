@@ -143,7 +143,6 @@ const seedData = {
     { module: 'users', action: 'read' }, { module: 'users', action: 'update' },
     { module: 'settings', action: 'update' },
   ],
-  resort_profiles: [{ name: 'Maa Baglamukhi Resort', country: 'India' }],
 };
 
 const commonQueries = {
@@ -377,6 +376,8 @@ let tableCount = 0;
 let match;
 while ((match = tableRegex.exec(sql)) !== null) {
   const tableName = match[1];
+  // Admin-managed profile has custom read and write methods.
+  if (tableName === "resort_profiles") continue;
   const raw = match[2].trim();
   const className = tableName.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('');
   const fileName = className + 'Model.js';

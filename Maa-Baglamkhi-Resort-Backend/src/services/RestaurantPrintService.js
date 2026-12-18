@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * RestaurantPrintService — restaurant POS bill printing.
  *
@@ -20,7 +21,7 @@ const { ThermalPrintService } = require("./ThermalPrintService");
  */
 const autoPrintRestaurantBill = async (billData) => {
   const receiptData = {
-    hotelName: "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     receiptNo: billData.invoiceNo || billData.billNumber || `REST-${Date.now()}`,
     guestName: billData.customerName || "",
     roomNumber: billData.roomNumber || "",
@@ -46,7 +47,7 @@ const autoPrintRestaurantBill = async (billData) => {
  */
 const immediatePrintRestaurantBill = async (billData) => {
   const receiptData = {
-    hotelName: "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     receiptNo: billData.invoiceNo || billData.billNumber || `REST-${Date.now()}`,
     guestName: billData.customerName || billData.guestName || "",
     phone: billData.phone || "",
@@ -93,7 +94,7 @@ const immediatePrintRestaurantBill = async (billData) => {
  */
 const printBill = async (billData, printerKey = "THERMAL_PRINTER") => {
   const receiptData = {
-    hotelName: "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     receiptNo: billData.receiptNo || billData.invoiceNo || billData.billNumber || `REST-${Date.now()}`,
     guestName: billData.guestName || billData.customerName || "",
     roomNumber: billData.roomNumber || "",
@@ -114,7 +115,7 @@ const printBill = async (billData, printerKey = "THERMAL_PRINTER") => {
  */
 const printRoomServiceBill = async (billData) => {
   const receiptData = {
-    hotelName: "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     receiptNo: billData.invoiceNo || billData.billNumber || `RS-${Date.now()}`,
     guestName: billData.guestName || "",
     roomNumber: billData.roomNumber || "",

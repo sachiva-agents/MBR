@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * SettingsModel — single-row key/value store for system settings.
  *
@@ -9,7 +10,7 @@
  *   admin_whatsapp_number   VARCHAR(30)  — admin's WhatsApp number (with country code)
  *   admin_whatsapp_username VARCHAR(80)  — Sachiva account username
  *   sms_enabled             TINYINT(1)   — whether to also send SMS text fallback
- *   business_name           VARCHAR(120) — resort name shown in WhatsApp messages
+ *   business_name           VARCHAR(120) — legacy column, display name comes from resort_profiles
  *   business_contact        VARCHAR(120) — contact info shown in messages
  *   updated_at              TIMESTAMP
  */
@@ -26,7 +27,7 @@ const DEFAULT_ROW = {
   admin_whatsapp_number: "",
   admin_whatsapp_username: "",
   sms_enabled: 0,
-  business_name: "Maa Baglamukhi Resort",
+  business_name: "",
   business_contact: "+91-XXXXXXXXXX",
 };
 
@@ -50,7 +51,7 @@ const ensureSchema = async () => {
       admin_whatsapp_number VARCHAR(30) DEFAULT NULL,
       admin_whatsapp_username VARCHAR(80) DEFAULT NULL,
       sms_enabled TINYINT(1) NOT NULL DEFAULT 0,
-      business_name VARCHAR(120) DEFAULT 'Maa Baglamukhi Resort',
+      business_name VARCHAR(120) DEFAULT NULL,
       business_contact VARCHAR(120) DEFAULT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
@@ -74,7 +75,7 @@ const ensureSchema = async () => {
   await ensureColumn(
     "app_settings",
     "business_name",
-    "VARCHAR(120) DEFAULT 'Maa Baglamukhi Resort'",
+    "VARCHAR(120) DEFAULT NULL",
   );
   await ensureColumn(
     "app_settings",
@@ -113,10 +114,7 @@ const getSettings = async () => {
       process.env.WASACHIVA_USERNAME ||
       "ankit",
     smsEnabled: Number(row.sms_enabled) === 1,
-    businessName:
-      row.business_name ||
-      process.env.BUSINESS_NAME ||
-      "Maa Baglamukhi Resort",
+    businessName: await resortProfiles.displayName(),
     businessContact:
       row.business_contact ||
       process.env.BUSINESS_CONTACT ||
@@ -136,7 +134,6 @@ const updateSettings = async (patch = {}) => {
     adminWhatsappNumber: "admin_whatsapp_number",
     adminWhatsappUsername: "admin_whatsapp_username",
     smsEnabled: "sms_enabled",
-    businessName: "business_name",
     businessContact: "business_contact",
   };
 

@@ -1,3 +1,4 @@
+import { useResortName } from "../components/ResortNameProvider";
 // src/pages/Login.jsx
 // Staff login with quick role access — design matches the resort mockup.
 import { useState } from "react";
@@ -93,6 +94,7 @@ const LOGIN_EMAIL_ALIASES = {
 };
 
 const Login = ({ setIsAuthenticated }) => {
+  const resortName = useResortName();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -202,7 +204,7 @@ const Login = ({ setIsAuthenticated }) => {
                 className="mx-auto text-amber-400 drop-shadow-[0_6px_14px_rgba(245,158,11,0.45)]"
               />
               <div className="mt-2.5 text-base font-black leading-tight tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)] sm:text-lg">
-                Maa BAGLAMUKHI RESORT
+                {resortName}
               </div>
               <div className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.3em] text-white/80">
                 Hotel Management System

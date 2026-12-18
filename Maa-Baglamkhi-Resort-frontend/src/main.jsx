@@ -1,7 +1,8 @@
+import { ResortNameProvider } from "./components/ResortNameProvider";
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 
 createRoot(document.getElementById('root')).render(
-  <App />
+  <ResortNameProvider><App /></ResortNameProvider>
 )

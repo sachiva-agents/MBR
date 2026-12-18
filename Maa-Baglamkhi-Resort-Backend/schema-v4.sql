@@ -1,5 +1,5 @@
 -- ============================================================
--- Maa Baglamukhi Resort — v4 Normalized Schema
+-- Resort — v4 Normalized Schema
 -- Auto-bootstrapping: CREATE TABLE IF NOT EXISTS everywhere
 -- ============================================================
 

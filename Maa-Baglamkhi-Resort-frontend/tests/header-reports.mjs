@@ -21,6 +21,7 @@ try {
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith("/api/")) return url.hostname === "127.0.0.1" ? route.continue() : route.abort();
+    if (url.pathname === "/api/settings/branding") return route.fulfill({json:{name:resort.name}});
     if (url.pathname === "/api/settings/resort-profile") {
       if (route.request().method() === "PUT") resort = route.request().postDataJSON();
       return route.fulfill({json:resort});
@@ -76,13 +77,14 @@ try {
   await page.getByLabel("Resort name").fill("Updated Resort");
   await page.getByRole("button",{name:"Save changes"}).click();
   await page.getByText(/Resort details saved/).waitFor();
+  await page.locator("header").getByText("Updated Resort",{exact:true}).waitFor();
   await page.reload();
   await page.locator('input[name="name"]').waitFor();
   assert.equal(await page.getByLabel("Resort name").inputValue(),"Updated Resort");
   await page.goto(server.resolvedUrls.local[0]+"invoice/42",{waitUntil:"domcontentloaded"});
   page.on("dialog", d=>{console.log(d.message());d.dismiss()});
   page.on("console",m=>{if(m.text().includes("PDF download failed"))console.log(m.text().slice(0,250))});
-  await page.getByText("Updated Resort",{exact:true}).waitFor();
+  await page.locator(".invoice-a4-sheet").getByText("Updated Resort",{exact:true}).waitFor();
   assert((await page.locator(".invoice-a4-sheet").innerText()).includes(resort.gstin));
   const [pdf] = await Promise.all([page.waitForEvent("download",{timeout:16000}),page.getByText("Download PDF").first().click()]);
   assert.equal(pdf.suggestedFilename(),"Tax_Invoice_QA_42.pdf");

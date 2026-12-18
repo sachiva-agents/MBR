@@ -1,3 +1,4 @@
+import { useResortName } from "../components/ResortNameProvider";
 import { useState, useEffect, useRef } from "react";
 import { FaFileAlt, FaPrint, FaRedo, FaStop, FaSync, FaTimes } from "react-icons/fa";
 import PrintService from "../services/printService";
@@ -131,7 +132,8 @@ function PrintManagement() {
   const [reprintModal, setReprintModal] = useState(false);
   const [testPrintModal, setTestPrintModal] = useState(false);
   const [reprintForm, setReprintForm] = useState({ printType: "gst_invoice", invoiceNo: "", kotNo: "" });
-  const [testForm, setTestForm] = useState({ printerKey: "A4_PRINTER", message: "Test Print - Maa Baglamukhi Resort" });
+  const resortName = useResortName();
+  const [testForm, setTestForm] = useState({ printerKey: "A4_PRINTER", message: null });
   const [toasts, setToasts] = useState([]);
   const toastIdRef = useRef(0);
 
@@ -207,7 +209,7 @@ function PrintManagement() {
 
   const handleTestPrint = async () => {
     try {
-      const result = await PrintService.testPrint(testForm.printerKey, testForm.message);
+      const result = await PrintService.testPrint(testForm.printerKey, testForm.message ?? undefined);
       if (result.success) {
         pushToast("Test print sent successfully");
         setTestPrintModal(false);
@@ -533,7 +535,7 @@ function PrintManagement() {
         <div>
           <FieldLabel>Test Message</FieldLabel>
           <FieldInput
-            value={testForm.message}
+            value={testForm.message ?? `Test Print - ${resortName}`}
             onChange={(e) => setTestForm({ ...testForm, message: e.target.value })}
           />
         </div>

@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * WhatsApp Invoice Controller
  *
@@ -154,12 +155,13 @@ exports.sendInvoiceWhatsApp = async (req, res) => {
       const bookingTypeMap = { "walk-in": "Walk-in", via: "Via", online: "Online" };
       const bookingTypeStr = bookingTypeMap[rawBookingType.trim().toLowerCase()] || rawBookingType || "Walk-in";
 
+      const resort = await resortProfiles.invoiceProfile();
       const message =
-        `🏨 *MAA BAGLAMUKHI RESORT*\n` +
-        `📍 Nalkheda\n\n` +
+        `🏨 *${resort.name}*\n` +
+        `📍 ${resort.address}\n\n` +
         `✅ *BOOKING CONFIRMED*\n\n` +
         `Dear *${guestName}*,\n` +
-        `Thank you for choosing Maa Baglamukhi Resort. Your booking has been confirmed.\n\n` +
+        `Thank you for choosing ${resort.name}. Your booking has been confirmed.\n\n` +
         `📋 *Booking Details:*\n` +
         `• Booking No: *${bookingNo}*\n` +
         `• Guest Name: ${guestName}\n` +
@@ -186,8 +188,8 @@ exports.sendInvoiceWhatsApp = async (req, res) => {
         `• Balance (if any) to be paid at check-in.\n\n` +
         `For any queries, please contact us.\n\n` +
         `Warm regards,\n` +
-        `*Maa Baglamukhi Resort*\n` +
-        `📞 Nalkheda`;
+        `*${resort.name}*\n` +
+        `📞 ${resort.phone}`;
 
       const adminMessage =
         `✅ *New Booking Confirmed*\n\n` +

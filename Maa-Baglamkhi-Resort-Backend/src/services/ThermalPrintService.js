@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * ThermalPrintService — ESC/POS thermal printer integration.
  *
@@ -95,7 +96,7 @@ const round2 = (value) => Number((Number(value || 0)).toFixed(2));
  * a simple payment receipt (fallback when no items provided).
  */
 const buildPaymentReceipt = (data) => {
-  const hotelName = data.hotelName || "Maa Baglamukhi Resort";
+  const hotelName = data.hotelName || "";
   const receiptNo = data.receiptNo || data.printNo || data.invoiceNo || "";
   const guestName = data.guestName || data.customerName || "";
   const phone = data.phone || "";
@@ -211,7 +212,7 @@ const buildPaymentReceipt = (data) => {
  * Build a KOT (Kitchen Order Ticket) receipt as text lines.
  */
 const buildKOTReceipt = (data) => {
-  const hotelName = data.hotelName || "Maa Baglamukhi Resort";
+  const hotelName = data.hotelName || "";
   const kotNo = data.kotNo || "";
   const orderNo = data.orderNo || "";
   const tableNo = data.tableNumber || data.table || "";
@@ -292,9 +293,9 @@ const buildKOTReceipt = (data) => {
  */
 const printKOT = async (data, printerKey = "KITCHEN_PRINTER") => {
   const printer = PrintConfig.getPrinter(printerKey);
-  const receiptText = buildKOTReceipt(data);
-
   try {
+    const hotelName = data.hotelName || await resortProfiles.displayName();
+    const receiptText = buildKOTReceipt({ ...data, hotelName });
     // FIX: this used to branch on printer.type ("inkjet"/"a4"/"a5"/"laser")
     // and, for page-based types, generate an A5-size PDF via
     // generateInkjetKOTPdf(). In this deployment the physical kitchen
@@ -342,8 +343,8 @@ const printKOT = async (data, printerKey = "KITCHEN_PRINTER") => {
 const printReceipt = async (printType, data, printerKey = "THERMAL_PRINTER") => {
   const printer = PrintConfig.getPrinter(printerKey);
   try {
-    const profile = await require("../models/ResortProfilesModel").forPrint();
-    const receiptText = buildPaymentReceipt({ ...data, hotelName: profile.name });
+    const hotelName = data.hotelName || await resortProfiles.displayName();
+    const receiptText = buildPaymentReceipt({ ...data, hotelName });
     const pdfResult = await generateThermalPdfFromText(receiptText);
     // FIX (blank space): same fix as printKOT — force the roll paper form.
     const printResult = await printPdfToPrinter(pdfResult.filePath, printer.name, THERMAL_PAPER_SIZE);

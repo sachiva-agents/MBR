@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 const stay = require("../utils/stayBalance");
 const crypto = require("crypto");
 const db = require("../config/db");
@@ -42,7 +43,8 @@ const fireWhatsAppInvoice = async (bookingId) => {
     const fileUrl = `${publicBase}/uploads/invoices/${pdf.fileName}`;
     const filePath = pdf.filePath;
     const guestName = invoice.customerName || "Valued Guest";
-    const message = `Dear ${guestName},\n\nThank you for staying at Maa Baglamukhi Resort.\n\nYour invoice ${invoice.invoiceNo || ""} is attached.\nTotal: ₹${invoice.totalAmount?.toFixed(2) || "0.00"}\n\nRegards,\nMaa Baglamukhi Resort`;
+    const resort = await resortProfiles.invoiceProfile();
+    const message = `Dear ${guestName},\n\nThank you for staying at ${resort.name}.\n\nYour invoice ${invoice.invoiceNo || ""} is attached.\nTotal: ₹${invoice.totalAmount?.toFixed(2) || "0.00"}\n\nRegards,\n${resort.name}`;
     const customer = WhatsAppService.normalizePhoneNumber(invoice.phone);
     if (customer) {
       await WhatsAppService.sendWhatsAppMessage({
@@ -913,12 +915,13 @@ exports.createGuest = async (req, res) => {
           const bookingTypeMap = { "walk-in": "Walk-in", via: "Via", online: "Online" };
           const bookingTypeStr = bookingTypeMap[rawBookingType.trim().toLowerCase()] || rawBookingType || "Walk-in";
 
+          const resort = await resortProfiles.invoiceProfile();
           const customerMessage =
-            `🏨 *MAA BAGLAMUKHI RESORT*\n` +
-            `📍 Nalkheda\n\n` +
+            `🏨 *${resort.name}*\n` +
+            `📍 ${resort.address}\n\n` +
             `✅ *BOOKING CONFIRMED*\n\n` +
             `Dear *${guestName}*,\n` +
-            `Thank you for choosing Maa Baglamukhi Resort. Your booking has been confirmed.\n\n` +
+            `Thank you for choosing ${resort.name}. Your booking has been confirmed.\n\n` +
             `📋 *Booking Details:*\n` +
             `• Booking No: *${bookingNo}*\n` +
             `• Booking Date: *${bookingDate}*\n` +
@@ -943,8 +946,8 @@ exports.createGuest = async (req, res) => {
             `• Balance (if any) to be paid at check-in.\n\n` +
             `For any queries, please contact us.\n\n` +
             `Warm regards,\n` +
-            `*Maa Baglamukhi Resort*\n` +
-            `📞 Nalkheda`;
+            `*${resort.name}*\n` +
+            `📞 ${resort.phone}`;
 
           const adminMessage =
             `✅ *New Booking Confirmed*\n\n` +

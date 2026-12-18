@@ -10,7 +10,6 @@ const PAY_FIELDS = [
 ];
 
 const TEXT_FIELDS = [
-  { key: "businessName", label: "Business name" },
   { key: "businessContact", label: "Business contact" },
   { key: "adminWhatsappNumber", label: "Admin WhatsApp number" },
   { key: "adminWhatsappUsername", label: "Admin WhatsApp username" },

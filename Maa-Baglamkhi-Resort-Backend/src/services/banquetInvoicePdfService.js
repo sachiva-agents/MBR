@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * Banquet Invoice PDF Service
  *
@@ -82,6 +83,7 @@ const round2 = (value) => Number((Number(value || 0)).toFixed(2));
  * @returns {Promise<{filePath: string, fileName: string, invoiceNo: string}>}
  */
 const generateBanquetInvoicePdf = async (booking) => {
+  const hotelName = await resortProfiles.displayName();
   ensureOutputDir();
 
   const safeId = String(booking.bookingId || booking.id || booking.customerId || "unknown");
@@ -173,7 +175,7 @@ const generateBanquetInvoicePdf = async (booking) => {
     doc.fillColor(WHITE)
       .font("Helvetica-Bold")
       .fontSize(22)
-      .text("Maa Baglamukhi Resort", 120, 22, { width: 340 });
+      .text(hotelName, 120, 22, { width: 340 });
 
     doc.font("Helvetica")
       .fontSize(10)
@@ -384,7 +386,7 @@ const generateBanquetInvoicePdf = async (booking) => {
     doc.font("Helvetica-Bold")
       .fontSize(11)
       .fillColor(TEAL)
-      .text("Thank you for choosing Maa Baglamukhi Resort!", 48, footerY + 10, {
+      .text(`Thank you for choosing ${hotelName}!`, 48, footerY + 10, {
         width: tableW,
         align: "center",
       });

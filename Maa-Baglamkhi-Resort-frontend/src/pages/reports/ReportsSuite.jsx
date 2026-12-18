@@ -1,3 +1,4 @@
+import { useResortName } from "../../components/ResortNameProvider";
 import { downloadCsv } from "../../utils/reportCsv";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -181,6 +182,7 @@ function renderCell(value, col) {
 // Clean-print-only view, portalled to #reports-print-root so the app chrome never lands on paper.
 // data.reports holds one report (single-report print) or the whole set (print-all).
 function PrintView({ data }) {
+  const resortName = useResortName();
   const { reports, from, to } = data;
   const subLine =
     reports.length === 1
@@ -189,7 +191,7 @@ function PrintView({ data }) {
   return (
     <div className="rp-document">
       <div className="rp-header">
-        <div className="rp-hotel">Maa Baglamkhi Resort</div>
+        <div className="rp-hotel">{resortName}</div>
         <div className="rp-sub">{subLine}</div>
         <div className="rp-period">Period: {from ? formatDay(from) : "start"} to {to ? formatDay(to) : "now"}</div>
       </div>

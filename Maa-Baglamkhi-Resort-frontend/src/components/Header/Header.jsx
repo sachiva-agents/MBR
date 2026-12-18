@@ -1,3 +1,4 @@
+import { useResortName } from "../ResortNameProvider";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -25,6 +26,7 @@ const Header = ({
   setSidebarOpen = () => {},
 }) => {
   const navigate = useNavigate();
+  const resortName = useResortName();
   const headerActionsRef = useRef(null);
   // HAG-36: refs to the two createPortal menu containers. They land on
   // document.body (outside headerActionsRef), so the outside-click detector
@@ -162,7 +164,7 @@ const Header = ({
                 never rendered here in the first place, so desktop layout is untouched. */}
 
             <div className="relative flex aspect-square h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-900 shadow-lg ring-1 ring-slate-900/10 sm:h-10 sm:w-10 sm:rounded-2xl md:h-12 md:w-12">
-              <span className="absolute text-xs font-bold text-white" aria-hidden="true">MB</span>
+              <span className="absolute text-xs font-bold text-white" aria-hidden="true">{resortName.split(/\s+/).slice(0,2).map(word => word[0]).join("").toUpperCase()}</span>
               <img
                 className="relative h-full w-full object-cover"
                 src="https://www.maabaglamukhinalkehda.com/assets/images/maa2.jpg"
@@ -172,7 +174,7 @@ const Header = ({
             </div>
             <div className="min-w-0 leading-tight">
               <h1 className="truncate text-[15px] font-bold text-slate-900 sm:text-lg md:text-xl lg:text-[19px] xl:text-[20px]">
-                Maa Baglamukhi Resort
+                {resortName}
               </h1>
             </div>
           </div>

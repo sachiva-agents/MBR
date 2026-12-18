@@ -83,7 +83,7 @@ const ALL_KNOWN_COLUMNS = [
   ["admin_whatsapp_number", "VARCHAR(30) DEFAULT NULL"],
   ["admin_whatsapp_username", "VARCHAR(80) DEFAULT NULL"],
   ["sms_enabled", "TINYINT(1) NOT NULL DEFAULT 0"],
-  ["business_name", "VARCHAR(120) DEFAULT 'Maa Baglamukhi Resort'"],
+  ["business_name", "VARCHAR(120) DEFAULT NULL"],
   ["business_contact", "VARCHAR(120) DEFAULT NULL"],
   ["present_pay", "DECIMAL(5,2) NOT NULL DEFAULT 100"],
   ["late_pay", "DECIMAL(5,2) NOT NULL DEFAULT 50"],

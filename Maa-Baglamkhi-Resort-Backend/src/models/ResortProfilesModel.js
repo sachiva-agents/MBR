@@ -52,6 +52,11 @@ class ResortProfiles {
     const [rows] = await this.pool.execute("SELECT * FROM \`resort_profiles\` ORDER BY \`created_at\` DESC", args)
     return rows
   }
+  async displayName() {
+    const [rows] = await this.pool.query("SELECT name FROM resort_profiles ORDER BY id LIMIT 1")
+    return rows[0]?.name?.trim() || ""
+  }
+
   async invoiceProfile() {
     const [rows] = await this.pool.query(`
       SELECT name, address_line1 AS address, address_line2 AS district,

@@ -1,3 +1,4 @@
+import { useResortName } from "../ResortNameProvider";
 import React from "react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -18,6 +19,7 @@ const inputClass =
   "w-full rounded-xl border border-[#E4E1D8] bg-white px-3 py-2 text-[15px] text-[#1C231F] outline-none placeholder:text-[#6B6F66] focus:ring-2 focus:ring-[#CFE7E2]";
 
 const PaymentSettingsManager = ({ rows, onSubmit, onUpdate, onDelete }) => {
+  const resortName = useResortName();
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -177,7 +179,7 @@ const PaymentSettingsManager = ({ rows, onSubmit, onUpdate, onDelete }) => {
             value={form.accountHolderName}
             onChange={handleChange}
             className={inputClass}
-            placeholder="Maa Baglamkhi Resort"
+            placeholder={resortName}
           />
         </label>
 

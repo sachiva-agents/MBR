@@ -13,6 +13,15 @@ const roleMiddleware = require("../middleware/roleMiddleware");
 
 const profiles = require("../models/ResortProfilesModel");
 
+// The sign-in screen only needs the public display name.
+router.get("/branding", async (_req, res) => {
+  try {
+    res.set("Cache-Control", "no-store").json({ name: await profiles.displayName() });
+  } catch {
+    res.status(500).json({ message: "Could not load the resort name." });
+  }
+});
+
 router.get("/resort-profile", authMiddleware, async (_req, res) => {
   try {
     res.set("Cache-Control", "no-store").json(await profiles.invoiceProfile() || {});

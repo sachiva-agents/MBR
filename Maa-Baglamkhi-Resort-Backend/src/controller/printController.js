@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * PrintController — HTTP API endpoints for the printing system.
  *
@@ -246,14 +247,16 @@ exports.getPrintTypes = async (req, res) => {
  */
 exports.testPrint = async (req, res) => {
   try {
-    const { printerKey, message = "Test Print - Maa Baglamukhi Resort" } = req.body;
+    const hotelName = await resortProfiles.displayName();
+    const { printerKey } = req.body;
+    const message = req.body.message || `Test Print - ${hotelName}`;
     const resolvedKey = printerKey || "A4_PRINTER";
     const printer = PrintConfig.getPrinter(resolvedKey);
 
     if (printer.type === "thermal") {
       // Generate a simple test receipt
       const receiptData = {
-        hotelName: "Maa Baglamukhi Resort",
+        hotelName,
         receiptNo: "TEST-" + Date.now(),
         date: new Date(),
         notes: message,

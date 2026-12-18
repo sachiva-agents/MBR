@@ -1,3 +1,4 @@
+import { useResortName } from "../ResortNameProvider";
 import { useContext } from "react";
 import { SessionContext, permittedSection } from "../ProtectedRoute";
 import { useMemo, useEffect, useState } from "react";
@@ -40,7 +41,6 @@ import useReadyOrdersCount from "../../hooks/useReadyOrdersCount";
 const HEADER_HEIGHT = 92;
 
 // Brand shown in the sidebar header. Adjust here if it should come from config/API later.
-const BRAND_NAME = "Maa Baglamukhi";
 
 const ROLE_LABEL_MAP = {
   admin: "Resort Admin",
@@ -104,7 +104,8 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
 
   const dashboardPath = getRoleHome(role);
   const roleLabel = ROLE_LABEL_MAP[role] || "Staff Member";
-  const brandInitial = BRAND_NAME.trim().charAt(0).toUpperCase();
+  const resortName = useResortName();
+  const brandInitial = resortName.trim().charAt(0).toUpperCase();
 
   const handleLogout = () => {
     localStorage.removeItem("token");
@@ -597,7 +598,7 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
               {showLabels ? (
                 <span className="min-w-0 flex-1 text-left">
                   <span className="block truncate text-base font-bold leading-tight text-white sm:text-lg lg:text-[15px]">
-                    {BRAND_NAME}
+                    {resortName}
                   </span>
                   <span className="block truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                     {roleLabel}

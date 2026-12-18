@@ -1,3 +1,4 @@
+import { useResortName } from "../components/ResortNameProvider";
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import API from "../api";
@@ -6,6 +7,7 @@ import API from "../api";
 const bgImage = "/bg.jpg";
 
 const Register = () => {
+  const resortName = useResortName();
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -74,7 +76,7 @@ const Register = () => {
       <div className="w-[90%] sm:w-[380px] p-6 sm:p-10 rounded-2xl bg-black/20 backdrop-blur-xl shadow-2xl border border-white/30">
         <div className="text-center mb-6 text-white">
           <div className="text-xl font-bold mb-2">LOGO</div>
-          <h1 className="text-2xl font-semibold">Maa Baglamukhi Resort</h1>
+          <h1 className="text-2xl font-semibold">{resortName}</h1>
           <p className="text-sm text-white/80 mt-1">Create account</p>
         </div>
 

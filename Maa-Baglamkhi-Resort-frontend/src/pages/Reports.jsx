@@ -1,3 +1,4 @@
+import { useResortName } from "../components/ResortNameProvider";
 import { downloadCsv } from "../utils/reportCsv";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -436,6 +437,7 @@ const SummaryPanel = ({ cards }) => (
 );
 
 const Reports = () => {
+  const resortName = useResortName();
   const [reportType, setReportType] = useState("room");
   const [query, setQuery] = useState("");
   const [summary, setSummary] = useState(null);
@@ -807,7 +809,7 @@ const Reports = () => {
 </head>
 <body>
   <h1>${reportLabel} Report</h1>
-  <div class="subtitle">MAA BAGLAMUKHI RESORT</div>
+  <div class="subtitle">${escapeCell(resortName)}</div>
   <div class="meta">Period: ${dateRangeText} | Generated: ${today} | Total Rows: ${rows.length}</div>
   <table>
     <thead>

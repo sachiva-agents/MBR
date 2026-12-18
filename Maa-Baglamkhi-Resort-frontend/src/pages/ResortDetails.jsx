@@ -40,6 +40,7 @@ export default function ResortDetails() {
       const { data } = await API.put(profilePath, { ...draft, stateCode });
       setSaved(data);
       setDraft(data);
+      window.dispatchEvent(new CustomEvent("resort-name-saved", { detail: data.name }));
       setNotice("Resort details saved. Invoices will use these details when opened.");
     } catch (err) {
       setError(err.response?.data?.message || "Unable to save. Your edits are still here.");

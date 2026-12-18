@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * KitchenPrintService — automatic kitchen order ticket (KOT) printing.
  *
@@ -51,7 +52,7 @@ const autoPrintKOT = async (orderData) => {
     orderType: entityType === "Room" ? "Room Service" : "Dine-In",
     items: Array.isArray(items) ? items : [],
     specialInstructions: orderData.specialInstructions || [],
-    hotelName: orderData.hotelName || "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     printedBy: orderData.printedBy || "System",
   };
 
@@ -95,7 +96,7 @@ const immediatePrintKOT = async (orderData) => {
     orderType: entityType === "Room" ? "Room Service" : "Dine-In",
     items: Array.isArray(items) ? items : [],
     specialInstructions: orderData.specialInstructions || [],
-    hotelName: orderData.hotelName || "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     printedBy: orderData.printedBy || "System",
   };
 
@@ -151,7 +152,7 @@ const printKOT = async (orderData, printerKey = "KITCHEN_PRINTER") => {
     orderType: entityType === "Room" ? "Room Service" : "Dine-In",
     items: Array.isArray(items) ? items : [],
     specialInstructions: orderData.specialInstructions || [],
-    hotelName: orderData.hotelName || "Maa Baglamukhi Resort",
+    hotelName: await resortProfiles.displayName(),
     printedBy: orderData.printedBy || waiterName || "System",
   };
 
@@ -188,7 +189,7 @@ const reprintKOT = async (kotNo, printedBy) => {
       orderType: metadata.entityType === "Room" ? "Room Service" : "Dine-In",
       items: metadata.items || [],
       specialInstructions: metadata.specialInstructions || [],
-      hotelName: "Maa Baglamukhi Resort",
+      hotelName: await resortProfiles.displayName(),
       printedBy: printedBy || lastPrint.printed_by || "System",
     };
 

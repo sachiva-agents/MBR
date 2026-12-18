@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * WhatsApp Service — Wasend / Sachiva Integration
  *
@@ -871,19 +872,20 @@ const sendInvoiceNotifications = async (invoice, attachment, options = {}) => {
     `• Status: *${invStatus}*`
   );
 
+  const resort = await resortProfiles.invoiceProfile();
   const customerMessage =
     options.customerMessage ||
-    `🏨 *MAA BAGLAMUKHI RESORT*\n` +
-      `📍 Nalkheda\n\n` +
+    `🏨 *${resort.name}*\n` +
+      `📍 ${resort.address}\n\n` +
       `🧾 *INVOICE ${invoiceNo}*\n\n` +
       `Dear *${guestName}*,\n` +
-      `Thank you for staying at Maa Baglamukhi Resort. Here is your invoice.\n\n` +
+      `Thank you for staying at ${resort.name}. Here is your invoice.\n\n` +
       `${stayLines.join("\n")}\n\n` +
       `📌 *Important Notes:*\n` +
       `• Balance (if any) to be paid at the counter.\n` +
       `• Please carry a valid ID proof at the time of check-in.\n` +
       `• For any queries, please contact us.\n\n` +
-      `Warm regards,\n*Maa Baglamukhi Resort*\n📞 Nalkheda` +
+      `Warm regards,\n*${resort.name}*\n📞 ${resort.phone}` +
       invoiceLink;
 
   const adminMessage =
@@ -962,9 +964,10 @@ const sendBookingConfirmation = async (booking, options = {}) => {
 
   const detailsBlock = buildBookingDetailsBlock(booking);
 
+  const resort = await resortProfiles.invoiceProfile();
   const customerMessage =
     options.customerMessage ||
-    `Dear ${guestName},\n\nThank you for choosing Maa Baglamukhi Resort!\n\nYour booking has been confirmed. Here are your booking details:\n\n${detailsBlock}\n\nWe look forward to welcoming you!\n\nFor any queries, please contact us.\n\nRegards,\nMaa Baglamukhi Resort`;
+    `Dear ${guestName},\n\nThank you for choosing ${resort.name}!\n\nYour booking has been confirmed. Here are your booking details:\n\n${detailsBlock}\n\nWe look forward to welcoming you!\n\nFor any queries, please contact us.\n\nRegards,\n${resort.name}`;
 
   const adminMessage =
     options.adminMessage ||
@@ -1011,9 +1014,10 @@ const sendBookingCancellation = async (booking, options = {}) => {
     ? `\n• Refund Amount: ₹${refundAmount.toFixed(2)}`
     : "";
 
+  const resort = await resortProfiles.invoiceProfile();
   const customerMessage =
     options.customerMessage ||
-    `🏨 *MAA BAGLAMUKHI RESORT*\n📍 Nalkheda\n\n` +
+    `🏨 *${resort.name}*\n📍 ${resort.address}\n\n` +
     `❌ *BOOKING CANCELLED*\n\n` +
     `Dear *${guestName}*,\n\n` +
     `We regret to inform you that your booking has been cancelled.\n\n` +
@@ -1023,7 +1027,7 @@ const sendBookingCancellation = async (booking, options = {}) => {
     `${reasonLine}\n` +
     `${refundLine}\n\n` +
     `For any queries regarding the cancellation or refund, please contact us.\n\n` +
-    `Regards,\n*Maa Baglamukhi Resort*\n📞 Nalkheda`;
+    `Regards,\n*${resort.name}*\n📞 ${resort.phone}`;
 
   const adminMessage =
     options.adminMessage ||

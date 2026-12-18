@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * ─────────────────────────────────────────────────────────────────────────────
- *  MBR — Maa Baglamukhi Resort · full data reset (portable, any PC)
+ *  MBR — Resort · full data reset (portable, any PC)
  *
  *  Usage (from the backend folder, where the app is installed):
  *

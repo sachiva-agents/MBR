@@ -1,3 +1,4 @@
+import { useResortName } from "../components/ResortNameProvider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { localDate } from "../utils/localDate";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -577,6 +578,7 @@ const AccountsModuleCard = ({
 };
 
 const Accounts = () => {
+  const resortName = useResortName();
   const location = useLocation();
   const navigate = useNavigate();
   const [activeAccountsModule, setActiveAccountsModule] = useState("petty-cash");
@@ -1555,7 +1557,7 @@ const Accounts = () => {
         ` : ''}
 
         <div class="footer">
-          Maa Baglamkhi Resort — Customer Statement &middot; Printed ${now}
+          ${escapeHtml(resortName)} — Customer Statement &middot; Printed ${now}
         </div>
 
         <div class="no-print">

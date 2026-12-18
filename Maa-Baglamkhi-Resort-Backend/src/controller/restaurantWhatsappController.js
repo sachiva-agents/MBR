@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * WhatsApp Restaurant Invoice Controller
  *
@@ -168,9 +169,10 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
     const isPaid = String(paymentStatus).toLowerCase() === "paid";
     const remainingAmount = isPaid ? 0 : round2(invoiceForPdf.total);
 
+    const resort = await resortProfiles.invoiceProfile();
     const defaultCustomerMessage =
       `Dear ${invoiceForPdf.customerName},\n\n` +
-      `Thank you for dining at Maa Baglamukhi Resort.\n\n` +
+      `Thank you for dining at ${resort.name}.\n\n` +
       `📋 RESTAURANT INVOICE #${pdfResult.invoiceNo}\n` +
       `─────────────────────────────\n` +
       `${entityLabel}: ${invoiceForPdf.tableNumber}\n` +
@@ -189,7 +191,7 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
       `Payment Status: ${isPaid ? "✅ PAID" : "⏳ PENDING"}\n` +
       `${isPaid ? "" : `Remaining Amount: ₹ ${formatINR(remainingAmount)}\n`}` +
       `\nPlease find the invoice attached.\n\n` +
-      `Regards,\nMaa Baglamukhi Resort`;
+      `Regards,\n${resort.name}`;
 
     const customerMessage = req.body?.customerMessage || defaultCustomerMessage;
 

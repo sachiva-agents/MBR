@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 /**
  * Banquet WhatsApp Invoice Controller
  *
@@ -227,9 +228,10 @@ exports.sendBanquetInvoiceWhatsApp = async (req, res) => {
     const eventLabel = bookingRow.event_title || bookingRow.event_type || "Banquet Event";
     const totalFormatted = formatINR(grandTotal);
 
+    const resort = await resortProfiles.invoiceProfile();
     const defaultCustomerMessage =
       `Dear ${guestName},\n\n` +
-      `Thank you for choosing Maa Baglamukhi Resort for your event.\n\n` +
+      `Thank you for choosing ${resort.name} for your event.\n\n` +
       `Here is your banquet invoice #${invoicePayload.invoiceNo}.\n` +
       `Event: ${eventLabel}\n` +
       `Hall: ${hallName}\n` +
@@ -239,7 +241,7 @@ exports.sendBanquetInvoiceWhatsApp = async (req, res) => {
       `Total Amount: ${INR} ${totalFormatted}\n` +
       `Payment Status: ${invoicePayload.paymentStatus || "Pending"}\n\n` +
       `Please find the invoice attached.\n\n` +
-      `Regards,\nMaa Baglamukhi Resort`;
+      `Regards,\n${resort.name}`;
 
     const defaultAdminMessage =
       `New banquet invoice generated — #${invoicePayload.invoiceNo}.\n` +

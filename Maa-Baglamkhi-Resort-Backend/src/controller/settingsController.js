@@ -1,3 +1,4 @@
+const resortProfiles = require("../models/ResortProfilesModel");
 const db = require("../config/db");
 const dynamicSettings = require("../services/dynamicSettings");
 
@@ -6,7 +7,7 @@ const DEFAULT_SETTINGS = {
   adminWhatsappNumber: "",
   adminWhatsappUsername: "ankit",
   smsEnabled: false,
-  businessName: "Maa Baglamukhi Resort",
+  businessName: "",
   businessContact: "",
   // Pay as a % of the full daily wage, per attendance status.
   presentPay: 100,
@@ -31,7 +32,7 @@ const MIGRATED_COLUMNS = [
   ["admin_whatsapp_number", "VARCHAR(30) NULL"],
   ["admin_whatsapp_username", "VARCHAR(80) NULL"],
   ["sms_enabled", "TINYINT(1) NOT NULL DEFAULT 0"],
-  ["business_name", "VARCHAR(120) DEFAULT 'Maa Baglamukhi Resort'"],
+  ["business_name", "VARCHAR(120) DEFAULT NULL"],
   ["business_contact", "VARCHAR(120) NULL"],
   ...PAY_COLUMNS,
 ];
@@ -48,7 +49,7 @@ const ensureSettingsRow = async () => {
       admin_whatsapp_number VARCHAR(30) DEFAULT NULL,
       admin_whatsapp_username VARCHAR(80) DEFAULT NULL,
       sms_enabled TINYINT(1) NOT NULL DEFAULT 0,
-      business_name VARCHAR(120) DEFAULT 'Maa Baglamukhi Resort',
+      business_name VARCHAR(120) DEFAULT NULL,
       business_contact VARCHAR(120) DEFAULT NULL,
       present_pay DECIMAL(5,2) NOT NULL DEFAULT 100,
       late_pay DECIMAL(5,2) NOT NULL DEFAULT 50,
@@ -123,10 +124,7 @@ const getSettings = async () => {
       process.env.WASACHIVA_USERNAME ||
       "ankit",
     smsEnabled: Number(row.sms_enabled) === 1,
-    businessName:
-      row.business_name ||
-      process.env.BUSINESS_NAME ||
-      "Maa Baglamukhi Resort",
+    businessName: await resortProfiles.displayName(),
     businessContact:
       row.business_contact ||
       process.env.BUSINESS_CONTACT ||
@@ -160,7 +158,6 @@ const updateSettings = async (patch = {}) => {
     adminWhatsappNumber: "admin_whatsapp_number",
     adminWhatsappUsername: "admin_whatsapp_username",
     smsEnabled: "sms_enabled",
-    businessName: "business_name",
     businessContact: "business_contact",
     presentPay: "present_pay",
     latePay: "late_pay",
@@ -303,7 +300,6 @@ exports.updateSettings = async (req, res) => {
       "adminWhatsappNumber",
       "adminWhatsappUsername",
       "smsEnabled",
-      "businessName",
       "businessContact",
       ...PAY_KEYS,
       // HAG-23 connector fields.
