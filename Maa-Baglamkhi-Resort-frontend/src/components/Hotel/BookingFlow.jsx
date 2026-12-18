@@ -1,3 +1,4 @@
+import { useResortProfile, printableProfile } from "../../utils/resortProfile";
 import { downloadCsv } from "../../utils/reportCsv";
 // src/components/Hotel/BookingFlow.jsx
 //
@@ -413,15 +414,6 @@ const idProofLabel = (value, emptyFallback = "-") => {
 
 // ── Hotel resort constants (used by all invoice renders) ────────────────
 // These match the reference "Tax Invoice" exactly.
-const RESORT_NAME_INVOICE = "MAA BAGLAMUKHI RESORT";
-const RESORT_ADDRESS_LINE_1 = "Maa Baglamukhi Mandir Raod, Nalkheda";
-const RESORT_ADDRESS_LINE_2 = "Agar Malwa, 465445";
-const RESORT_PHONE_INVOICE = "9522238777, 9522239777";
-const RESORT_EMAIL_INVOICE = "maabaglamukhiresort@gmail.com";
-const RESORT_GSTIN_INVOICE = "23AVDPR2928J1ZG";
-const RESORT_STATE_CODE_INVOICE = "Madhya Pradesh (23)";
-const RESORT_STATE_SHORT_INVOICE = "23";
-const RESORT_WEBSITE = "www.maabaglamukhiresort.com";
 
 const buildUploadUrl = (value) => {
   const raw = String(value || "").trim();
@@ -1236,6 +1228,7 @@ const DocumentUploadModal = ({ booking, onClose }) => {
 };
 
 const InvoiceModal = ({
+  resort,
   booking,
   roomChargesTotal = 0,
   folioCharges = [],
@@ -1587,7 +1580,7 @@ const InvoiceModal = ({
       size="max-w-[900px]"
       onClose={onClose}
     >
-      {loading ? (
+      {!resort ? <p role="status">Resort details unavailable. Reload before printing.</p> : loading ? (
         <div className="py-16 text-center text-slate-400">
           Preparing invoice...
         </div>
@@ -1641,23 +1634,23 @@ const InvoiceModal = ({
                   ❀
                 </span>
                 <span className="text-[13px] font-extrabold tracking-wide">
-                  {RESORT_NAME_INVOICE}
+                  {resort.name}
                 </span>
               </div>
               <div className="text-[9px] leading-snug">
-                {RESORT_ADDRESS_LINE_1}
+                {resort.address}
               </div>
               <div className="text-[9px] leading-snug">
-                District: {RESORT_ADDRESS_LINE_2}
+                {resort.district}
               </div>
               <div className="text-[9px] leading-snug">
-                Ph: {RESORT_PHONE_INVOICE}
+                Ph: {resort.phone}
               </div>
               <div className="text-[9px] leading-snug">
-                {RESORT_EMAIL_INVOICE} | {RESORT_WEBSITE}
+                {resort.email} | {resort.website}
               </div>
               <div className="text-[9px] font-extrabold leading-snug">
-                GSTN: {RESORT_GSTIN_INVOICE}
+                GSTN: {resort.gstin}
               </div>
             </div>
 
@@ -1990,7 +1983,7 @@ const InvoiceModal = ({
             <div className="relative h-[92px] border-t border-black px-3 py-2">
               {/* For Resort - TOP LEFT */}
               <div className="absolute left-3 top-2 text-[10px] font-extrabold">
-                For {RESORT_NAME_INVOICE}
+                For {resort.name}
               </div>
 
               {/* Guest Signature - TOP RIGHT */}
@@ -2396,6 +2389,7 @@ function loadBookingPageData(path) {
 }
 
 const BookingFlow = () => {
+  const { resort: profile, error: profileError } = useResortProfile();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -4240,6 +4234,7 @@ const BookingFlow = () => {
   // so the downloaded file is pixel-identical to the printed sheet instead
   // of a separate, divergent layout.
   const buildHotelInvoiceDocument = () => {
+    const resort = printableProfile(profile);
     const d = bookingDetail || {};
     const b = selectedBooking || {};
 
@@ -4456,7 +4451,7 @@ const BookingFlow = () => {
     return `
       <html>
       <head>
-        <title>${invoiceNo} - ${RESORT_NAME_INVOICE}</title>
+        <title>${invoiceNo} - ${resort.name}</title>
         <style>
           @page { size: A4; margin: 6mm; }
           html, body {
@@ -4830,13 +4825,13 @@ const BookingFlow = () => {
 
           <div class="resort-block">
             <div>
-              <span class="leaf">❀</span><span class="name">MAA BAGLAMUKHI RESORT</span>
+              <span class="leaf">❀</span><span class="name">${resort.name}</span>
             </div>
-            <div class="sub">${RESORT_ADDRESS_LINE_1}</div>
-            <div class="sub">District: ${RESORT_ADDRESS_LINE_2}</div>
-            <div class="sub">Ph: ${RESORT_PHONE_INVOICE}</div>
-            <div class="sub">${RESORT_EMAIL_INVOICE} | ${RESORT_WEBSITE}</div>
-            <div class="gst">GSTN: ${RESORT_GSTIN_INVOICE}</div>
+            <div class="sub">${resort.address}</div>
+            <div class="sub">${resort.district}</div>
+            <div class="sub">Ph: ${resort.phone}</div>
+            <div class="sub">${resort.email} | ${resort.website}</div>
+            <div class="gst">GSTN: ${resort.gstin}</div>
           </div>
 
           <div class="divider"></div>
@@ -4952,7 +4947,7 @@ const BookingFlow = () => {
   <div class="sig-row">
 
     <div class="for">
-      For ${RESORT_NAME_INVOICE}
+      For ${resort.name}
     </div>
 
     <div class="sig-line-block authorized">
@@ -4982,6 +4977,7 @@ const BookingFlow = () => {
   // "Print Invoice" button: render the shared document in a fresh A4 window
   // and print it — the EXACT same markup the PDF download captures.
   const handlePrintInvoiceDirect = () => {
+    if (!profile) return alert(profileError || "Loading resort details. Please retry.");
     const html = buildHotelInvoiceDocument();
     const win = window.open("", "_blank", "width=900,height=1100");
     if (!win) return;
@@ -5005,6 +5001,7 @@ const BookingFlow = () => {
   // sheet (both render buildHotelInvoiceDocument).
   const handleDownloadHotelInvoicePdf = async () => {
     if (hotelPdfBusy) return;
+    if (!profile) return alert(profileError || "Loading resort details. Please retry.");
     setHotelPdfBusy(true);
     let iframe = null;
     try {
@@ -6546,6 +6543,7 @@ const BookingFlow = () => {
 
         {showInvoiceModal && (
           <InvoiceModal
+            resort={profile}
             booking={{ ...b, totalAmount: updatedTotalAmount }}
             roomChargesTotal={roomChargesTotal}
             folioCharges={folioCharges}

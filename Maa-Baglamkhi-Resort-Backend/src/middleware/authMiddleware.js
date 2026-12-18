@@ -16,6 +16,7 @@ function checkAccess(req, user, grants) {
   const mod = modules[resource] || resource;
   const path = req.path;
   const read = ["GET","HEAD"].includes(req.method);
+  if (resource === "settings" && read && path === "/resort-profile") return true;
   if (mod === "attendance" && /^\/(me|mark-own)(\/|$)/.test(path)) return true;
   if (resource === "users" && (/^\/me(\/|$)/.test(path) || path === "/change-password")) return true;
   if (user.role === "admin") return true;

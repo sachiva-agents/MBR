@@ -341,9 +341,9 @@ const printKOT = async (data, printerKey = "KITCHEN_PRINTER") => {
  */
 const printReceipt = async (printType, data, printerKey = "THERMAL_PRINTER") => {
   const printer = PrintConfig.getPrinter(printerKey);
-  const receiptText = buildPaymentReceipt(data);
-
   try {
+    const profile = await require("../models/ResortProfilesModel").forPrint();
+    const receiptText = buildPaymentReceipt({ ...data, hotelName: profile.name });
     const pdfResult = await generateThermalPdfFromText(receiptText);
     // FIX (blank space): same fix as printKOT — force the roll paper form.
     const printResult = await printPdfToPrinter(pdfResult.filePath, printer.name, THERMAL_PAPER_SIZE);

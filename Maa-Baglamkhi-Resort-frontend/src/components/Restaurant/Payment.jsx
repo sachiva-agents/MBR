@@ -1,3 +1,4 @@
+import { useResortProfile } from "../../utils/resortProfile";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -39,10 +40,6 @@ import WhatsAppInvoiceModal from "./WhatsAppInvoiceModal";
    =========================================================================== */
 
 // ─── Resort statutory / registration details (from client reference invoice) ──
-const RESORT_NAME = "MAA BAGLAMUKHI RESORT";
-const RESORT_ADDRESS_LINE1 = "Maa Baglamukhi mandir road  Near iocl petrol pump Nalkheda, District: Agar Malwa 465445";
-const RESORT_PHONE = "9522238777, 9522239777";
-const RESORT_GSTIN = "23AVDPR2928J1ZG";
 const RESORT_FSSAI_NO = "11420995000031";
 const RESORT_SLOGAN = "आपका विश्वास ही हमारी पूंजी है";
 
@@ -164,6 +161,7 @@ const escapeReceiptHtml = (value) =>
     .replace(/'/g, "&#39;");
 
 const buildReceiptHtml = ({
+  resort,
   invoice,
   entityType,
   customerName,
@@ -497,10 +495,10 @@ const buildReceiptHtml = ({
       <body>
         <div id="receiptRoot">
         <div class="brand">
-          <h1>${escapeReceiptHtml(RESORT_NAME)}</h1>
+          <h1>${escapeReceiptHtml(resort.name)}</h1>
           <div class="sub">Restaurant &amp; POS Billing</div>
-          <div class="sub">${escapeReceiptHtml(RESORT_ADDRESS_LINE1)}</div>
-          <div class="sub">Ph: ${escapeReceiptHtml(RESORT_PHONE)}</div>
+          <div class="sub">${escapeReceiptHtml([resort.address, resort.district].join(", "))}</div>
+          <div class="sub">Ph: ${escapeReceiptHtml(resort.phone)}</div>
           <div class="slogan">${escapeReceiptHtml(RESORT_SLOGAN)}</div>
         </div>
 
@@ -651,13 +649,13 @@ const buildReceiptHtml = ({
         }
 
         <div class="separator"></div>
-        <div class="legal-row">GSTN ${escapeReceiptHtml(RESORT_GSTIN)}</div>
+        <div class="legal-row">GSTN ${escapeReceiptHtml(resort.gstin)}</div>
         <div class="legal-row">FSSAI NO. ${escapeReceiptHtml(RESORT_FSSAI_NO)}</div>
 
         <div class="separator"></div>
         <div class="footer">
           <div class="footer-note">Thank you. Visit again.</div>
-          <div class="footer-note">Powered by Maa Baglamukhi Resort POS</div>
+          <div class="footer-note">Powered by ${escapeReceiptHtml(resort.name)} POS</div>
         </div>
         </div>
         <script>
@@ -851,6 +849,7 @@ const Payment = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [selectedItemIndex] = useState(0);
+  const { resort, error: profileError } = useResortProfile();
   const [invoice, setInvoice] = useState(() => externalInvoice || routeInvoice || readStoredInvoice());
   const [invoiceCards, setInvoiceCards] = useState([]);
   const [loadingCards, setLoadingCards] = useState(false);
@@ -1544,7 +1543,9 @@ const recalculateInvoiceTotals = (items) => {
           ? `TMP-${String(invoiceToPrint.tokenId)}`
           : null;
 
+    if (!resort) return alert(profileError || "Loading resort details. Please retry printing.");
     const printHTML = buildReceiptHtml({
+      resort,
       invoice: {
         ...invoiceToPrint,
         table: resolvedTableNo,

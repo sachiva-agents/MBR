@@ -50,11 +50,7 @@ const THEME = {
   white: "#FFFFFF",
 };
 
-// ─── Fixed resort details ──────────────────────────────────────────────────
-const RESORT = {
-  addressLine: "Maa Baglamukhi mandir road Nalkheda, District: Agar Malwa 465445",
-  gstin: "23AVDPR2928J1ZG",
-};
+const profiles = require("../models/ResortProfilesModel");
 
 const INR = "₹";
 
@@ -110,6 +106,7 @@ const drawRoundedRect = (doc, x, y, w, h, radius, fillColor, strokeColor) => {
 
 // ─── PDF builder ─────────────────────────────────────────────────────────────
 const generateRestaurantInvoicePdf = async (bill) => {
+  const RESORT = await profiles.forPrint();
   ensureOutputDir();
 
   const billId = Number(bill.id || bill.billId || 0);
@@ -173,7 +170,7 @@ const generateRestaurantInvoicePdf = async (bill) => {
     doc.fillColor(THEME.white)
       .font("Helvetica-Bold")
       .fontSize(22)
-      .text("Maa Baglamukhi Resort", 116, 28, { width: PAGE.width - 280 });
+      .text(RESORT.name, 116, 28, { width: PAGE.width - 280 });
 
     doc.font("Helvetica")
       .fontSize(10)
@@ -444,7 +441,7 @@ const generateRestaurantInvoicePdf = async (bill) => {
       .fontSize(8)
       .fillColor(THEME.muted)
       .text(
-        `${RESORT.addressLine}  ·  GSTIN: ${RESORT.gstin}`,
+        `${[RESORT.address, RESORT.district].join(", ")}  ·  GSTIN: ${RESORT.gstin}`,
         CONTENT.x,
         footerY + 16,
         { width: CONTENT.w, align: "center" },

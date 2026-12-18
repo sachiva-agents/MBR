@@ -155,6 +155,7 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
       { id: 114, name: "Salary", icon: FaMoneyBillWave, path: "/salary", section: "records" },
       { id: 1141, name: "Payroll & Roles", icon: FaCoins, path: "/payroll", section: "records" },
       { id: 1115, name: "Backup & Restore", icon: FaDatabase, path: "/backup-settings", section: "records" },
+      { id: 1117, name: "Resort Details", icon: FaHotel, path: "/resort-details", section: "records" },
       { id: 1116, name: "Settings", icon: FaStar, path: "/settings", section: "records" },
     ],
     manager: [

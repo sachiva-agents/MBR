@@ -1,3 +1,4 @@
+import { loadResortProfile, printableProfile } from "./resortProfile";
 /**
  * printBanquetInvoice.js — Prints a Banquet invoice as a standalone A4
  * document, laid out EXACTLY like the hotel "Tax Invoice" design in
@@ -13,13 +14,6 @@
  */
 
 // ── Resort constants (identical to the hotel invoice renders) ─────────
-const RESORT_NAME_INVOICE = "MAA BAGLAMUKHI RESORT";
-const RESORT_ADDRESS_LINE_1 = "Maa Baglamukhi Mandir Raod, Nalkheda";
-const RESORT_ADDRESS_LINE_2 = "Agar Malwa, 465445";
-const RESORT_PHONE_INVOICE = "9522238777, 9522239777";
-const RESORT_EMAIL_INVOICE = "maabaglamukhiresort@gmail.com";
-const RESORT_GSTIN_INVOICE = "23AVDPR2928J1ZG";
-const RESORT_WEBSITE = "www.maabaglamukhiresort.com";
 
 const escapeHtml = (value) =>
   String(value ?? "")
@@ -160,7 +154,7 @@ const computeInvoiceTotals = (booking, halls, menuPackages, lightingOptions) => 
   };
 };
 
-const buildInvoiceHtml = ({ booking, totals, invoiceNo, invoiceDate, eventDate }) => {
+const buildInvoiceHtml = ({ resort, booking, totals, invoiceNo, invoiceDate, eventDate }) => {
   const halfPct = Number((totals.gstPercent / 2).toFixed(2));
   const halfLabel = (pct) => String(pct).replace(/\.?0+$/, "");
   const sgstHalf = totals.gst / 2;
@@ -240,13 +234,13 @@ const buildInvoiceHtml = ({ booking, totals, invoiceNo, invoiceDate, eventDate }
 
           <div class="resort-block">
             <div>
-              <span class="leaf">❀</span><span class="name">${RESORT_NAME_INVOICE}</span>
+              <span class="leaf">❀</span><span class="name">${resort.name}</span>
             </div>
-            <div class="sub">${RESORT_ADDRESS_LINE_1}</div>
-            <div class="sub">District: ${RESORT_ADDRESS_LINE_2}</div>
-            <div class="sub">Ph: ${RESORT_PHONE_INVOICE}</div>
-            <div class="sub">${RESORT_EMAIL_INVOICE} | ${RESORT_WEBSITE}</div>
-            <div class="gst">GSTN: ${RESORT_GSTIN_INVOICE}</div>
+            <div class="sub">${resort.address}</div>
+            <div class="sub">${resort.district}</div>
+            <div class="sub">Ph: ${resort.phone}</div>
+            <div class="sub">${resort.email} | ${resort.website}</div>
+            <div class="gst">GSTN: ${resort.gstin}</div>
           </div>
 
           <div class="divider"></div>
@@ -340,7 +334,7 @@ const buildInvoiceHtml = ({ booking, totals, invoiceNo, invoiceDate, eventDate }
           <div class="signature-area">
             <div class="sig-row">
               <div class="for">
-                For ${RESORT_NAME_INVOICE}
+                For ${resort.name}
               </div>
               <div class="sig-line-block authorized">
                 <div class="line">Authorized Signature</div>
@@ -493,6 +487,9 @@ export const printBanquetInvoice = async (
   booking,
   { halls = [], menuPackages = [], lightingOptions = [] } = {},
 ) => {
+  let resort;
+  try { resort = printableProfile(await loadResortProfile()); }
+  catch { return alert("Unable to load resort details. Please retry printing."); }
   const totals = computeInvoiceTotals(booking, halls, menuPackages, lightingOptions);
   const invoiceNo =
     booking.invoiceNo || `BNQ-${String(booking.id ?? "").padStart(6, "0")}`;
@@ -503,13 +500,13 @@ export const printBanquetInvoice = async (
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>${escapeHtml(invoiceNo)} - ${RESORT_NAME_INVOICE}</title>
+    <title>${escapeHtml(invoiceNo)} - ${resort.name}</title>
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       ${INVOICE_CSS}
     </style>
   </head>
-  <body>${buildInvoiceHtml({ booking, totals, invoiceNo, invoiceDate, eventDate })}</body>
+  <body>${buildInvoiceHtml({ resort, booking, totals, invoiceNo, invoiceDate, eventDate })}</body>
 </html>`;
 
   // Same off-screen iframe strategy as printKOT.js: a real, non-zero

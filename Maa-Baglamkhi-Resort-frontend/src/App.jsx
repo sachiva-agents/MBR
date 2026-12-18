@@ -43,6 +43,7 @@ const AccountsCustomerInvoices = lazy(() => import("./pages/AccountsCustomerInvo
 const AccountsDashboard = lazy(() => import("./pages/AccountsDashboard"));
 const AuditLogs = lazy(() => import("./pages/AuditLogs"));
 const BackupSettings = lazy(() => import("./pages/BackupSettings"));
+const ResortDetails = lazy(() => import("./pages/ResortDetails"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Assignment = lazy(() => import("./pages/Assignments"));
 const AssignmentNotification = lazy(() => import("./pages/assignmentnotification"));
@@ -349,6 +350,7 @@ function AppRoutes({ isAuthenticated, setIsAuthenticated, protect }) {
           <Route path="/payment-desk" element={protect(<PaymentDesk />, ["admin","manager","receptionist","accountant"])} />
           <Route path="/print" element={protect(<PrintManagement />, ["admin"])} />
           <Route path="/backup-settings" element={protect(<BackupSettings />, ROLES.ADMIN_ONLY)} />
+          <Route path="/resort-details" element={protect(<ResortDetails />, ROLES.ADMIN_ONLY)} />
           <Route path="/settings" element={protect(<Settings />, ROLES.ADMIN_ONLY)} />
           <Route path="/invoice/:customerId" element={protect(<CustomerInvoicePage />, ROLES.ALL)} />
 

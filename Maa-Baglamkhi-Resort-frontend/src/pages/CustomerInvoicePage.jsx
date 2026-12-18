@@ -4,14 +4,7 @@ import { saveInvoicePdf } from "../utils/invoicePdf";
 
 import API from "../api";
 
-const RESORT_NAME = "Maa Baglamukhi Resort";
-const RESORT_ADDRESS = "Maa Baglamukhi mandir road Near iocl petrol pump  Nalkheda  ";
-const RESORT_DISTRICT = "District: Agar Malwa 465445";
-const RESORT_PHONE = "9522238777, 9522239777";
-const RESORT_EMAIL = "maabaglamukhiresort@gmail.com";
-const RESORT_WEBSITE = "www.maabaglamukhiresort.com";
-const RESORT_GSTIN = "23AVDPR2928J1ZG";
-const RESORT_STATE_CODE = "23"; // Madhya Pradesh
+import { useResortProfile } from "../utils/resortProfile";
 
 const formatCurrency = (value) =>
   new Intl.NumberFormat("en-IN", {
@@ -46,6 +39,7 @@ const CustomerInvoicePage = () => {
 
   const [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { resort, error: profileError } = useResortProfile();
   const [error, setError] = useState("");
   const [paymentSettings, setPaymentSettings] = useState([]);
   const [selectedPaymentMode, setSelectedPaymentMode] = useState("UPI");
@@ -228,7 +222,7 @@ const CustomerInvoicePage = () => {
     }
   };
 
-  if (loading) {
+  if (loading || (!resort && !profileError)) {
     return (
       <div className="flex items-center justify-center p-10">
         <div className="text-lg text-slate-500">Invoice loading...</div>
@@ -236,11 +230,11 @@ const CustomerInvoicePage = () => {
     );
   }
 
-  if (error) {
+  if (error || profileError) {
     return (
       <div className="p-6">
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-6 text-sm text-rose-700">
-          {error}
+          {error || profileError}
         </div>
       </div>
     );
@@ -374,17 +368,17 @@ const CustomerInvoicePage = () => {
         <section className="invoice-a4-sheet break-words rounded-2xl border-2 border-slate-900 bg-white p-3 sm:p-6 shadow-sm">
           <div className="flex items-center justify-center gap-3 border-b-2 border-dashed border-slate-300 pb-3">
             <h2 className="text-center text-xl font-black tracking-wide text-slate-900">
-              {RESORT_NAME}
+              {resort.name}
             </h2>
           </div>
           <div className="mt-1 text-center text-xs font-semibold text-slate-900">
-            {RESORT_ADDRESS} | {RESORT_DISTRICT}
+            {resort.address} | {resort.district}
           </div>
           <div className="text-center text-xs font-semibold text-slate-900">
-            Ph: {RESORT_PHONE} | Email: {RESORT_EMAIL} | {RESORT_WEBSITE}
+            Ph: {resort.phone} | Email: {resort.email} | {resort.website}
           </div>
           <div className="text-center text-xs font-semibold text-slate-900">
-            GSTIN: {RESORT_GSTIN} | State: {RESORT_STATE_CODE}
+            GSTIN: {resort.gstin} | State: {resort.stateCode}
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between border-y border-slate-300 py-2">
@@ -519,7 +513,7 @@ const CustomerInvoicePage = () => {
 
           <div className="mt-3 border-t-2 border-slate-900 pt-3 text-center">
             <div className="text-xs font-semibold italic text-slate-900">
-              Thank you for staying with {RESORT_NAME}. Please visit again.
+              Thank you for staying with {resort.name}. Please visit again.
             </div>
             <div className="mt-1 text-[10px] font-semibold text-slate-900">
               This is a computer generated invoice and does not require a physical signature.

@@ -81,16 +81,7 @@ const formatINR = (value) => {
   return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-// ─── Fixed resort details (as given in the reference invoice) ─────────────────
-const RESORT = {
-  name: "MAA BAGLAMUKHI RESORT",
-  addressLine1: "Maa Baglamukhi Mandir Road, Nalkheda",
-  addressLine2: "Maa Baglamukhi mandir road Nalkheda, District: Agar Malwa 465445",
-  phone: "9522238777, 9522239777",
-  email: "maabaglamukhiresort@gmail.com",
-  website: "www.maabaglamukhiresort.com",
-  gstin: "23AVDPR2928J1ZG",
-};
+const profiles = require("../models/ResortProfilesModel");
 
 const numberToWordsINR = (num) => {
   const a = [
@@ -173,7 +164,7 @@ const drawRoundedRect = (doc, x, y, w, h, radius, fillColor, strokeColor) => {
  * onto an already-open pdfkit document. Presentation only — reads existing
  * fields from `invoiceData` / `invoiceData.items`.
  */
-const drawTaxInvoice = (doc, invoiceData) => {
+const drawTaxInvoice = (doc, invoiceData, RESORT) => {
   const PAGE_LEFT = 40;
   const PAGE_RIGHT = 555;
   const BOX_W = PAGE_RIGHT - PAGE_LEFT;
@@ -215,7 +206,7 @@ const drawTaxInvoice = (doc, invoiceData) => {
 
   doc.font("Helvetica-Bold").fontSize(13).text(RESORT.name, PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 16;
-  doc.font("Helvetica").fontSize(9).text(RESORT.addressLine2, PAGE_LEFT, y, { width: BOX_W, align: "center" });
+  doc.font("Helvetica").fontSize(9).text([RESORT.address, RESORT.district].join(", "), PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 12;
   doc.text(`Ph: ${RESORT.phone}`, PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 12;
@@ -442,7 +433,8 @@ const drawTaxInvoice = (doc, invoiceData) => {
  * Generate a professional A4 invoice PDF using pdfkit.
  * Used by InvoicePrintService for all A4 documents.
  */
-const generateA4InvoicePdf = (invoiceData) => {
+const generateA4InvoicePdf = async (invoiceData) => {
+  const resort = await profiles.forPrint();
   ensureDir(OUTPUT_DIR);
 
   const safeId = String(invoiceData.bookingId || invoiceData.customerId || invoiceData.id || "unknown");
@@ -459,7 +451,7 @@ const generateA4InvoicePdf = (invoiceData) => {
     doc.pipe(stream);
 
     try {
-      drawTaxInvoice(doc, invoiceData);
+      drawTaxInvoice(doc, invoiceData, resort);
       doc.end();
     } catch (err) {
       doc.end();

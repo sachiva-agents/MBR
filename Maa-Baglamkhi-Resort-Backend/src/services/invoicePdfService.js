@@ -66,18 +66,7 @@ const formatINR = (value) => {
   return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-// ── Fixed resort details (as given in the reference invoice) ────────────────
-// These are static business details, not calculated data, so they're kept
-// as simple constants — swap them here if the resort's details ever change.
-const RESORT = {
-  name: "MAA BAGLAMUKHI RESORT",
-  addressLine1: "Maa Baglamukhi Mandir Road, Nalkheda",
-  addressLine2: "Maa Baglamukhi mandir road Nalkheda, District: Agar Malwa 465445",
-  phone: "9522238777, 9522239777",
-  email: "maabaglamukhiresort@gmail.com",
-  website: "www.maabaglamukhiresort.com",
-  gstin: "23AVDPR2928J1ZG",
-};
+const profiles = require("../models/ResortProfilesModel");
 
 /**
  * Turn a number into words (Indian numbering, Rupees only) for the
@@ -133,6 +122,7 @@ const numberToWordsINR = (num) => {
  * @returns {Promise<{filePath: string, fileName: string}>}
  */
 const generateInvoicePdf = async (booking) => {
+  const RESORT = await profiles.forPrint();
   ensureOutputDir();
 
   const safeId = String(booking.bookingId || booking.customerId || "unknown");
@@ -175,7 +165,7 @@ const generateInvoicePdf = async (booking) => {
     doc.pipe(stream);
 
     try {
-      drawTaxInvoice(doc, booking);
+      drawTaxInvoice(doc, booking, RESORT);
     } catch (err) {
       doc.end();
       stream.destroy();
@@ -197,7 +187,7 @@ const generateInvoicePdf = async (booking) => {
 // display using the same 5% GST assumption the original file already used).
 // ────────────────────────────────────────────────────────────────────────────
 
-const drawTaxInvoice = (doc, booking) => {
+const drawTaxInvoice = (doc, booking, RESORT) => {
   const PAGE_LEFT = 40;
   const PAGE_RIGHT = 555;
   const BOX_W = PAGE_RIGHT - PAGE_LEFT;
@@ -243,13 +233,13 @@ const drawTaxInvoice = (doc, booking) => {
   y += 14;
   doc.font("Helvetica").fontSize(8).text("Your Stay, Our Blessing", PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 11;
-  doc.font("Helvetica").fontSize(8).text(RESORT.addressLine2, PAGE_LEFT, y, { width: BOX_W, align: "center" });
-  y += 11;
+  doc.font("Helvetica").fontSize(8).text([RESORT.address, RESORT.district].join(", "), PAGE_LEFT, y, { width: BOX_W, align: "center" });
+  y = doc.y + 2;
   doc.font("Helvetica").fontSize(8).text(`Contact: ${RESORT.phone} | Email: ${RESORT.email}`, PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 11;
   doc.font("Helvetica").fontSize(8).text(`${RESORT.website}`, PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 11;
-  doc.font("Helvetica-Bold").fontSize(8).text(`GSTN: ${RESORT.gstin}`, PAGE_LEFT, y, { width: BOX_W, align: "center" });
+  doc.font("Helvetica-Bold").fontSize(8).text(`GSTIN: ${RESORT.gstin} | State: ${RESORT.stateCode}`, PAGE_LEFT, y, { width: BOX_W, align: "center" });
   y += 10;
 
   const headerBottom = y;

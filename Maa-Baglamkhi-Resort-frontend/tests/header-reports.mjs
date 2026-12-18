@@ -17,9 +17,14 @@ try {
     localStorage.setItem("name","Cached");
     localStorage.setItem("token","fixture");
   });
+  let resort = {name:"QA Resort", address:"Test Road",district:"Test District",phone:"9000000000",email:"desk@example.com",website:"example.com",gstin:"23ABCDE1234F1Z9",stateCode:"23"};
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith("/api/")) return url.hostname === "127.0.0.1" ? route.continue() : route.abort();
+    if (url.pathname === "/api/settings/resort-profile") {
+      if (route.request().method() === "PUT") resort = route.request().postDataJSON();
+      return route.fulfill({json:resort});
+    }
     const json = {
       "/api/auth/me": {id:1, role:"admin"},
       "/api/users/me": {id:1, role:"admin", name:"Database Name"},
@@ -67,15 +72,24 @@ try {
     assert.equal(await row.locator("td").nth(10).innerText(),"Rs. "+balance);
   }
   await page.setViewportSize({width:360,height:800});
+  await page.goto(server.resolvedUrls.local[0]+"resort-details",{waitUntil:"domcontentloaded"});
+  await page.getByLabel("Resort name").fill("Updated Resort");
+  await page.getByRole("button",{name:"Save changes"}).click();
+  await page.getByText(/Resort details saved/).waitFor();
+  await page.reload();
+  await page.locator('input[name="name"]').waitFor();
+  assert.equal(await page.getByLabel("Resort name").inputValue(),"Updated Resort");
   await page.goto(server.resolvedUrls.local[0]+"invoice/42",{waitUntil:"domcontentloaded"});
   page.on("dialog", d=>{console.log(d.message());d.dismiss()});
   page.on("console",m=>{if(m.text().includes("PDF download failed"))console.log(m.text().slice(0,250))});
+  await page.getByText("Updated Resort",{exact:true}).waitFor();
+  assert((await page.locator(".invoice-a4-sheet").innerText()).includes(resort.gstin));
   const [pdf] = await Promise.all([page.waitForEvent("download",{timeout:16000}),page.getByText("Download PDF").first().click()]);
   assert.equal(pdf.suggestedFilename(),"Tax_Invoice_QA_42.pdf");
   const content = (await readFile(await pdf.path())).toString("latin1");
   assert(content.startsWith("%PDF-") && content.split("/Type /Page\n").length >= 3);
   console.log("Mobile PDF passed");
-  for (const route of ["invoice/42","reports","assignments","inventory","housekeeping","accounts","banquet","hotel/guest","hotel/all-bookings","restaurant/payment","dashboard","profile","kitchen"]) {
+  for (const route of ["resort-details","invoice/42","reports","assignments","inventory","housekeeping","accounts","banquet","hotel/guest","hotel/all-bookings","restaurant/payment","dashboard","profile","kitchen"]) {
     await page.goto(server.resolvedUrls.local[0]+route,{waitUntil:"domcontentloaded"});
     await page.locator(".resort-content").waitFor();
     await page.getByText("Loading page...", {exact:true}).waitFor({state:"hidden"});

@@ -52,20 +52,32 @@ class ResortProfiles {
     const [rows] = await this.pool.execute("SELECT * FROM \`resort_profiles\` ORDER BY \`created_at\` DESC", args)
     return rows
   }
-  async seed() {
-    try {
-      const [existing] = await this.pool.execute('SELECT COUNT(*) as cnt FROM `resort_profiles`')
-      if (existing[0] && existing[0].cnt > 0) return
-      const rows = [{"name":"Maa Baglamukhi Resort","country":"India"}]
-      const cols = '0'
-      const placeholders = '?'
-      for (const row of rows) {
-        const vals = Object.values(row)
-        await this.pool.execute('INSERT INTO `resort_profiles` (' + cols + ') VALUES (' + placeholders + ')', vals)
-      }
-    } catch (err) {
-      console.error('Seed error for resort_profiles:', err.message)
-    }
+  async invoiceProfile() {
+    const [rows] = await this.pool.query(`
+      SELECT name, address_line1 AS address, address_line2 AS district,
+             phone, email, website, gstin, LEFT(gstin, 2) AS stateCode
+      FROM resort_profiles ORDER BY id LIMIT 1`)
+    return rows[0] || null
+  }
+
+  async forPrint() {
+    const profile = await this.invoiceProfile()
+    if (!profile?.gstin) throw new Error("Configure Resort Details before printing.")
+    return profile
+  }
+
+  async saveInvoiceProfile(profile) {
+    const { name, address, district, phone, email, website, gstin } = profile
+    const [rows] = await this.pool.query("SELECT id FROM resort_profiles ORDER BY id LIMIT 1")
+    await this.pool.execute(`
+      INSERT INTO resort_profiles
+        (id, name, address_line1, address_line2, phone, email, website, gstin, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+      ON DUPLICATE KEY UPDATE name=VALUES(name), address_line1=VALUES(address_line1),
+        address_line2=VALUES(address_line2), phone=VALUES(phone), email=VALUES(email),
+        website=VALUES(website), gstin=VALUES(gstin), updated_at=NOW()`,
+      [rows[0]?.id ?? 1, name, address, district, phone, email, website, gstin])
+    return this.invoiceProfile()
   }
 }
 
