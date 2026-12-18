@@ -80,7 +80,7 @@ function proxyHttp(req, res, targetPath) {
     port: PORT_API,
     path: targetPath,
     method: req.method,
-    headers: { ...req.headers, host: `127.0.0.1:${PORT_API}` },
+    headers: { ...req.headers, "x-forwarded-for": req.socket.remoteAddress, host: `127.0.0.1:${PORT_API}` },
   };
   const proxied = http.request(opts, (upstream) => {
     res.writeHead(upstream.statusCode || 502, upstream.headers);
@@ -104,7 +104,7 @@ function proxyUpgrade(req, socket, head, targetPath) {
     port: PORT_API,
     path: targetPath,
     method: "GET",
-    headers: { ...req.headers, host: `127.0.0.1:${PORT_API}` },
+    headers: { ...req.headers, "x-forwarded-for": req.socket.remoteAddress, host: `127.0.0.1:${PORT_API}` },
   });
   upstream.on("upgrade", (code, headers, upstreamSocket) => {
     const lines = [

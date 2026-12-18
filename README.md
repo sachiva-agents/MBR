@@ -104,6 +104,14 @@ serves the API on 5002 (CORS via `CORS_ORIGINS`).
 
 ---
 
+### Production startup
+
+The PM2 API listens on loopback behind the supplied frontend proxy. The backend reads its database configuration from the environment or backend .env. Before an upgrade, confirm DB_NAME against the previously deployed PM2 configuration, which could override .env. Use a dedicated database account scoped to that schema. Back up the database before starting a new release.
+
+Use a random persistent JWT_SECRET with at least 32 characters. On an empty production users table, set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD for the first start only. Use a unique password with at least 16 characters and at most 72 UTF-8 bytes. Remove these two variables after setup. Existing users are untouched. Review and rotate any legacy shared credentials. Startup stops if schema initialization fails.
+
+From the backend, run `node test/ledger-readonly.cjs` with the approved database configuration to check journal totals without writes. Exit 0 means no missing or unbalanced journals or orphan entries were found. Exit 1 flags exceptions, 2 means no journals, and 3 indicates a connection or query error. Historical matches compare IDs, line counts and debit differences only.
+
 ## Environment variables
 
 ### Backend (`.env` in `Maa-Baglamkhi-Resort-Backend/`)

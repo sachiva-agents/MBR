@@ -13,11 +13,14 @@ process.on("uncaughtException", (err) => {
   console.error("[uncaughtException]", err && err.stack ? err.stack : err);
 });
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server running on port ${PORT}`);
-});
-
-initializeDatabase().then(() => {
+async function start() {
+  const production = process.env.NODE_ENV === "production";
+  if (production && String(process.env.JWT_SECRET || "").trim().length < 32) {
+    throw Error("Configure a persistent JWT_SECRET of at least 32 characters");
+  }
+  await initializeDatabase();
+  const host = process.env.HOST || (production ? "127.0.0.1" : "0.0.0.0");
+  server.listen(PORT, host, () => console.log("Server listening on",host,PORT));
   // HAG-23: prime the live connector settings (DB app_settings → env → default)
   // before the print queue / ZK scheduler start, so an admin's saved printer
   // name / gateway / auto-sync values apply on this boot without a restart.
@@ -43,6 +46,10 @@ initializeDatabase().then(() => {
   } catch (e) {
     console.error("ZK auto-sync init failed:", e.message);
   }
+}
+start().catch(error => {
+  console.error("Startup failed",error.code || error.message);
+  process.exit(1);
 });
 
 process.once("SIGINT", () => shutdown("SIGINT"));

@@ -50,6 +50,7 @@ const { getCorsOptions } = require("./config/security");
 const { errorMiddleware, notFoundMiddleware } = require("./middleware/errorHandler");
 
 const app = express();
+if (process.env.TRUST_LOCAL_PROXY === "1") app.set("trust proxy", "loopback");
 const server = http.createServer(app);
 const corsOptions = getCorsOptions();
 
@@ -184,10 +185,11 @@ app.use(require("./middleware/rootRoutes"));
 app.use(notFoundMiddleware);
 app.use(errorMiddleware);
 
-async function bootstrapSchema(label, task) {
+async function runBootstrap(label, task, strict) {
   try {
     await task();
   } catch (error) {
+    if (strict) throw error;
     console.error(`${label} failed:`, error.message || error);
   }
 }
@@ -195,7 +197,18 @@ async function bootstrapSchema(label, task) {
 async function ensureDefaultStaffLogins() {
   const usersModel = require("./models/UsersModel");
   await usersModel.ensureSchema();
-  await usersModel.seedDefaults();
+  if (!isProd) return usersModel.seedDefaults();
+  const [users] = await db.query("SELECT id FROM users LIMIT 1");
+  if (users.length) return;
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim();
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (!email || !password || password.length < 16 || Buffer.byteLength(password)>72) {
+    throw Error("Empty production user table. Set BOOTSTRAP_ADMIN_EMAIL and a unique BOOTSTRAP_ADMIN_PASSWORD of at least 16 characters (max 72 bytes) for first startup.");
+  }
+  const role = await require("./utils/systemRoles").resolveRoleId("admin",usersModel.pool);
+  if (!role) throw Error("Admin role unavailable");
+  await db.query("INSERT INTO users(name,email,password_hash,role_id,status) VALUES (?,?,?,?, 'active')",
+    ["Administrator",email,await bcrypt.hash(password,12),role]);
 }
 
 async function ensureDatabaseExists() {
@@ -206,9 +219,7 @@ async function ensureDatabaseExists() {
   // (IF NOT EXISTS) — the tables/seed below still make boot idempotent.
   const conn = await mysql.createConnection(getDbBaseConfig());
   try {
-    await conn.query(
-      `CREATE DATABASE IF NOT EXISTS \`${getDatabaseName()}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-    );
+    await conn.query("CREATE DATABASE IF NOT EXISTS ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", [getDatabaseName()]);
     if (process.env.NODE_ENV !== "test") {
       console.log(`Database "${getDatabaseName()}" verified (auto-created if missing).`);
     }
@@ -250,6 +261,8 @@ async function ensureSchemaFile() {
 }
 
 async function initializeDatabase(options = {}) {
+  const strict = isProd || options.strict === true;
+  const bootstrapSchema = (label,task) => runBootstrap(label,task,strict);
   try {
     const skipPaymentSchema =
       options.skipPaymentSchema === true ||
@@ -324,6 +337,7 @@ async function initializeDatabase(options = {}) {
     });
     await bootstrapSchema("Default staff login bootstrap", ensureDefaultStaffLogins);
   } catch (error) {
+    if (strict) throw error;
     console.error(
       `Database connection failed (${getDbConnectionLabel()}):`,
       error.code || error.message || error,

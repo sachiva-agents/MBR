@@ -190,6 +190,7 @@ function getJwtSecret() {
 }
 
 function isLocalRequest(req) {
+  if (process.env.NODE_ENV === "production") return false;
   const origin = String(req.get("origin") || "").trim();
   const host = String(req.get("host") || "").trim().toLowerCase();
   const forwardedFor = String(req.ip || "").trim().toLowerCase();
@@ -212,7 +213,7 @@ const authRateLimiter = rateLimit({
   skipSuccessfulRequests: true,
   skip: (req) =>
     process.env.NODE_ENV === "test" ||
-    String(process.env.AUTH_RATE_LIMIT_DISABLED || "").toLowerCase() === "true" ||
+    (process.env.NODE_ENV !== "production" && String(process.env.AUTH_RATE_LIMIT_DISABLED || "").toLowerCase() === "true") ||
     isLocalRequest(req),
   message: {
     message: "Too many authentication attempts. Please try again later.",
@@ -230,7 +231,7 @@ const tokenRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) =>
     process.env.NODE_ENV === "test" ||
-    String(process.env.AUTH_RATE_LIMIT_DISABLED || "").toLowerCase() === "true" ||
+    (process.env.NODE_ENV !== "production" && String(process.env.AUTH_RATE_LIMIT_DISABLED || "").toLowerCase() === "true") ||
     isLocalRequest(req),
   message: {
     message: "Too many token requests. Please try again later.",

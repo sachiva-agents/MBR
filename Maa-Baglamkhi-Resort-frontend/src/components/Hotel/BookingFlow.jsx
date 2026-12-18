@@ -5321,10 +5321,9 @@ const BookingFlow = () => {
                       <button
                         title="Manage booking"
                         onClick={() => openManage(b)}
-                        className={rowActionBtn("danger")}
+                        className={rowActionBtn("neutral")}
                       >
-                        <FaTrash className="text-[18px] sm:text-xl" />
-                        <span>Delete</span>
+                        <span>Manage</span>
                       </button>
                       <button
                         title="Guest Profile"
@@ -5334,9 +5333,7 @@ const BookingFlow = () => {
                         <FaIdCard className="text-[18px] sm:text-xl" />
                         <span>Guest Profile</span>
                       </button>
-                      {(b.booking_status === "Pending" ||
-                        b.booking_status === "Confirmed" ||
-                        !b.booking_status) && (
+                      {["pending", "confirmed", "reserved"].includes(String(b.booking_status || "pending").toLowerCase()) && (
                         <button
                           title="Check In"
                           onClick={() => {
@@ -5349,7 +5346,7 @@ const BookingFlow = () => {
                           <span>Check-In</span>
                         </button>
                       )}
-                      {b.booking_status === "Checked-In" && (
+                      {String(b.booking_status).toLowerCase().replace("_", "-") === "checked-in" && (
                         <button
                           title="Check Out"
                           onClick={() => {
@@ -6727,9 +6724,7 @@ const BookingFlow = () => {
               <button onClick={() => openEditBooking(b)} className={ghostBtn}>
                 <FaEdit className="text-sm" /> Edit Booking
               </button>
-              {(b.booking_status === "Pending" ||
-                b.booking_status === "Confirmed" ||
-                !b.booking_status) && (
+              {["pending", "confirmed", "reserved"].includes(String(b.booking_status || "pending").toLowerCase()) && (
                 <button
                   onClick={() => handleLifecycle("check-in", b)}
                   className={ghostBtn}
@@ -6737,7 +6732,7 @@ const BookingFlow = () => {
                   <FaSignInAlt className="text-sm" /> Check-In
                 </button>
               )}
-              {b.booking_status === "Checked-In" && (
+              {String(b.booking_status).toLowerCase().replace("_", "-") === "checked-in" && (
                 <button
                   onClick={() => handleLifecycle("check-out", b)}
                   className={ghostBtn}

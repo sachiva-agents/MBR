@@ -280,7 +280,7 @@ export const getBookingTimelineStatus = (booking, date, today) => {
 };
 
 export const getBookingBoardBucket = (booking, date) => {
-  const bookingStatus = String(booking.bookingStatus || "").toLowerCase();
+  const bookingStatus = String(booking.bookingStatus || "").toLowerCase().replace(/[_-]+/g, " ");
 
   if (bookingStatus.includes("cancel")) return null;
   if (
@@ -328,7 +328,7 @@ export const getBookingBoardBucket = (booking, date) => {
 };
 
 export const getBookingStatusLabel = (booking) => {
-  const bookingStatus = String(booking?.bookingStatus || "").toLowerCase();
+  const bookingStatus = String(booking?.bookingStatus || "").toLowerCase().replace(/[_-]+/g, " ");
   if (bookingStatus.includes("tentative")) return "Tentative";
   if (bookingStatus.includes("pending")) return "Pending";
   if (bookingStatus.includes("pencil")) return "Awaiting confirmation";

@@ -31,21 +31,12 @@ module.exports = {
       script: "index.js",
       interpreter: "node",
       args: "",
-      // Bind to 0.0.0.0 so LAN devices can reach the API directly if needed;
-      // the frontend proxy still talks to it over 127.0.0.1.
+      // The frontend proxies API traffic. Let the backend load its own database and JWT settings.
       env: {
         NODE_ENV: "production",
         PORT: "5002",
-        HOST: "0.0.0.0",
-        // Zero-config DB (created + seeded on first start by the app).
-        DB_HOST: "127.0.0.1",
-        DB_PORT: "3306",
-        DB_USER: "root",
-        DB_PASSWORD: "",
-        DB_NAME: "resort_management",
-        // Leave empty on first start: the app auto-generates + persists a
-        // JWT_SECRET to backend/.env (HAG-22). Set a real value in prod.
-        JWT_SECRET: "",
+        HOST: "127.0.0.1",
+        TRUST_LOCAL_PROXY: "1",
       },
       out_file: path.join(root, "logs", "backend.out.log"),
       error_file: path.join(root, "logs", "backend.err.log"),

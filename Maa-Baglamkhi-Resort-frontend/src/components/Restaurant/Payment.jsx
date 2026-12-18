@@ -108,7 +108,7 @@ const isIgnorablePostPaymentError = (error) => {
   );
 };
 const isActiveInHouseBookingStatus = (value) => {
-  const normalized = normalizeInvoiceStatus(value);
+  const normalized = normalizeInvoiceStatus(value).replace(/[_-]+/g, " ");
   return (
     normalized.includes("checked in") ||
     normalized.includes("occupied") ||
