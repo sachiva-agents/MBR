@@ -31,6 +31,11 @@ try {
       "/api/employees/11": {employee_id:11,username:"Roster Test",employee_code:"E011"},
       "/api/auth/me": {id:1, role:"admin"},
       "/api/users/me": {id:1, role:"admin", name:"Database Name"},
+      "/api/accounts/payment-history": Array.from({length:14}, (_,i)=>({
+        id:i+1, reference:"PAY-"+(i+1), payment_mode:"UPI", status:"completed",
+        payment_type:i===13?"refund":"payment",amount:i===0?6300:1000,
+        created_at:"2026-12-18T10:00:00Z", date:"2026-12-18",
+      })),
       "/api/accounts/hotel-billing": [400,2095].map((paid,i)=>({
         id:i+1, guest_name:i?"Paid Guest":"Partial Guest", check_in:"2026-01-01",
         roomCharges:1050,folioCharges:1045,updatedTotalAmount:2095,netPaid:paid,
@@ -103,6 +108,14 @@ try {
       await page.waitForTimeout(400);
       const extra=await page.locator(".resort-content").evaluate(el=>el.scrollWidth-el.clientWidth);
       if(extra>1) errors.push({route,width,extra});
+    }
+    if (route === "accounts") {
+      const card = label => page.getByText(label,{exact:true}).locator("..");
+      assert.match(await card("Payment Entries").innerText(), /\b14\b/);
+      assert.match(await card("Combined Payment Amount").innerText(), /17,300/);
+      await page.getByRole("button",{name:/Payment History 14/i}).click();
+      await page.getByText("PAY-14",{exact:true}).first().waitFor();
+      console.log("Payment History and summary agree");
     }
     if (route === "employees") {
       const button = name => page.getByRole("button",{name, exact:true});

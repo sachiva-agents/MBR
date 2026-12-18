@@ -1,3 +1,4 @@
+import { paymentSummary } from "../utils/paymentSummary";
 import { useResortName } from "../components/ResortNameProvider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { localDate } from "../utils/localDate";
@@ -73,7 +74,7 @@ const normalizePaymentMode = (value) => {
   if (lower.includes("card")) return "Card";
   if (lower.includes("bank")) return "Bank Transfer";
   if (lower.includes("cheque")) return "Cheque";
-  if (lower.includes("pending")) return "Pending";
+  if (["pending", "paid", "unpaid", "partial"].includes(lower)) return "Unknown";
   return text;
 };
 
@@ -624,7 +625,8 @@ const Accounts = () => {
   const [payrollRecords, setPayrollRecords] = useState([]);
   const [profitCenters, setProfitCenters] = useState([]);
   const [paymentSettings, setPaymentSettings] = useState([]);
-  const [paymentHistory, setPaymentHistory] = useState([]);
+  const [historyRows, setPaymentHistory] = useState([]);
+  const [historyError, setHistoryError] = useState(false);
 
   const [showIncome, setShowIncome] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
@@ -846,7 +848,9 @@ const Accounts = () => {
       setPayrollRecords(payrollR.status === "fulfilled" ? (payrollR.value.data || []) : []);
       setProfitCenters(profitR.status === "fulfilled" ? (profitR.value.data || []) : []);
       setPaymentSettings(payR.status === "fulfilled" ? (payR.value.data || []) : []);
-      setPaymentHistory(paymentHistoryR.status === "fulfilled" ? (paymentHistoryR.value.data || []) : []);
+      const historyOK = paymentHistoryR.status === "fulfilled" && Array.isArray(paymentHistoryR.value.data);
+      setHistoryError(!historyOK);
+      setPaymentHistory(historyOK ? paymentHistoryR.value.data : []);
 
       const failed = results
         .map((r, i) => (r.status === "rejected" ? i : -1))
@@ -1942,11 +1946,6 @@ const Accounts = () => {
     accountsModuleConfigs[0];
   const paymentModeOptions = ["all", "Cash", "UPI", "Card", "Bank Transfer", "Cheque"];
 
-  const filteredRecords =
-    selectedPaymentMode === "all"
-      ? records
-      : records.filter((record) => normalizePaymentMode(record.paymentMode) === selectedPaymentMode);
-
   const liveByBooking = new Map(hotelBookings.map(b => [String(b.bookingId ?? b.id), b]));
   const billingInvoices = customerInvoices.map(invoice => {
     const bookingId = invoice.booking_id ?? invoice.bookingId ?? invoice.customer_id;
@@ -2155,16 +2154,12 @@ const Accounts = () => {
     (billingPage - 1) * BILLING_PAGE_SIZE,
     billingPage * BILLING_PAGE_SIZE,
   );
+  const receipts = paymentSummary(historyRows, period, selectedPaymentMode, billingSearchTerm, normalizePaymentMode);
+  const paymentHistory = receipts.history;
   const paymentModeSummary = {
-    recordsCount: filteredRecords.length,
-    recordsAmount: filteredRecords.reduce((sum, record) => sum + toNumber(record.amount), 0),
     invoiceCount: searchFilteredBillingRecords.length,
     invoiceAmount: searchFilteredBillingRecords.reduce((sum, row) => sum + toNumber(row.total), 0),
   };
-  paymentModeSummary.combinedCount =
-    paymentModeSummary.recordsCount + paymentModeSummary.invoiceCount;
-  paymentModeSummary.combinedAmount =
-    paymentModeSummary.recordsAmount + paymentModeSummary.invoiceAmount;
 
   // Today's payment overview — derived from accounts_transactions (records)
   // records[].date format: "DD MMM YYYY" (e.g. "15 Jul 2026")
@@ -2639,8 +2634,8 @@ const Accounts = () => {
   }, [records]);
 
   const formatDayDate = (iso) => {
-    if (!iso) return "--";
-    const [y, m, d] = iso.split("-");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return "--";
+    const [y, m, d] = iso.slice(0, 10).split("-");
     const date = new Date(Number(y), Number(m) - 1, Number(d));
     return date.toLocaleDateString("en-GB", {
       day: "2-digit", month: "short", year: "numeric",
@@ -3050,8 +3045,8 @@ const Accounts = () => {
             },
             {
               label: "Payment Entries",
-              value: String(paymentModeSummary.recordsCount),
-              note: `${formatINR(paymentModeSummary.recordsAmount)} recorded in accounts and hotel payment logs.`,
+              value: historyError ? "--" : String(paymentHistory.length),
+              note: historyError ? "Payment history unavailable" : receipts.completed + " completed, including refunds.",
               tone: "text-emerald-700",
             },
             {
@@ -3062,8 +3057,8 @@ const Accounts = () => {
             },
             {
               label: "Combined Payment Amount",
-              value: formatINR(paymentModeSummary.combinedAmount),
-              note: `${paymentModeSummary.combinedCount} payment rows for the current mode.`,
+              value: historyError ? "--" : formatINR(receipts.net),
+              note: historyError ? "Payment history unavailable" : formatINR(receipts.gross) + " received less " + formatINR(receipts.refunds) + " refunded.",
               tone: "text-indigo-700",
             },
           ].map((item) => (
@@ -3071,7 +3066,7 @@ const Accounts = () => {
               key={item.label}
               className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-xs"
             >
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-600">
                 {item.label}
               </div>
               <div className={`mt-1 text-xl sm:text-2xl font-black ${item.tone}`}>
@@ -3722,8 +3717,8 @@ const Accounts = () => {
         {/* Full Accounts Flow & Profit Centers */}
         {(activeViewSection === "all" || activeViewSection === "centers") && (
           <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-              <div className="max-w-2xl">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="min-w-0">
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Full Accounts Flow
                 </div>
@@ -3747,7 +3742,7 @@ const Accounts = () => {
                 </details>
               </div>
 
-              <div className="w-full lg:w-96 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5">
+              <div className="w-full rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5">
                 <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
                     Profit Center Net
@@ -3756,7 +3751,7 @@ const Accounts = () => {
                     {(extendedSummary.profitCenters || []).length} Centers
                   </span>
                 </div>
-                <div className="mt-3 space-y-2 text-xs sm:text-sm">
+                <div className="mt-3 space-y-2 text-sm sm:text-base">
                   {(extendedSummary.profitCenters || []).length ? (
                     extendedSummary.profitCenters.map((center) => (
                       <div key={center.centerName} className="flex items-center justify-between gap-3 py-1 border-b border-slate-100 last:border-b-0">
@@ -3824,7 +3819,7 @@ const Accounts = () => {
                     </tr>
                   ) : (
                     paginatedBillingRecords.map((row, idx) => {
-                      const payStatus = String(row.paymentStatus || "Pending");
+                      const payStatus = String(row.paymentStatus || "Pending").trim().toLowerCase().replace(/^./, c => c.toUpperCase());
                       const payCls =
                         payStatus === "Paid"
                           ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/60"
@@ -3844,7 +3839,7 @@ const Accounts = () => {
                           <td className="px-4 py-3 font-mono text-xs text-slate-600">{row.reference}</td>
                           <td className="px-4 py-3 font-medium text-slate-700">{row.customerName}</td>
                           <td className="px-4 py-3 text-xs text-slate-500">{row.locationLabel}</td>
-                          <td className="px-4 py-3 text-xs text-slate-500">{row.date}</td>
+                          <td className="px-4 py-3 text-xs text-slate-500">{formatDayDate(row.date)}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-black text-slate-900">{formatINR(row.total)}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-emerald-600">{formatINR(row.paidAmount)}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-rose-500">{formatINR(row.remainingAmount)}</td>
@@ -3870,7 +3865,7 @@ const Accounts = () => {
                 </div>
               ) : (
                 paginatedBillingRecords.map((row) => {
-                  const payStatus = String(row.paymentStatus || "Pending");
+                  const payStatus = String(row.paymentStatus || "Pending").trim().toLowerCase().replace(/^./, c => c.toUpperCase());
                   const payCls =
                     payStatus === "Paid"
                       ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/60"
@@ -3885,6 +3880,7 @@ const Accounts = () => {
                         <div>
                           <div className="text-sm font-bold text-slate-900">{row.billType}</div>
                           <div className="text-[11px] text-slate-400">{row.source} · {row.reference}</div>
+                          <div className="text-xs text-slate-600">{formatDayDate(row.date)}</div>
                         </div>
                         <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${payCls}`}>
                           {payStatus}
@@ -3892,27 +3888,27 @@ const Accounts = () => {
                       </div>
                       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                         <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Customer</div>
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Customer</div>
                           <div className="font-medium text-slate-700 truncate">{row.customerName}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Location</div>
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Location</div>
                           <div className="font-medium text-slate-700 truncate">{row.locationLabel}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total</div>
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Total</div>
                           <div className="font-black text-slate-900">{formatINR(row.total)}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Paid</div>
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Paid</div>
                           <div className="font-semibold text-emerald-600">{formatINR(row.paidAmount)}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Remaining</div>
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Remaining</div>
                           <div className="font-semibold text-rose-500">{formatINR(row.remainingAmount)}</div>
                         </div>
                         <div className="col-span-2">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Mode</div>
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Mode</div>
                           <div className="font-medium text-slate-700">{row.paymentMode}</div>
                         </div>
                       </div>
@@ -3988,7 +3984,7 @@ const Accounts = () => {
               </div>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 border border-sky-200 px-3 py-1.5 text-xs font-bold text-sky-700">
-                  Total: {formatINR(paymentHistory.reduce((sum, p) => sum + Number(p.amount || 0), 0))}
+                  Net collected {historyError ? "--" : formatINR(receipts.net)}
                 </span>
                 <span className="text-xs font-semibold text-slate-500">
                   {paymentHistory.length} payment{paymentHistory.length !== 1 ? "s" : ""}
@@ -4002,7 +3998,7 @@ const Accounts = () => {
                 <thead className="bg-slate-900 text-slate-200 uppercase tracking-wider text-[11px] font-bold">
                   <tr>
                     <th className="px-4 py-3">Payment ID</th>
-                    <th className="px-4 py-3">Booking ID</th>
+                    <th className="px-4 py-3">Source</th>
                     <th className="px-4 py-3">Customer</th>
                     <th className="px-4 py-3">Mobile</th>
                     <th className="px-4 py-3 text-right">Amount</th>
@@ -4017,7 +4013,7 @@ const Accounts = () => {
                   {paymentHistory.length === 0 ? (
                     <tr>
                       <td colSpan={10} className="px-4 py-10 text-center text-sm font-medium text-slate-400">
-                        No payment history found.
+                        {historyError ? "Payment history unavailable. Refresh to retry." : "No matching payments."}
                       </td>
                     </tr>
                   ) : (
@@ -4025,19 +4021,19 @@ const Accounts = () => {
                       const createdAt = new Date(payment.created_at);
                       const dateStr = createdAt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
                       const timeStr = createdAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-                      const isCancelled = payment.status === "Cancelled";
+                      const isCancelled = payment.status !== "completed";
 
                       return (
                         <tr key={payment.id} className={`transition-colors duration-150 ${isCancelled ? "bg-rose-50/40" : "hover:bg-blue-50/50"}`}>
                           <td className="px-4 py-3 font-bold text-slate-700">{payment.reference}</td>
-                          <td className="px-4 py-3 text-slate-600">Booking #{payment.booking_id}</td>
+                          <td className="px-4 py-3 text-slate-600">{payment.source}</td>
                           <td className="px-4 py-3 font-medium text-slate-800">{payment.guest_name || "-"}</td>
                           <td className="px-4 py-3 text-slate-600">{payment.mobile || "-"}</td>
                           <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(payment.amount)}</td>
                           <td className="px-4 py-3 text-right text-amber-600">{Number(payment.discount_amount) > 0 ? `-${formatINR(payment.discount_amount)}` : "-"}</td>
                           <td className="px-4 py-3">
                             <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
-                              {payment.payment_mode || "Cash"}
+                              {payment.payment_mode || "Unknown"}
                             </span>
                           </td>
                           <td className="px-4 py-3">
@@ -4063,14 +4059,14 @@ const Accounts = () => {
             <div className="space-y-3 p-2.5 md:hidden">
               {paymentHistory.length === 0 ? (
                 <div className="rounded-[20px] border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-400">
-                  No payment history found.
+                  {historyError ? "Payment history unavailable. Refresh to retry." : "No matching payments."}
                 </div>
               ) : (
                 paymentHistory.map((payment) => {
                   const createdAt = new Date(payment.created_at);
                   const dateStr = createdAt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
                   const timeStr = createdAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-                  const isCancelled = payment.status === "Cancelled";
+                  const isCancelled = payment.status !== "completed";
 
                   return (
                     <div key={payment.id} className={`rounded-2xl border p-4 ${isCancelled ? "border-rose-200 bg-rose-50/40" : "border-slate-200 bg-white"}`}>
@@ -4085,8 +4081,8 @@ const Accounts = () => {
                         </span>
                       </div>
                       <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-[13px]">
-                        <span className="font-semibold uppercase tracking-wide text-slate-400">Booking</span>
-                        <span className="font-medium text-slate-700">Booking #{payment.booking_id}</span>
+                        <span className="font-semibold uppercase tracking-wide text-slate-400">Source</span>
+                        <span className="font-medium text-slate-700">{payment.source}</span>
                         <span className="font-semibold uppercase tracking-wide text-slate-400">Customer</span>
                         <span className="font-medium text-slate-700">{payment.guest_name || "-"}</span>
                         <span className="font-semibold uppercase tracking-wide text-slate-400">Mobile</span>
@@ -4100,7 +4096,7 @@ const Accounts = () => {
                           </>
                         )}
                         <span className="font-semibold uppercase tracking-wide text-slate-400">Mode</span>
-                        <span className="font-medium text-slate-700">{payment.payment_mode || "Cash"}</span>
+                        <span className="font-medium text-slate-700">{payment.payment_mode || "Unknown"}</span>
                         <span className="font-semibold uppercase tracking-wide text-slate-400">Date</span>
                         <span className="font-medium text-slate-700">{dateStr} {timeStr}</span>
                       </div>
