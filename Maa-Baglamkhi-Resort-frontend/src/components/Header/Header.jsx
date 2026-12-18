@@ -320,7 +320,7 @@ const Header = ({
                 <button
                   type="button"
                   onClick={() =>
-                    handleMenuAction("/profile", {
+                    String(userRole).trim().toLowerCase() === "admin" ? handleMenuAction("/settings") : handleMenuAction("/profile", {
                       state: { focusSection: "security" },
                     })
                   }

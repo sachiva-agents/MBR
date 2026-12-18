@@ -1947,12 +1947,26 @@ const Accounts = () => {
       ? records
       : records.filter((record) => normalizePaymentMode(record.paymentMode) === selectedPaymentMode);
 
+  const liveByBooking = new Map(hotelBookings.map(b => [String(b.bookingId ?? b.id), b]));
+  const billingInvoices = customerInvoices.map(invoice => {
+    const bookingId = invoice.booking_id ?? invoice.bookingId ?? invoice.customer_id;
+    const live = liveByBooking.get(String(bookingId));
+    if (!live) return invoice;
+    return {
+      ...invoice, booking_id: bookingId,
+      totalAmount: live.updatedTotalAmount, paidAmount: live.netPaid,
+      remainingAmount: live.remainingAmount, paymentStatus: live.paymentStatus,
+      paymentMode: live.paymentMode || invoice.paymentMode,
+      room_no: live.rooms || invoice.room_no,
+      customer_name: live.guest_name || invoice.customer_name,
+    };
+  });
   const roomFilteredInvoices =
     selectedInvoiceRoom === "all"
-      ? customerInvoices
-      : customerInvoices.filter((invoice) => getInvoiceRoomValue(invoice) === selectedInvoiceRoom);
+      ? billingInvoices
+      : billingInvoices.filter((invoice) => getInvoiceRoomValue(invoice) === selectedInvoiceRoom);
   const invoiceBookingIds = new Set(
-    customerInvoices
+    billingInvoices
       .map((invoice) => String(invoice.booking_id || invoice.customer_id || ""))
       .filter(Boolean),
   );
@@ -2036,10 +2050,10 @@ const Accounts = () => {
       reference: invoice.invoice_no || invoice.invoiceNo || "--",
       customerName: invoice.customer_name || invoice.customerName || "--",
       locationLabel: getInvoiceRoomValue(invoice) ? `Room ${getInvoiceRoomValue(invoice)}` : "--",
-      date: invoice.date || "--",
+      date: invoice.date || invoice.invoiceDate || "--",
       total: toNumber(invoice.totalAmount ?? invoice.total_amount ?? invoice.final_total),
-      paidAmount: toNumber(invoice.paidAmount || invoice.paid_amount || invoice.amount_paid || 0),
-      remainingAmount: toNumber(invoice.remainingAmount ?? invoice.balanceAmount ?? invoice.remaining_amount ?? 0),
+      paidAmount: toNumber(invoice.paidAmount ?? invoice.paid_amount ?? invoice.amount_paid ?? 0),
+      remainingAmount: toNumber(invoice.remainingAmount ?? invoice.balanceAmount ?? invoice.remaining_amount ?? invoice.balanceDue ?? invoice.balance ?? 0),
       paymentMode: getInvoicePaymentMode(invoice),
       paymentStatus: invoice.paymentStatus || invoice.payment_status || invoice.status || "Pending",
       actionId: invoice.booking_id || invoice.customer_id,
@@ -3716,9 +3730,21 @@ const Accounts = () => {
                 <h3 className="mt-1 text-lg sm:text-2xl font-black text-slate-900">
                   Extended accounts controls
                 </h3>
-                <p className="mt-2 text-xs sm:text-sm leading-relaxed text-slate-500">
-                  Along with the existing transaction and invoice workflow, bank, petty cash, GST, vendor, purchase, payroll, and profit-center entries are also managed within this module.
-                </p>
+                <p className="mt-2 text-sm text-slate-600">Center net includes collections and recorded income less refunds and expenses. Unpaid bookings are excluded. Room transfers count when collected by the hotel.</p>
+                <details className="mt-3 text-sm">
+                  <summary className="cursor-pointer font-semibold text-sky-800">When to use each Accounts action</summary>
+                  <dl className="mt-3 space-y-2">
+                    {[
+                      ["Add Petty Cash", "Record small cash receipts or expenses with a date and purpose."],
+                      ["GST Record", "Track a return period, tax payable and filing status."],
+                      ["Vendor Payment", "Record money paid to a supplier against an outstanding purchase."],
+                      ["Create PO", "Order goods from a supplier before delivery or payment."],
+                      ["Payroll", "Record salary, deductions and net pay for an employee."],
+                      ["Profit Entry", "Assign income or expense to a center. Avoid entering an existing collection twice."],
+                      ["UPI / Scanner", "Use the payment QR code for collections. Confirm receipt before marking a bill paid."],
+                    ].map(([action, help]) => <div key={action}><dt className="font-semibold">{action}</dt><dd>{help}</dd></div>)}
+                  </dl>
+                </details>
               </div>
 
               <div className="w-full lg:w-96 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5">

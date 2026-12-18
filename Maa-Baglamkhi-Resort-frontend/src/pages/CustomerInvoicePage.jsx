@@ -102,7 +102,7 @@ const CustomerInvoicePage = () => {
   const paidAmount = useMemo(() => toNumber(invoice?.paidAmount), [invoice?.paidAmount]);
   const balanceDue = useMemo(() => {
     const due = toNumber(invoice?.balanceDue);
-    return due > 0 ? due : Math.max(0, totalAmount - paidAmount);
+    return invoice?.balanceDue != null ? due : Math.max(0, totalAmount - paidAmount);
   }, [invoice?.balanceDue, totalAmount, paidAmount]);
 
   // GST split: 5% total = 2.5% SGST + 2.5% CGST
@@ -483,6 +483,9 @@ const CustomerInvoicePage = () => {
                   <span>CGST @ 2.5%</span>
                   <span className="font-semibold">{formatINR(cgstAmount)}</span>
                 </div>
+                {toNumber(invoice?.refunds) > 0 && (
+                  <div className="flex justify-between text-rose-700"><span>Refund</span><span>-{formatINR(invoice.refunds)}</span></div>
+                )}
                 {discount > 0 && (
                   <div className="flex justify-between">
                     <span>Discount</span>

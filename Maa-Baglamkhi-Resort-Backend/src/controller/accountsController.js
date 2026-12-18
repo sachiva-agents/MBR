@@ -1020,6 +1020,7 @@ const getHotelBillingRecords = async (req, res) => {
       const remaining = Math.max(0, round2(updatedTotalAmount - paid));
       let paymentStatus = "Pending";
       if (normalizeText(row.status) === "cancelled") paymentStatus = "Cancelled";
+      else if (updatedTotalAmount === 0 && total === 0 && paid === 0) paymentStatus = "Unbilled";
       else if (remaining <= 0) paymentStatus = "Paid";
       else if (paid > 0) paymentStatus = "Partial";
 
@@ -1282,16 +1283,43 @@ const getExtendedSummary = async (req, res) => {
           WHERE LOWER(COALESCE(pm.name, '')) LIKE '%cash%'`,
       ),
       query(
-        `SELECT ca.name AS account_name, ca.type AS account_type, COALESCE(SUM(e.amount), 0) AS total
+        `SELECT CASE WHEN t.reference_type='profit_center' THEN SUBSTRING(t.description,15)
+                     ELSE ca.name END AS account_name, ca.type AS account_type,
+                SUM(CASE WHEN (ca.type='revenue' AND e.entry_type='credit')
+                           OR (ca.type='expense' AND e.entry_type='debit')
+                         THEN e.amount ELSE -e.amount END) AS total
            FROM transaction_entries e JOIN chart_of_accounts ca ON ca.id = e.account_id
           JOIN transactions t ON t.id=e.transaction_id
           WHERE ca.type IN ('revenue', 'expense') AND ${postedJournal}
-          GROUP BY ca.id, ca.name, ca.type`,
+          GROUP BY account_name, ca.type
+          UNION ALL
+          SELECT CASE WHEN p.bill_id IS NOT NULL THEN 'Restaurant'
+                      WHEN p.banquet_booking_id IS NOT NULL THEN 'Banquet'
+                      WHEN p.booking_id IS NOT NULL OR i.booking_id IS NOT NULL THEN 'Hotel'
+                      WHEN i.banquet_booking_id IS NOT NULL THEN 'Banquet'
+                      ELSE 'Other' END, 'revenue',
+                 SUM(CASE WHEN p.payment_type='refund' THEN -p.amount ELSE p.amount END)
+            FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id
+           WHERE p.status='completed' GROUP BY 1
+          UNION ALL
+          SELECT 'Hotel','revenue',SUM(b.advance_amount) FROM bookings b
+           WHERE b.advance_amount>0 AND b.status <> 'cancelled'
+             AND NOT EXISTS (SELECT 1 FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id
+               WHERE p.status='completed' AND (p.booking_id=b.id OR i.booking_id=b.id))
+          UNION ALL
+          SELECT 'Restaurant','revenue',SUM(COALESCE(NULLIF(b.paid_amount,0),b.total)) FROM bills b
+           WHERE b.payment_status='paid' AND COALESCE(b.posted_to_room,0)=0 AND b.folio_entry_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.status='completed' AND p.bill_id=b.id)
+          UNION ALL
+          SELECT 'Banquet','revenue',SUM(COALESCE(NULLIF(b.net_received,0),b.advance-COALESCE(b.refund_amount,0)))
+            FROM banquet_bookings b WHERE b.status <> 'cancelled'
+             AND NOT EXISTS (SELECT 1 FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id
+               WHERE p.status='completed' AND (p.banquet_booking_id=b.id OR i.banquet_booking_id=b.id))`,
       ),
     ]);
 
-    // Profit centers derived from the double-entry ledger: bucket revenue and
-    // expense accounts into Hotel / Restaurant / Banquet / Other.
+    // Combine completed collections, legacy receipts without payment rows and signed
+    // journal entries. Unpaid reservations do not generate cash income.
     const buckets = {
       Hotel: { income: 0, expense: 0 },
       Restaurant: { income: 0, expense: 0 },
@@ -1306,7 +1334,7 @@ const getExtendedSummary = async (req, res) => {
       if (name.includes("room") || name.includes("hotel")) key = "Hotel";
       else if (name.includes("restaurant")) key = "Restaurant";
       else if (name.includes("banquet")) key = "Banquet";
-      if (name.startsWith("spa ")) key = "Spa";
+      if (name === "spa" || name.startsWith("spa ")) key = "Spa";
       if (row.account_type === "revenue") buckets[key].income += total;
       else buckets[key].expense += total;
     }

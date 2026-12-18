@@ -346,11 +346,18 @@ const Dashboard = () => {
     };
   }, [loadDashboardData]);
 
-  const mergedBookings = useMemo(() => mergeBookingsWithRooms(bookings, rooms), [bookings, rooms]);
+  const boardRooms = useMemo(() => {
+    const known = new Set(rooms.map(room => String(room.roomNumber).trim().toLowerCase()));
+    const extra = roomsSetup.flatMap(category => (category.roomDetails || [])
+      .filter(detail => detail.roomNumber && !known.has(String(detail.roomNumber).trim().toLowerCase()))
+      .map(detail => ({ ...detail, categoryName: category.name })));
+    return [...rooms, ...normalizeRooms(extra)];
+  }, [rooms, roomsSetup]);
+  const mergedBookings = useMemo(() => mergeBookingsWithRooms(bookings, boardRooms), [bookings, boardRooms]);
 
   const stayOverview = useMemo(
-    () => buildStaySummary(rooms, mergedBookings, boardStartDate),
-    [boardStartDate, mergedBookings, rooms],
+    () => buildStaySummary(boardRooms, mergedBookings, boardStartDate),
+    [boardStartDate, mergedBookings, boardRooms],
   );
 
   const selectedBoardDay = stayOverview.find((day) => day.date === selectedDate) || stayOverview[0] || null;
@@ -769,25 +776,7 @@ const Dashboard = () => {
   const renderBoardColumnContent = (day, key) => {
     const items = day?.board?.[key] || [];
 
-    // For "available" and "cleaning", derive room lists from /hotel/rooms/setup
-    // inventory so category-wise counts always reflect actual room data and update dynamically.
-    // After checkout, room status becomes "Vacant Dirty" → disappears from Available,
-    // appears in Cleaning — both columns use the same source of truth.
-    const availableInventory = key === "available"
-      ? roomsSetup.flatMap((category) =>
-          (category.roomDetails || [])
-            .filter((detail) => String(detail.status || "").toLowerCase() === "available")
-            .map((detail) => ({
-              id: `available-${category.id}-${detail.roomNumber}`,
-              roomId: detail.roomNumber,
-              roomNumber: detail.roomNumber,
-              roomType: normalizeAvailableRoomType(category.name),
-              title: category.name,
-              subtitle: "Ready to sell",
-            })),
-        )
-      : items;
-
+    const availableInventory = items;
     const cleaningInventory = key === "cleaning"
       ? roomsSetup.flatMap((category) =>
           (category.roomDetails || [])

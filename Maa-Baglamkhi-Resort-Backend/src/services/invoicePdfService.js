@@ -415,13 +415,14 @@ const drawTaxInvoice = (doc, booking, RESORT) => {
   const cgst = hasItems ? cgstTotal : (booking.tax != null ? Number(booking.tax) / 2 : 0);
   const roomTotal = taxableAmount + sgst + cgst;
   const roundOff = 0;
-  const serviceTotal = Number(booking.extraCharge || 0);
+  const serviceTotal = hasItems ? 0 : Number(booking.extraCharge || 0);
+  const refunds = Number(booking.refunds ?? booking.totalRefunds ?? booking.folioRefunds ?? 0);
   // Final total is ALWAYS derived from the line items (taxable + SGST + CGST),
   // so the header words line and the payment-detail block agree with the
   // billing table above. The passed-in booking.totalAmount was the
   // pre-tax tariff (500) — trusting it is what printed "Final Total 500"
   // while the table's tax-inclusive line was 525.
-  const finalTotal = Number((roomTotal + serviceTotal - roundOff).toFixed(2));
+  const finalTotal = Number((roomTotal + serviceTotal - roundOff - refunds).toFixed(2));
 
   const totalsRows = [
     ["Tariff Total",   formatINR(tariffTotal),     false],
@@ -431,6 +432,7 @@ const drawTaxInvoice = (doc, booking, RESORT) => {
     ["CGST",           formatINR(cgst),             false],
     ["Room Total",     formatINR(roomTotal),        false],
     ["Round Off Disc.", formatINR(roundOff),        false],
+    ...(refunds > 0 ? [["Refund", formatINR(-refunds), false]] : []),
     ["Final Total",    formatINR(finalTotal),       true],
     ["Service Total",  formatINR(serviceTotal),     false],
   ];
@@ -485,15 +487,15 @@ const drawTaxInvoice = (doc, booking, RESORT) => {
   // paid / outstanding balance (computed server-side from advance +
   // folio payments) when available.
   const amountPaid = Number(
-    booking.paidAmount != null
-      ? booking.paidAmount
+    (booking.totalPayments ?? booking.paidAmount) != null
+      ? (booking.totalPayments ?? booking.paidAmount)
       : booking.remainingAmount != null
         ? finalTotal - Number(booking.remainingAmount)
         : finalTotal,
   );
   const balanceDue = Number(
-    booking.remainingAmount != null
-      ? booking.remainingAmount
+    (booking.balanceDue ?? booking.remainingAmount) != null
+      ? (booking.balanceDue ?? booking.remainingAmount)
       : Math.max(finalTotal - amountPaid, 0),
   );
   // 🐛 FIX (2/2): the row above only ever showed the payment MODE ("Mixed /

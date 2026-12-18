@@ -54,7 +54,7 @@ export const BOARD_BUCKET_META = {
     soft: "bg-emerald-50 text-emerald-700",
   },
   confirmed: {
-    label: "Confirmed",
+    label: "Booked (Confirmed)",
     tone: "border-orange-300",
     bar: "bg-orange-500",
     soft: "bg-orange-50 text-orange-700",
@@ -203,8 +203,8 @@ export const normalizeRooms = (rawRooms) => {
 
 export const expandBookings = (rawBookings) =>
   (Array.isArray(rawBookings) ? rawBookings : []).flatMap((booking) =>
-    toRoomList(booking.rooms).map((roomNumber) => ({
-      bookingId: booking.bookingId,
+    toRoomList(booking.rooms || booking.roomNumber || booking.room_number).map((roomNumber) => ({
+      bookingId: booking.bookingId ?? booking.id,
       bookingCode: booking.bookingCode || booking.booking_code || "",
       guestName: booking.guest_name || booking.guestName || "Walk-in Guest",
       mobile: getBookingContact(booking) || "-",
@@ -212,7 +212,7 @@ export const expandBookings = (rawBookings) =>
       roomNumber,
       roomNo: roomNumber,
       rooms: booking.rooms || roomNumber,
-      bookingStatus: booking.booking_status || booking.bookingStatus || "",
+      bookingStatus: booking.booking_status || booking.bookingStatus || booking.status || "",
       checkIn: formatDateKey(booking.check_in || booking.checkIn),
       checkOut: formatDateKey(booking.check_out || booking.checkOut),
       totalAmount: booking.totalAmount || 0,
@@ -359,7 +359,7 @@ export const getRoomBookingForDate = (roomNumber, date, mergedBookings, includeU
 
   const currentDate = new Date(date);
   const activeBooking = roomBookings.find((booking) => {
-    if (!booking.checkIn || !booking.checkOut) return false;
+    if (!booking.checkIn || !booking.checkOut || !getBookingBoardBucket(booking, date)) return false;
     const checkIn = new Date(booking.checkIn);
     const checkOut = new Date(booking.checkOut);
     return currentDate >= checkIn && currentDate <= checkOut;
@@ -468,7 +468,7 @@ export const buildDailyBoard = (rooms, mergedBookings, date, today) => {
     const roomStayActiveOnDate =
       Boolean(room.guest) && isDateWithinRange(date, roomStayCheckIn, roomStayCheckOut);
 
-    const booking = getRoomBookingForDate(room.roomNumber, date, mergedBookings, !isHistoricalDate);
+    const booking = getRoomBookingForDate(room.roomNumber, date, mergedBookings, false);
     if (booking) {
       if (roomStatus === "occupied" && room.guest && !isHistoricalDate) {
         const isCheckoutDue =

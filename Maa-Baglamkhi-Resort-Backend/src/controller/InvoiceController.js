@@ -362,7 +362,7 @@ exports.getAllInvoices = async (req, res) => {
 
     const seen = new Set();
     const deduped = rows.filter((row) => {
-      const key = `booking:${row.booking_id}`;
+      const key = row.booking_id ? `booking:${row.booking_id}` : `invoice:${row.id}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -538,6 +538,7 @@ exports.generateCustomerInvoice = async (req, res) => {
          COALESCE(c.name, 'Room Charge') AS roomType,
          COALESCE(NULLIF(br.nights, 0), 1) AS nights,
          COALESCE(br.rate_per_night, 0) AS ratePerNight,
+         COALESCE(NULLIF(br.gst_percent, 0), 5) AS gstPercent,
          COALESCE(br.room_charge, 0) AS roomCharge,
          COALESCE(br.extra_charges, 0) AS extraCharges,
          COALESCE(br.total, 0) AS total
@@ -561,6 +562,7 @@ exports.generateCustomerInvoice = async (req, res) => {
         price,
         quantity: qty,
         nights: qty,
+        gstPercent: Number(row.gstPercent),
         total: Number(rowTotal.toFixed(2)),
       };
 
@@ -658,7 +660,7 @@ exports.generateCustomerInvoice = async (req, res) => {
     });
     const discount = Number(folioBuckets.discounts.toFixed(2));
     // Total the invoice has billed the guest, before any money comes back in.
-    const totalAmount = Number((subtotal + tax - folioBuckets.discounts).toFixed(2));
+    const totalAmount = Number((subtotal + tax - folioBuckets.discounts - folioBuckets.refunds).toFixed(2));
 
     // Amount already settled: folio payments and the advance are overlapping
     // views, so take the larger rather than summing them.
@@ -684,8 +686,8 @@ exports.generateCustomerInvoice = async (req, res) => {
     const invoiceNo = existing?.invoice_no || buildInvoiceNo();
     const invoiceType =
       roomItems.length && foodItems.length ? "combined" : foodItems.length ? "restaurant" : "room";
-    const paymentStatus = existing?.payment_status || normalizePaymentStatus(
-      totalAmount > paidAmount ? "partial" : "paid",
+    const paymentStatus = existing?.payment_status === "refunded" ? "refunded" : normalizePaymentStatus(
+      balanceDue <= 0 ? "paid" : paidAmount > 0 ? "partial" : "unpaid",
     );
     const paymentMode = existing?.payment_mode || (paidAmount > 0 ? "Mixed / Recorded" : null);
     const invoiceDate = today();

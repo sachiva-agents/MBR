@@ -654,9 +654,27 @@ const mapInvoiceStatusToPaymentStatus = (status) => {
 // column default's tolerance.
 const normalizePaymentMethod = require("../utils/restaurantPaymentMethod");
 
-const createRestaurantBill = async (data) => {
-  const conn = await db.getConnection();
+// Serialize preview saves and payments for the same restaurant visit.
+const lockBillVisit = async (conn, data) => {
+  if (!data.tokenId) return;
+  const [[visit]] = await conn.query("SELECT status, table_number FROM tokens WHERE id=? FOR UPDATE", [data.tokenId]);
+  const [[settled]] = await conn.query(
+    "SELECT id FROM bills WHERE token_id=? AND (payment_status='paid' OR posted_to_room=1 OR folio_entry_id IS NOT NULL) LIMIT 1 FOR UPDATE",
+    [data.tokenId],
+  );
+  const table = data.table || data.tableNumber;
+  if (!visit || visit.status !== "active" || settled || (table && String(visit.table_number) !== String(table))) {
+    throw Object.assign(new Error("Order changed or already settled. Refresh the payment board."), {statusCode: 409});
+  }
+};
+
+const createRestaurantBill = async (data, transaction) => {
+  const conn = transaction || await db.getConnection();
   try {
+    if (!transaction) {
+      await conn.beginTransaction();
+      await lockBillVisit(conn, data);
+    }
     const reusableBill = await findReusableOpenBill(conn, data);
     if (reusableBill?.id) {
       await conn.query(
@@ -701,15 +719,8 @@ const createRestaurantBill = async (data) => {
         console.error("[restaurantController] Legacy bill sync failed (non-blocking):", syncErr.message);
       }
 
+      if (!transaction) await conn.commit();
       return { insertId: reusableBill.id, bill: null };
-    }
-
-    // Release token_id from any settled bill that would block the INSERT
-    if (data.tokenId) {
-      await conn.query(
-        `UPDATE bills SET token_id = NULL WHERE token_id = ? AND LOWER(COALESCE(payment_status, 'unpaid')) IN ('paid', 'posted to room')`,
-        [Number(data.tokenId)],
-      );
     }
 
     const sql = `
@@ -742,9 +753,13 @@ const createRestaurantBill = async (data) => {
       console.error("[restaurantController] Legacy bill sync failed (non-blocking):", syncErr.message);
     }
 
+    if (!transaction) await conn.commit();
     return { insertId: result.insertId, bill: null };
+  } catch (error) {
+    if (!transaction) await conn.rollback();
+    throw error;
   } finally {
-    conn.release();
+    if (!transaction) conn.release();
   }
 };
 
@@ -838,6 +853,7 @@ const processBillPayment = async (data) => {
   try {
     await conn.beginTransaction();
 
+    await lockBillVisit(conn, data);
     let billId = Number(data.billId || 0) || null;
     let billRow = null;
 
@@ -863,7 +879,7 @@ const processBillPayment = async (data) => {
         }
       }
 
-      if (!billId) {
+      if (!billId && !lookupTokenId) {
         const [matchedBills] = await conn.query(
           `
             SELECT id
@@ -893,7 +909,7 @@ const processBillPayment = async (data) => {
       }
 
       const currentStatus = String(billRow.payment_status || "").toLowerCase();
-      if (currentStatus === "paid" || currentStatus === "posted to room") {
+      if ((data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
         const error = new Error("Bill already paid");
         error.statusCode = 409;
         throw error;
@@ -948,7 +964,7 @@ const processBillPayment = async (data) => {
         ...data,
         paymentMethod: data.paymentMethod,
         invoiceStatus: "Paid",
-      }).then(r => r.insertId);
+      }, conn).then(r => r.insertId);
 
       const [createdBills] = await conn.query("SELECT * FROM bills WHERE id=? LIMIT 1", [billId]);
       billRow = createdBills[0];
@@ -1000,7 +1016,10 @@ const processBillPayment = async (data) => {
       [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), Number(billRow.total || data.total || 0), billId],
     );
 
-    if (billRow.table_number) {
+    if (billRow.token_id) {
+      await conn.query("UPDATE tokens SET status='completed' WHERE id=? AND status='active'", [billRow.token_id]);
+      await conn.query("UPDATE orders SET status='completed' WHERE token_id=? AND status='pending'", [billRow.token_id]);
+    } else if (billRow.table_number) {
       await conn.query(
         "UPDATE tokens SET status='completed' WHERE table_number=? AND status='active'",
         [billRow.table_number],
@@ -1161,7 +1180,7 @@ exports.createBill = async (req, res) => {
       message: "Bill created",
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to create bill", error: err.message });
+    res.status(err.statusCode || 500).json({ message: "Failed to create bill", error: err.message });
   }
 };
 
@@ -1183,6 +1202,14 @@ const buildBillDateFilter = (query = {}) => {
   return [conditions.length ? "WHERE " + conditions.join(" AND ") : "", params];
 };
 
+const billOverviewFields = `
+          COALESCE(NULLIF(b.table_number,''),t.table_number,b.source_table_number) AS tableNumber,
+          COALESCE(NULLIF(b.customer_name,''),b.customerName) AS customerName,
+          b.entity_type AS entityType, b.waiter_name AS waiterName,
+          b.payment_method AS paymentMethod, b.service_charge AS serviceCharge,
+          b.discount_amount AS discountAmount, b.split_no AS splitNo, b.split_count AS splitCount,
+          t.token_code AS tokenCode`;
+
 exports.getSplitBills = async (req, res) => {
   try {
     const [conditions, params] = buildBillDateFilter(req.query);
@@ -1192,6 +1219,7 @@ exports.getSplitBills = async (req, res) => {
         SELECT
           b.id,
           b.table_number,
+          ${billOverviewFields},
           b.token_id AS tokenId,
           b.entity_type,
           b.waiter_name,
@@ -1230,6 +1258,7 @@ exports.getBills = async (req, res) => {
         SELECT
           b.id,
           b.table_number,
+          ${billOverviewFields},
           b.token_id AS tokenId,
           b.entity_type,
           b.waiter_name,
@@ -1272,8 +1301,8 @@ exports.getBillById = async (req, res) => {
         SELECT
           b.id,
           b.table_number,
+          ${billOverviewFields},
           b.token_id AS tokenId,
-          t.token_code AS tokenCode,
           b.entity_type,
           b.waiter_name,
           b.customer_name,

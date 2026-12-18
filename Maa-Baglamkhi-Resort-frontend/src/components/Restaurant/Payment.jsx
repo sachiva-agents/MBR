@@ -874,7 +874,6 @@ const Payment = ({
   });
   const [splitCount, setSplitCount] = useState(1);
   const [generatedBill, setGeneratedBill] = useState(null);
-  const [isAutoSavingBill, setIsAutoSavingBill] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [chargeableRooms, setChargeableRooms] = useState([]);
   const [roomChargeQuery, setRoomChargeQuery] = useState("");
@@ -1065,50 +1064,7 @@ const Payment = ({
     };
   }, [asModal, invoice]);
 
-  useEffect(() => {
-    if (!invoice || invoice.billId || !invoice.tokenId || isAutoSavingBill) return;
-
-    let active = true;
-    const autoSaveInvoiceBill = async () => {
-      try {
-        setIsAutoSavingBill(true);
-        const response = await restaurantService.createBill({
-          billId: null,
-          table: invoice.table,
-          tokenId: invoice.tokenId,
-          waiterName: invoice.waiterName || null,
-          customerName: invoice.customerName || "",
-          phone: invoice.phone || "",
-          subtotal: Number(invoice.subtotal || 0),
-          gst: Number(invoice.gst || 0),
-          serviceCharge: Number(invoice.serviceCharge || 0),
-          total: Number(invoice.total || 0),
-          discountAmount: Number(invoice.discountAmount || 0),
-          splitCount: Number(invoice.splitCount || invoice.personCount || 1),
-          paymentMethod: null,
-          entityType: invoice.entityType || "Table",
-          invoiceStatus: "Generated",
-        });
-        if (!active) return;
-        const nextInvoice = sanitizeGeneratedInvoice(invoice, response);
-        setGeneratedBill({
-          id: nextInvoice.billId,
-          invoiceStatus: nextInvoice.invoiceStatus || "Generated",
-        });
-        setInvoice((current) => (current ? { ...current, ...nextInvoice } : current));
-        window.dispatchEvent(new Event("tokenUpdated"));
-      } catch {
-        // Keep the screen usable even if autosave fails; pay flow can still create a paid bill.
-      } finally {
-        if (active) setIsAutoSavingBill(false);
-      }
-    };
-
-    autoSaveInvoiceBill();
-    return () => {
-      active = false;
-    };
-  }, [invoice, isAutoSavingBill]);
+  // Preview is read-only. Payment persists the bill in its transaction.
 
   const entityType = invoice?.entityType || invoice?.type || "Table";
 
