@@ -1,7 +1,7 @@
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { ensureFolioSchema } = require("./folioController");
-const { getRequestActor, isWaiterActor, namesMatch } = require("../utils/requestActor");
+const { getRequestActor, isTableOrderActor, isWaiterActor, namesMatch } = require("../utils/requestActor");
 
 // Resolve a payment-mode label to a payment_methods.id. Creates the row if needed.
 const resolvePaymentMethodId = async (paymentMode) => {
@@ -21,7 +21,7 @@ const resolvePaymentMethodId = async (paymentMode) => {
 
 const resolveAssignedWaiterName = (req, fallbackEntityType = "Table") => {
   const actor = getRequestActor(req);
-  if (isWaiterActor(actor) && actor.name) {
+  if (isTableOrderActor(actor) && actor.name) {
     return actor.name;
   }
 
@@ -442,14 +442,14 @@ exports.addOrderItem = async (req, res) => {
   const waiterName = resolveAssignedWaiterName(req);
 
   try {
-    if (isWaiterActor(actor) && await tableOwnedByAnotherWaiter(tableNumber, actor)) {
+    if (isTableOrderActor(actor) && await tableOwnedByAnotherWaiter(tableNumber, actor)) {
       return res.status(403).json({ message: "This table is assigned to another waiter" });
     }
     let created = false;
     const [orderRows] = await db.query("SELECT id, waiter_name FROM orders WHERE table_number=? AND status='pending' ORDER BY id DESC LIMIT 1", [tableNumber]);
     let order = orderRows[0];
 
-    if (isWaiterActor(actor) && order?.waiter_name && !namesMatch(order.waiter_name, actor.name)) {
+    if (isTableOrderActor(actor) && order?.waiter_name && !namesMatch(order.waiter_name, actor.name)) {
       return res.status(403).json({ message: "This table is already running under another waiter" });
     }
 

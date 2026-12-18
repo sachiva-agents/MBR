@@ -4,7 +4,8 @@ const express = require("express");
 const request = require("supertest");
 const jwt = require("jsonwebtoken");
 
-test("waiters can take orders and submit KOTs without billing or setup access", async t => {
+for (const role of ["waiter", "reception"]) {
+test(role + " can take orders and submit KOTs without billing or setup access", async t => {
   const secret = require("crypto").randomUUID();
   const prior = process.env.JWT_SECRET;
   process.env.JWT_SECRET = secret;
@@ -17,7 +18,7 @@ test("waiters can take orders and submit KOTs without billing or setup access", 
   let owner = "Test Waiter";
   t.mock.method(db, "query", async sql => {
     if (sql.includes("FROM users u JOIN roles")) return [[{
-      id: 11, name: "Test Waiter", role: "waiter", session_version: 0,
+      id: 11, name: "Test Waiter", role, session_version: 0,
       permissions_configured: 1, grants_list: grants,
     }]];
     if (sql.includes("UNION ALL")) return [[{waiter_name: owner}]];
@@ -34,7 +35,7 @@ test("waiters can take orders and submit KOTs without billing or setup access", 
   for (const key of ["restaurant", "kitchen", "token"]) {
     app.use("/api/"+key, require("../src/routes/"+key+"Routes"));
   }
-  const token = jwt.sign({id:11,role:"waiter"},secret,{expiresIn:"1m"});
+  const token = jwt.sign({id:11,role},secret,{expiresIn:"1m"});
   const post = (path, data) => request(app).post("/api/"+path).set("Authorization","Bearer "+token).send(data);
   const item = {name:"Tea", quantity:2, price:50};
   const order = {tableNumber:"11", item};
@@ -45,6 +46,7 @@ test("waiters can take orders and submit KOTs without billing or setup access", 
   assert.equal(result.body.order.waiter, owner);
   await post("restaurant/tables",{}).expect(403);
   await post("restaurant/bill/pay",{}).expect(403);
+  if (role === "reception") await request(app).get("/api/kitchen/orders").set("Authorization","Bearer "+token).expect(403);
   owner = "Another waiter";
   await post("token/item",{tokenId:1,name:"Tea"}).expect(403);
   await post("restaurant/order/add",order).expect(403);
@@ -54,3 +56,4 @@ test("waiters can take orders and submit KOTs without billing or setup access", 
   await post("restaurant/order/add",order).expect(403);
   await post("kitchen/order",kot).expect(403);
 });
+}

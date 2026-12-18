@@ -38,8 +38,8 @@ function checkAccess(req, user, grants) {
   }
   const action = read ? "read" : req.method === "DELETE" ? "delete" : req.method === "POST" ? "create" : "update";
   const has = key => grants.includes(mod + "." + key);
-  // A waiter submits a kitchen ticket as the last step of restaurant order creation.
-  if (user.role === "waiter" && resource === "kitchen" && req.method === "POST" && path === "/order") {
+  // Service staff submit a kitchen ticket as the last step of restaurant order creation.
+  if (["waiter", "reception"].includes(user.role) && resource === "kitchen" && req.method === "POST" && path === "/order") {
     return grants.includes("restaurant.create") || grants.includes("restaurant.manage");
   }
   const permitted = has("manage") || has(action) ||

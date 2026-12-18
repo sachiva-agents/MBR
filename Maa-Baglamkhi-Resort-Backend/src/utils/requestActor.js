@@ -18,6 +18,8 @@ const getRequestActor = (req) => {
 
 const isWaiterActor = (actor) => normalizeRole(actor?.role) === "waiter";
 
+const isTableOrderActor = actor => isWaiterActor(actor) || normalizeRole(actor?.role) === "reception";
+
 const namesMatch = (left, right) => {
   const normalizedLeft = normalizeName(left);
   const normalizedRight = normalizeName(right);
@@ -28,6 +30,7 @@ const namesMatch = (left, right) => {
 module.exports = {
   getRequestActor,
   isWaiterActor,
+  isTableOrderActor,
   namesMatch,
   normalizeRole,
   normalizeName,

@@ -6,10 +6,11 @@ const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 const kitchenController = require("../controller/kitchenController");
 
-// Waiters create orders, kitchen staff update/cancel, admin/manager oversee.
-router.use(authMiddleware, roleMiddleware(["admin", "manager", "kitchen", "chef", "waiter"]));
-
-router.post("/order",           kitchenController.createOrder);
+const kitchenRoles = ["admin", "manager", "kitchen", "chef", "waiter"];
+router.use(authMiddleware);
+// Front desk may send a ticket, but cannot administer the kitchen queue.
+router.post("/order", roleMiddleware([...kitchenRoles, "reception"]), kitchenController.createOrder);
+router.use(roleMiddleware(kitchenRoles));
 router.get("/",                 kitchenController.getOrders);
 router.get("/orders",           kitchenController.getOrders);
 router.put("/orders/:id",       kitchenController.updateOrderStatus);

@@ -371,7 +371,7 @@ const MenuPage = () => {
           const tokenRes = await API.get(`/token/table/${table}`);
           tokenId = tokenRes.data?.id || null;
         } catch (error) {
-          if (actor.isWaiter) throw error;
+          if (actor.isWaiter || actor.isReceptionist) throw error;
           tokenId = null;
         }
         if (!tokenId) {
@@ -384,7 +384,7 @@ const MenuPage = () => {
           );
         }
       } catch (tokenErr) {
-        if (actor.isWaiter) throw tokenErr;
+        if (actor.isWaiter || actor.isReceptionist) throw tokenErr;
         console.warn("[MenuPage] Token save skipped:", tokenErr.message);
       }
       await restaurantService.createOrder(

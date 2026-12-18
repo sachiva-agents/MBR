@@ -61,7 +61,7 @@ const TablePage = () => {
   const navigate = useNavigate();
   const { tables, addTable, tokenSnapshots, tableError, setSelectedTable, loadTables } = useContext(RestaurantContext);
   const actor = getCurrentActor();
-  const isWaiter = actor.isWaiter;
+  const orderOnly = actor.isWaiter || actor.isReceptionist;
 
   const [tableForm, setTableForm] = useState({
     number: "",
@@ -452,7 +452,7 @@ const TablePage = () => {
               Real-time floor occupancy and invoicing
             </p>
           </div>
-          {!isWaiter ? (
+          {!orderOnly ? (
             <button
               onClick={() => setShowAddTable(true)}
               className="group inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-[15px] font-bold text-white shadow-lg shadow-blue-600/30 transition-all duration-200 hover:bg-blue-800 hover:shadow-xl hover:shadow-blue-600/40 active:scale-[0.98] sm:w-auto sm:text-[17px]"
@@ -547,7 +547,7 @@ const TablePage = () => {
               !snapshot.tokenId ||
               !snapshot.waiterName ||
               namesMatch(snapshot.waiterName, actor.name);
-            const waiterLocked = isWaiter && !tableOwnedByCurrentWaiter;
+            const waiterLocked = orderOnly && !tableOwnedByCurrentWaiter;
 
 
             return (
@@ -591,7 +591,7 @@ const TablePage = () => {
                   {itemCount ? `${itemCount} items` : "No items"} · {assignedWaiterName}
                 </div>
 
-                {!isWaiter ? (
+                {!orderOnly ? (
                   <div className="mt-2 flex items-center gap-1">
                     <input
                       type="number"
@@ -656,7 +656,7 @@ const TablePage = () => {
                     >
                       Pay
                     </button>
-                  ) : !isWaiter ? (
+                  ) : !orderOnly ? (
                     <button
                       type="button"
                       onClick={() => setRemoveDialogTable(table)}
@@ -669,7 +669,7 @@ const TablePage = () => {
                     <span />
                   )}
 
-                  {!isWaiter && (occupied && itemCount ? true : showPayNow) ? (
+                  {!orderOnly && (occupied && itemCount ? true : showPayNow) ? (
                     <button
                       type="button"
                       onClick={() => setRemoveDialogTable(table)}
@@ -734,7 +734,7 @@ const TablePage = () => {
         </div>
       </div>
 
-      {!isWaiter ? (
+      {!orderOnly ? (
         <AddTableModal
           open={showAddTable}
           onClose={() => setShowAddTable(false)}
@@ -745,7 +745,7 @@ const TablePage = () => {
         />
       ) : null}
 
-      {!isWaiter && removeDialogTable ? (
+      {!orderOnly && removeDialogTable ? (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-blue-100 bg-white shadow-2xl sm:rounded-[28px]">
             <div className="border-b border-blue-100/70 bg-gradient-to-r from-rose-50/60 to-white px-5 py-5 sm:px-7 sm:py-6">

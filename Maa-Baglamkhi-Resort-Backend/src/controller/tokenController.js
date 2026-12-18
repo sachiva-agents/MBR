@@ -1,9 +1,9 @@
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
-const { getRequestActor, isWaiterActor, namesMatch } = require("../utils/requestActor");
+const { getRequestActor, isTableOrderActor, namesMatch } = require("../utils/requestActor");
 
-const denyIfNotOwnedByWaiter = (record, actor, responseMessage, res) => {
-  if (!isWaiterActor(actor)) return false;
+const denyIfNotOwnedByServer = (record, actor, responseMessage, res) => {
+  if (!isTableOrderActor(actor)) return false;
   const owner = record?.waiter_name ?? record?.waiter;
   if (!owner || namesMatch(owner, actor.name)) return false;
   res.status(403).json({ message: responseMessage });
@@ -33,7 +33,7 @@ const buildTokenCode = () => {
 exports.createToken = async (req, res) => {
   const actor = getRequestActor(req);
   const { tableNumber, waiter } = req.body;
-  const resolvedWaiter = isWaiterActor(actor) ? actor.name || waiter : waiter;
+  const resolvedWaiter = isTableOrderActor(actor) ? actor.name || waiter : waiter;
 
   if (!tableNumber) {
     return res.status(400).json({ message: "Table required" });
@@ -42,7 +42,7 @@ exports.createToken = async (req, res) => {
   try {
     const activeToken = await getActiveTokenByTable(tableNumber);
 
-    if (denyIfNotOwnedByWaiter(activeToken, actor, "This table is assigned to another waiter", res)) {
+    if (denyIfNotOwnedByServer(activeToken, actor, "This table is assigned to another waiter", res)) {
       return;
     }
 
@@ -93,7 +93,7 @@ exports.getTokenByTable = async (req, res) => {
 
   try {
     const token = await getActiveTokenByTable(table);
-    if (denyIfNotOwnedByWaiter(token, actor, "This token belongs to another waiter", res)) return;
+    if (denyIfNotOwnedByServer(token, actor, "This token belongs to another waiter", res)) return;
     res.json(token || {});
   } catch (err) {
     res.status(500).json(err);
@@ -114,9 +114,9 @@ exports.addItem = async (req, res) => {
     if (!token) {
       return res.status(404).json({ message: "Token not found" });
     }
-    if (denyIfNotOwnedByWaiter(token, actor, "You can add items only to your own token", res)) return;
+    if (denyIfNotOwnedByServer(token, actor, "You can add items only to your own token", res)) return;
 
-    if (isWaiterActor(actor) && await tableOwnedByAnotherWaiter(token.table_number, actor)) {
+    if (isTableOrderActor(actor) && await tableOwnedByAnotherWaiter(token.table_number, actor)) {
       return res.status(403).json({ message: "This table is assigned to another waiter" });
     }
 
@@ -148,7 +148,7 @@ exports.getItems = async (req, res) => {
     if (!token) {
       return res.json([]);
     }
-    if (denyIfNotOwnedByWaiter(token, actor, "You can view items only for your own token", res)) return;
+    if (denyIfNotOwnedByServer(token, actor, "You can view items only for your own token", res)) return;
 
     const [items] = await db.query("SELECT * FROM token_items WHERE token_id = ?", [tokenId]);
     res.json(items);
@@ -169,7 +169,7 @@ exports.updateItem = async (req, res) => {
     if (!row) {
       return res.status(404).json({ message: "Token item not found" });
     }
-    if (denyIfNotOwnedByWaiter(row, actor, "You can update only your own token items", res)) return;
+    if (denyIfNotOwnedByServer(row, actor, "You can update only your own token items", res)) return;
 
     // M-F06 (HAG-30): a settled token's revenue is already (or will be)
     // journaled to accounts at close; mutating the settled item rows would
@@ -198,7 +198,7 @@ exports.deleteItem = async (req, res) => {
     if (!row) {
       return res.status(404).json({ message: "Token item not found" });
     }
-    if (denyIfNotOwnedByWaiter(row, actor, "You can delete only your own token items", res)) return;
+    if (denyIfNotOwnedByServer(row, actor, "You can delete only your own token items", res)) return;
 
     // M-F06 (HAG-30): settled token revenue is journaled to accounts at close;
     // deleting an item row after that would remove money with no reversal.
@@ -219,7 +219,7 @@ exports.closeTokenByTable = async (req, res) => {
 
   try {
     const token = await getActiveTokenByTable(table);
-    if (denyIfNotOwnedByWaiter(token, actor, "You can close only your own token", res)) return;
+    if (denyIfNotOwnedByServer(token, actor, "You can close only your own token", res)) return;
 
     // M-F04 (HAG-30): distinguish "no token at all" (404) from "token already
     // closed" (200 no-op) so a retry loop can't double-settle once a row exists.

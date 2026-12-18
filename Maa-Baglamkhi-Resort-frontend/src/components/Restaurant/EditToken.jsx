@@ -166,7 +166,7 @@ const EditToken = () => {
         const tokenRes = await API.get(`/token/table/${table}`);
         const activeTokenId = tokenRes.data?.id || null;
         setTokenId(activeTokenId);
-        setWaiterName(tokenRes.data?.waiter || "Waiter");
+        setWaiterName(tokenRes.data?.waiter_name || tokenRes.data?.waiter || "Waiter");
 
         if (!activeTokenId) {
           setItems([]);
