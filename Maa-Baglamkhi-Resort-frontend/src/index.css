@@ -738,3 +738,52 @@ textarea:focus-visible {
 
   @page { margin: 12mm; }
 }
+
+/* Size the front desk against the usable width beside the navigation. */
+.desk-layout { container: desk / inline-size; }
+.desk-metrics { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.desk-metrics .dash-metric-copy { font-size:12px; line-height:1.4; color:#52637c; }
+.desk-metrics .dash-metric-value { font-variant-numeric:tabular-nums; }
+.desk-board { display:grid; grid-template-columns:124px repeat(5,minmax(0,1fr)); }
+.desk-day > div { padding:9px 6px; font-size:13px; }
+.desk-day > div > div { font-size:12px; }
+.desk-day > div:first-child > span:last-child { width:22px; height:22px; }
+.desk-expanded > div > div > button > span { width:24px; height:24px; }
+.desk-expanded > div > div > button { min-height:44px; }
+.desk-dates > button { font-size:11px; letter-spacing:.06em; }
+@container desk (min-width:560px) {
+  .desk-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@container desk (min-width:760px) and (max-width:1209.99px) {
+  .desk-metrics { grid-template-columns:repeat(12,minmax(0,1fr)); }
+  .desk-metrics > button { grid-column:span 3; }
+  .desk-metrics > button:nth-child(n+5) { grid-column:span 4; }
+}
+@container desk (min-width:560px) and (max-width:759.99px) {
+  .desk-metrics > button:last-child { grid-column:1/-1; }
+}
+@container desk (min-width:1210px) {
+  .desk-metrics { grid-template-columns:repeat(7,minmax(0,1fr)); }
+}
+@container desk (max-width:1080px) {
+  .desk-board { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .desk-day > div:first-child { grid-column:1/-1; justify-content:center; }
+  .desk-expanded > div:first-child { display:none; }
+}
+@container desk (max-width:890px) {
+  .desk-expanded { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .desk-day { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .desk-day > div { border-bottom:1px solid #e2e8f0; }
+  .desk-expanded > div { border-color:#e2e8f0; }
+}
+@container desk (max-width:540px) {
+  .desk-expanded { grid-template-columns:1fr; }
+  .desk-metrics { gap:8px; }
+  .desk-metrics > button { padding:10px; }
+  .desk-metrics > button:last-child { grid-column:1/-1; }
+  .desk-metrics > button > div:last-child > div:first-child { flex-direction:column-reverse; }
+  .desk-dates { display:grid; grid-template-columns:1fr 1fr; }
+  .desk-dates > div { grid-column:1/-1; grid-row:1; justify-content:center; }
+  .desk-dates > button { min-height:42px; justify-content:center; }
+  .desk-day > div > div { font-size:11px; }
+}

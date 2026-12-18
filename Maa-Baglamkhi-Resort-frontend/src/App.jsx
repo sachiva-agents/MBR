@@ -123,7 +123,7 @@ function Layout({ children, setIsAuthenticated, fullWidth }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [footerOverlap, setFooterOverlap] = useState(0);
   const scrollContainerRef = useRef(null);
-  const sidebarWidth = isMobile ? 0 : sidebarOpen ? 250 : 88;
+  const sidebarWidth = isMobile ? 0 : sidebarOpen ? 224 : 68;
   const showDashboardFooter = location.pathname === "/dashboard";
 
   useEffect(() => {
@@ -178,6 +178,7 @@ function Layout({ children, setIsAuthenticated, fullWidth }) {
         />
       ) : null}
       <Sidebar
+        desktopWidth={sidebarWidth}
         footerOverlap={showDashboardFooter && !isMobile ? footerOverlap : 0}
         isMobile={isMobile}
         sidebarOpen={sidebarOpen}

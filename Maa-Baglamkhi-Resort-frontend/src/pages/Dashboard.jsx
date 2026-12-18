@@ -7,7 +7,6 @@ import {
   FaChevronDown,
   FaDoorOpen,
   FaExclamationTriangle,
-  FaBell,
   FaKey,
   FaRupeeSign,
   FaSyncAlt,
@@ -541,7 +540,7 @@ const Dashboard = () => {
     {
       title: "Total Rooms",
       value: String(liveTotalRooms),
-      subtitle: "Calm inventory overview",
+      subtitle: "Room inventory",
       icon: FaBed,
       gradient: "bg-slate-700",
       route: "/hotel/all-bookings",
@@ -557,7 +556,7 @@ const Dashboard = () => {
     {
       title: "Today's Revenue",
       value: `Rs. ${Number(displayRevenue || 0).toLocaleString()}`,
-      subtitle: "Front office and F&B earnings",
+      subtitle: "Front desk and F&B",
       icon: FaRupeeSign,
       gradient: "bg-amber-500",
       route: "/accounts",
@@ -565,7 +564,7 @@ const Dashboard = () => {
     {
       title: "Today's Check-ins",
       value: String(liveCheckins),
-      subtitle: "Guest arrival momentum",
+      subtitle: "Arrivals today",
       icon: FaCheckCircle,
       gradient: "bg-emerald-500",
       route: "/hotel",
@@ -574,7 +573,7 @@ const Dashboard = () => {
     {
       title: "Expected Arrivals",
       value: String(apiMetrics.expectedArrivals || 0),
-      subtitle: "Scheduled arrivals for today",
+      subtitle: "Scheduled today",
       icon: FaDoorOpen,
       gradient: "bg-blue-500",
       route: "/hotel/all-bookings",
@@ -583,7 +582,7 @@ const Dashboard = () => {
     {
       title: "Expected Check-outs",
       value: String(apiMetrics.expectedCheckouts || 0),
-      subtitle: "Planned departures for today",
+      subtitle: "Departures today",
       icon: FaCalendarAlt,
       gradient: "bg-amber-400",
       route: "/hotel/all-bookings",
@@ -592,7 +591,7 @@ const Dashboard = () => {
     {
       title: "Total Revenue Generated",
       value: `Rs. ${totalGeneratedRevenue.toLocaleString()}`,
-      subtitle: "Overall billed revenue snapshot",
+      subtitle: "All billed revenue",
       icon: FaClipboardCheck,
       gradient: "bg-slate-900",
       route: "/accounts",
@@ -880,7 +879,7 @@ const Dashboard = () => {
       const tone = toneMap[key];
 
       return (
-        <div className="max-h-[290px] space-y-3 overflow-y-auto pr-1">
+        <div className="space-y-2 px-1 pt-1">
           {groups.length ? (
             groups.map((group) => {
               const typeKey = `${day?.date || "today"}-${key}-${group.label}`;
@@ -888,25 +887,25 @@ const Dashboard = () => {
 
               return (
                 <div key={group.label} className="relative w-full overflow-visible">
-                  <span className={`absolute -right-1 -top-2 z-20 flex h-8 w-8 items-center justify-center rounded-full border text-sm font-black backdrop-blur-sm ${tone.badge}`}>
+                  <span className={`absolute -right-1 -top-1 z-20 flex h-5 w-5 items-center justify-center rounded-full border text-sm font-black backdrop-blur-sm ${tone.badge}`}>
                     {group.items.length}
                   </span>
-                  <div className={`overflow-hidden rounded-[22px] border bg-white/55 shadow-[0_16px_38px_rgba(15,23,42,0.08)] backdrop-blur-md ${tone.border}`}>
+                  <div className={`overflow-hidden rounded-xl border bg-white/55 shadow-sm backdrop-blur-md ${tone.border}`}>
                     <button
                       type="button"
                       onClick={() => toggleAvailableType(typeKey)}
-                      className={`flex w-full items-center justify-between gap-3 border-b px-4 py-3.5 text-left transition ${tone.button}`}
+                      className={`flex w-full items-center justify-between gap-1 border-b pl-2 pr-3 py-2.5 text-left transition ${tone.button}`}
                     >
                       <div className="min-w-0">
-                        <div className={`text-base font-black uppercase tracking-[0.12em] ${tone.title}`}>
+                        <div className={`text-xs font-black uppercase tracking-wide ${tone.title}`}>
                           {group.label}
                         </div>
-                        <div className={`mt-1 text-sm font-medium ${tone.sub}`}>
-                          {group.items.length} room(s) {subtitleMap[key]}
+                        <div className={`mt-1 text-xs font-medium ${tone.sub}`}>
+                          {group.items.length} {subtitleMap[key]}
                         </div>
                       </div>
                       <span
-                        className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm transition-transform duration-500 ease-out ${
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border shadow-sm transition-transform duration-500 ease-out ${
                           isTypeOpen ? "rotate-180" : "rotate-0"
                         } ${tone.dot}`}
                       >
@@ -1063,7 +1062,7 @@ const Dashboard = () => {
   };
 
   const renderExpandedBoard = (day) => (
-    <div className="w-full grid grid-cols-[110px_repeat(5,minmax(180px,1fr))] border-t border-sky-400 bg-[linear-gradient(180deg,rgba(255,255,255,0.32)_0%,rgba(255,255,255,0.16)_100%)] md:grid-cols-[120px_repeat(5,minmax(210px,1fr))] xl:grid-cols-[150px_repeat(5,1fr)]">
+    <div className="w-full desk-board desk-expanded border-t border-sky-400 bg-[linear-gradient(180deg,rgba(255,255,255,0.32)_0%,rgba(255,255,255,0.16)_100%)]">
       <div className="border-r border-sky-400 bg-[linear-gradient(180deg,rgba(224,242,254,0.55)_0%,rgba(240,249,255,0.2)_100%)]" />
       {boardOrder.map((key) => {
         const meta = BOARD_BUCKET_META[key];
@@ -1073,13 +1072,13 @@ const Dashboard = () => {
         return (
           <div key={`${day.date}-${key}`} className="border-r border-sky-400 bg-[linear-gradient(180deg,rgba(255,255,255,0.4)_0%,rgba(255,255,255,0.16)_100%)] backdrop-blur-sm last:border-r-0 flex flex-col min-w-0">
             <div className="h-1.5 w-full flex-shrink-0" style={{ background: meta.bar.replace('bg-', '').replace('bg-[', '').replace(']', '') }} />
-            <div className="flex flex-col flex-1 min-h-0 w-full px-2 py-2 sm:px-3 sm:py-3">
+            <div className="flex flex-col flex-1 min-h-0 w-full px-2 py-2">
               <button
                 type="button"
                 onClick={() => toggleBucket(key)}
-                className={`flex w-full items-center justify-between gap-2 rounded-[14px] border px-2.5 py-1.5 text-left text-xs shadow-sm sm:rounded-[16px] sm:px-3 sm:py-2 sm:text-sm ${meta.soft}`}
+                className={`flex w-full items-center justify-between gap-2 rounded-[14px] border px-2.5 py-1.5 text-left text-xs shadow-sm sm:py-2 ${meta.soft}`}
               >
-                <div className="text-xs font-black tracking-[0.04em] text-slate-900 sm:text-sm">
+                <div className="text-xs font-bold text-slate-900">
                   {meta.label} ({items.length})
                 </div>
                 <span
@@ -1323,9 +1322,9 @@ const Dashboard = () => {
           <div className="absolute inset-0 bg-[linear-gradient(rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.08)_1px,transparent_1px)] bg-[size:88px_88px] opacity-60" />
         </div>
 
-        <div className="relative w-full overflow-x-hidden space-y-5 px-3 pb-10 pt-3 sm:space-y-6 sm:px-4 sm:pt-4 lg:px-6 xl:px-8">
+        <div className="desk-layout relative w-full space-y-4 pb-8">
           {dashboardError && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-950">{dashboardError}</p>}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-950 via-blue-800 to-blue-500 p-5 shadow-[0_18px_48px_rgba(2,6,23,0.35)] sm:rounded-[2rem] sm:p-6 xl:p-8">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-950 via-blue-800 to-blue-500 p-4 shadow-lg sm:px-6 sm:py-5">
             {/* Animated background orbs */}
             <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/[0.07] blur-2xl" />
             <div className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full bg-sky-300/[0.12] blur-xl" />
@@ -1340,10 +1339,10 @@ const Dashboard = () => {
                   </span>
                   Front Desk
                 </p>
-                <h1 className="mt-3 text-[32px] font-black tracking-tight text-white drop-shadow-sm sm:text-[38px] lg:text-[42px]">
+                <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-[34px] leading-tight">
                   Dashboard
                 </h1>
-                <p className="mt-2 text-sm font-medium text-blue-100/90 sm:text-base">
+                <p className="mt-2 text-sm font-medium text-blue-50">
                   {formatDateLabel(todayISO())} &middot; {liveTotalRooms} rooms &middot; {occupancyRate} occupied
                 </p>
               </div>
@@ -1360,10 +1359,10 @@ const Dashboard = () => {
                 <button
                   type="button"
                   onClick={() => setNotificationOpen(true)}
-                  title="Notifications"
-                  className="dashboard-button-secondary relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition-all duration-200 hover:bg-white/20 hover:scale-105 active:scale-95"
+                  title="Front desk alerts"
+                  className="relative inline-flex h-10 px-3 text-sm font-semibold shrink-0 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition-all duration-200 hover:bg-white/20 hover:scale-105 active:scale-95"
                 >
-                  <FaBell />
+                  Alerts
                   {dashboardNotifications.length ? (
                     <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1 text-[11px] font-bold text-white shadow-lg ring-2 ring-white">
                       {dashboardNotifications.length}
@@ -1373,7 +1372,7 @@ const Dashboard = () => {
                 <button
                   type="button"
                   onClick={() => navigate("/hotel/guest", { state: { resetBookingDraft: true } })}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-xs font-bold uppercase tracking-[0.14em] text-blue-900 shadow-[0_10px_24px_rgba(2,6,23,0.25)] transition-all duration-200 hover:bg-sky-50 hover:scale-[1.02] active:scale-[0.98] sm:w-auto sm:inline-flex"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-white px-3 py-3 text-xs font-bold whitespace-nowrap sm:flex-none sm:px-5 sm:uppercase sm:tracking-wider text-blue-900 shadow-[0_10px_24px_rgba(2,6,23,0.25)] transition-all duration-200 hover:bg-sky-50 hover:scale-[1.02] active:scale-[0.98] sm:w-auto sm:inline-flex"
                 >
                   <FaDoorOpen /> New Booking
                 </button>
@@ -1384,8 +1383,7 @@ const Dashboard = () => {
           {/* ---------------------------------------------------------------- */}
           {/* Metrics                                                          */}
           {/* ---------------------------------------------------------------- */}
-          {/* Responsive metrics grid: 1 col on phone, 2 on sm, 3 on md, 4 on lg, 7 on xl */}
-          <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+          <div className="desk-metrics">
             {metrics.map((metric) => (
               <MetricCard
                 key={metric.title}
@@ -1541,14 +1539,14 @@ const Dashboard = () => {
           {/* Mobile/tablet: compact expandable cards per day with room lists.  */}
           {/* ---------------------------------------------------------------- */}
           <section id="dashboard-stay-overview" className="flex w-full flex-col gap-5 sm:gap-6">
-            <div className="dashboard-card w-full self-stretch p-4 sm:p-5">
+            <div className="dashboard-card w-full self-stretch p-3 sm:p-4">
               <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                 <div>
                   <p className="dashboard-label text-blue-600">
                     Stay Overview
                   </p>
-                  <p className="dashboard-subheading mt-2">
-                    Shows all room statuses for the selected date.
+                  <p className="dashboard-subheading mt-1">
+                    Room status by category
                   </p>
                 </div>
 
@@ -1578,11 +1576,11 @@ const Dashboard = () => {
                 </div>
               </div>
 
-              <div className="mt-5 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-3 flex flex-col gap-2 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="dashboard-label normal-case tracking-[0.08em] text-slate-500">
                   Selected date: <span className="font-semibold text-slate-700">{formatDateLabel(selectedDate)}</span>
                 </div>
-                <div className="dashboard-card-subtle inline-flex flex-wrap items-center gap-2 rounded-full px-3 py-2 shadow-sm sm:ml-auto">
+                <div className="desk-dates inline-flex items-center gap-2 sm:ml-auto">
                   <button
                     type="button"
                     onClick={() => jumpBoardWindow(addDays(boardStartDate, -1))}
@@ -1594,6 +1592,7 @@ const Dashboard = () => {
                     <FaCalendarAlt className="text-blue-600" />
                     <input
                       type="date"
+                      aria-label="Stay overview date"
                       value={boardStartDate}
                       onChange={(event) => jumpBoardWindow(event.target.value)}
                       className="bg-transparent outline-none"
@@ -1611,7 +1610,7 @@ const Dashboard = () => {
 
               {/* ===== Unified Stay Overview board: full 5-column Kanban at all breakpoints ===== */}
               <div className="mt-4 -mx-3 overflow-x-auto px-3 pb-1 [scrollbar-width:thin] sm:-mx-4 sm:px-4 sm:mx-0 sm:px-0">
-                <div className="min-w-[1040px] space-y-3 md:min-w-[1180px] xl:min-w-[1080px]">
+                <div className="space-y-3">
                   {stayOverview.map((day) => {
                     const isExpanded = expandedBoardDay === day.date;
 
@@ -1627,7 +1626,7 @@ const Dashboard = () => {
                         <button
                           type="button"
                           onClick={() => toggleBoardDay(day.date)}
-                          className="grid w-full grid-cols-[110px_repeat(5,minmax(180px,1fr))] text-left md:grid-cols-[120px_repeat(5,minmax(210px,1fr))] xl:grid-cols-[130px_repeat(5,minmax(150px,1fr))]"
+                          className="desk-board desk-day w-full text-left"
                         >
                           <div
                             className={`flex items-center justify-between gap-2 border-r px-2 py-3 text-xs font-bold sm:px-3 sm:text-sm md:text-base ${

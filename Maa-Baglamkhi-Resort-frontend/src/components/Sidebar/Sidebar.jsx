@@ -62,7 +62,7 @@ const SECTION_LABELS = {
   records: "Records",
 };
 
-const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) => {
+const Sidebar = ({ desktopWidth, isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) => {
   // NOTE: unchanged from the previous responsive pass — the mobile overlay,
   // slide-in transform, outside-click-to-close (overlay onClick), and
   // close-on-menu-select (handleNavClick below) already live in this file.
@@ -428,13 +428,14 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
           onTouchStart={() => setHoveredItem(item.id)}
           onTouchEnd={clearHoveredStates}
           onTouchCancel={clearHoveredStates}
-          title={!showLabels ? item.name : undefined}
+          title={item.name}
+          aria-label={item.name}
           className={`
-            sidebar-nav-button group relative isolate flex min-h-[44px] w-full cursor-pointer items-center overflow-hidden rounded-2xl border transition-all duration-300
+            sidebar-nav-button group relative isolate flex min-h-[44px] w-full cursor-pointer items-center overflow-hidden rounded-xl border transition-all duration-300
             ${
               showLabels
-                ? "justify-start gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3"
-                : "justify-center px-2.5 py-2.5 sm:px-3 sm:py-3"
+                ? "justify-start gap-2 px-2 py-1"
+                : "justify-center p-1"
             }
             ${
               highlighted
@@ -446,18 +447,18 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
         >
           <span
             aria-hidden="true"
-            className={`sidebar-nav-fill absolute inset-0 rounded-2xl bg-[linear-gradient(270deg,#2563eb_0%,#2f6df6_48%,#4f8dff_100%)] ${
+            className={`sidebar-nav-fill absolute inset-0 rounded-xl bg-[linear-gradient(270deg,#2563eb_0%,#2f6df6_48%,#4f8dff_100%)] ${
               highlighted ? "scale-x-100" : ""
             }`}
           />
           <span
-            className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all duration-300 sm:h-10 sm:w-10 lg:h-11 lg:w-11 ${
+            className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200 ${
               highlighted
                 ? "bg-white/18 text-white"
                 : "bg-slate-800/80 text-slate-100 group-hover:bg-white/18 group-hover:text-white"
             }`}
           >
-            <Icon className="text-xl" />
+            <Icon className="text-base" />
             {showBadge ? (
               <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-[11px] font-black text-white ring-2 ring-[#0b1728]">
                 {item.badgeCount > 9 ? "9+" : item.badgeCount}
@@ -465,7 +466,7 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
             ) : null}
           </span>
           {showLabels ? (
-            <span className="relative z-10 min-w-0 flex-1 truncate text-left text-sm font-semibold leading-tight text-white sm:text-[15px] lg:text-base">
+            <span className="relative z-10 min-w-0 flex-1 text-left text-[13px] font-semibold leading-tight text-white">
               {item.name}
             </span>
           ) : null}
@@ -515,11 +516,11 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
 
   const renderSectionLabel = (label) =>
     showLabels ? (
-      <p className="truncate px-2 pb-1 pt-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 sm:px-3 sm:text-xs">
+      <p className="px-2 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
         {label}
       </p>
     ) : (
-      <div className="my-2 h-px w-8 self-center bg-white/10" />
+      <div className="mx-auto my-1 h-px w-8 bg-white/10" />
     );
 
   return (
@@ -541,9 +542,10 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
           text-slate-200 shadow-[0_18px_40px_rgba(2,8,23,0.45)]
           transition-all duration-300 ease-in-out
           overflow-hidden overflow-x-hidden
-          ${isMobile ? "w-[82vw] max-w-[300px]" : sidebarOpen ? "w-[240px] lg:w-[250px]" : "w-[76px] lg:w-[88px]"}
+          ${isMobile ? "w-[82vw] max-w-[300px]" : ""}
         `}
       style={{
+  width: isMobile ? undefined : desktopWidth,
   top: isMobile ? "120px" : undefined,
   height: isMobile ? "calc(100dvh - 120px)" : undefined,
   transform: isMobile && !sidebarOpen ? "translateX(-100%)" : "translateX(0)",
@@ -568,9 +570,9 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
         `}</style>
 
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.22),transparent_28%),radial-gradient(circle_at_bottom_left,rgba(14,165,233,0.14),transparent_30%)]" />
-        <div className="relative flex h-full min-h-0 flex-col overflow-x-hidden px-2.5 pb-0 pt-2.5 sm:px-3 sm:pt-3">
+        <div className="relative flex h-full min-h-0 flex-col overflow-x-hidden px-2 pt-2">
           {/* Brand header — click toggles the sidebar, same as the old Menu control */}
-          <div className="-mx-2.5 shrink-0 border-b border-white/10 px-2.5 pb-2.5 sm:-mx-3 sm:px-3 sm:pb-3">
+          <div className="shrink-0 border-b border-white/10 pb-2">
             <button
               type="button"
               aria-label={sidebarOpen ? "Close sidebar" : "Open sidebar"}
@@ -586,21 +588,21 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
               onTouchStart={() => setHoveredControl("brand")}
               onTouchEnd={clearHoveredStates}
               onTouchCancel={clearHoveredStates}
-              className={`flex min-h-[44px] w-full items-center rounded-2xl border border-white/10 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-sm transition-all duration-300 hover:border-blue-400/50 hover:bg-white/[0.09] ${
+              className={`flex min-h-[44px] w-full items-center rounded-xl border border-white/10 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-sm transition-all duration-300 hover:border-blue-400/50 hover:bg-white/[0.09] ${
                 showLabels
-                  ? "justify-start gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-3 sm:py-3"
-                  : "justify-center px-2 py-2.5 sm:py-3"
+                  ? "justify-start gap-2 px-2 py-1.5"
+                  : "justify-center p-1"
               } ${isControlHighlighted("brand") ? "border-blue-400/50 bg-white/[0.09]" : ""}`}
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[linear-gradient(160deg,#f2b73f_0%,#c9861a_100%)] text-base font-black text-[#241503] shadow-[0_6px_14px_rgba(201,134,26,0.35)] sm:h-10 sm:w-10 sm:text-lg lg:h-11 lg:w-11">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[linear-gradient(160deg,#f2b73f_0%,#c9861a_100%)] text-base font-black text-[#241503] shadow-[0_6px_14px_rgba(201,134,26,0.35)]">
                 {brandInitial}
               </span>
               {showLabels ? (
                 <span className="min-w-0 flex-1 text-left">
-                  <span className="block truncate text-base font-bold leading-tight text-white sm:text-lg lg:text-[15px]">
+                  <span className="block text-[13px] font-bold leading-tight text-white break-words">
                     {resortName}
                   </span>
-                  <span className="block truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                  <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                     {roleLabel}
                   </span>
                 </span>
@@ -611,7 +613,7 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
               <button
                 type="button"
                 onClick={() => navigate("/restaurant/notifications")}
-                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-sm font-bold text-slate-200 transition-all duration-300 hover:border-blue-400/50 hover:bg-white/[0.09] hover:text-white"
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-sm font-bold text-slate-200 transition-all duration-300 hover:border-blue-400/50 hover:bg-white/[0.09] hover:text-white"
               >
                 🔔
                 {showLabels && <span>Notifications</span>}
@@ -626,7 +628,7 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
               <button
                 type="button"
                 onClick={() => navigate("/chef-dashboard")}
-                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-sm font-bold text-slate-200 transition-all duration-300 hover:border-blue-400/50 hover:bg-white/[0.09] hover:text-white"
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-sm font-bold text-slate-200 transition-all duration-300 hover:border-blue-400/50 hover:bg-white/[0.09] hover:text-white"
               >
                 🔔
                 {showLabels && <span>Notifications</span>}
@@ -642,23 +644,23 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
           <div className="relative flex min-h-0 flex-1 flex-col">
             <nav
               className={`sidebar-scroll mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden font-bold ${
-                showLabels ? "px-1 py-0 pr-2.5 sm:pr-3" : "items-center px-0 py-0 pr-2"
+                showLabels ? "pr-1" : "px-0"
               }`}
               style={{ scrollbarGutter: "stable" }}
             >
-              <div className="space-y-2">{headItems.map(renderNavButton)}</div>
+              <div className="space-y-1">{headItems.map(renderNavButton)}</div>
 
               {groupedSections.map((group) => (
                 <div key={group.key} className="mt-1">
                   {renderSectionLabel(group.label)}
-                  <div className="space-y-2">{group.items.map(renderNavButton)}</div>
+                  <div className="space-y-1">{group.items.map(renderNavButton)}</div>
                 </div>
               ))}
 
               {profileItem ? (
                 <div className="mt-1">
                   {renderSectionLabel("Account")}
-                  <div className="space-y-2">{renderNavButton(profileItem)}</div>
+                  <div className="space-y-1">{renderNavButton(profileItem)}</div>
                 </div>
               ) : null}
             </nav>
@@ -668,10 +670,10 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
                 keeps the panel's background filling the strip below the button on
                 phones with a home-indicator inset instead of exposing raw black. */}
             <div
-              className={`relative z-10 mt-2 shrink-0 border-t border-white/10 bg-[#09101b] pt-2.5 sm:pt-3 ${
-                showLabels ? "px-2.5 sm:px-3" : "flex justify-center px-2"
+              className={`relative z-10 mt-1 shrink-0 border-t border-white/10 bg-[#09101b] pt-1.5 ${
+                showLabels ? "" : "flex justify-center"
               }`}
-              style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
+              style={{ paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom, 0px))" }}
             >
               <button
                 type="button"
@@ -688,18 +690,18 @@ const Sidebar = ({ isMobile, sidebarOpen, setSidebarOpen, setIsAuthenticated }) 
                 onTouchEnd={clearHoveredStates}
                 onTouchCancel={clearHoveredStates}
                 title="Logout"
-                className={`flex min-h-[44px] w-full items-center rounded-2xl border transition-all duration-300 ${
+                className={`flex min-h-[44px] w-full items-center rounded-xl border transition-all duration-300 ${
                   showLabels
-                    ? "cursor-pointer gap-2 bg-rose-500/14 px-2.5 py-2.5 text-left hover:border-rose-400/80 hover:bg-rose-500/18 sm:px-3 sm:py-3"
-                    : "cursor-pointer justify-center bg-rose-500/14 p-2.5 hover:border-rose-400/80 hover:bg-rose-500/18 sm:p-3"
+                    ? "cursor-pointer gap-2 bg-rose-500/14 px-2 py-1 text-left hover:border-rose-400/80 hover:bg-rose-500/18"
+                    : "cursor-pointer justify-center bg-rose-500/14 p-1 hover:border-rose-400/80 hover:bg-rose-500/18"
                 } ${
                   isControlHighlighted("logout")
                     ? "border-rose-400/90 bg-rose-500/20 shadow-[0_14px_28px_rgba(244,63,94,0.25)]"
                     : "border-rose-400/40"
                 }`}
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-100 sm:h-10 sm:w-10">
-                  <FaSignOutAlt className="text-xl" />
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/20 text-rose-100">
+                  <FaSignOutAlt className="text-base" />
                 </div>
                 {showLabels ? (
                   <div className="min-w-0 flex-1">
