@@ -1,3 +1,5 @@
+const groupBillItems = require("../utils/groupBillItems");
+const billOverviewFields = require("../utils/restaurantBillFields");
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { ensureFolioSchema } = require("./folioController");
@@ -779,7 +781,7 @@ const findReusableOpenBill = async (conn, data) => {
         FROM bills
         WHERE token_id=?
           AND entity_type=?
-          AND LOWER(COALESCE(payment_status, 'unpaid')) NOT IN ('paid')
+          AND payment_status='unpaid' AND paid_at IS NULL AND COALESCE(paid_amount,0)=0
         ORDER BY id DESC
         LIMIT 1
       `,
@@ -909,7 +911,7 @@ const processBillPayment = async (data) => {
       }
 
       const currentStatus = String(billRow.payment_status || "").toLowerCase();
-      if ((data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
+      if (billRow.paid_at || Number(billRow.paid_amount)>0 || ['cancelled','refunded'].includes(currentStatus) || (data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
         const error = new Error("Bill already paid");
         error.statusCode = 409;
         throw error;
@@ -1202,14 +1204,6 @@ const buildBillDateFilter = (query = {}) => {
   return [conditions.length ? "WHERE " + conditions.join(" AND ") : "", params];
 };
 
-const billOverviewFields = `
-          COALESCE(NULLIF(b.table_number,''),t.table_number,b.source_table_number) AS tableNumber,
-          COALESCE(NULLIF(b.customer_name,''),b.customerName) AS customerName,
-          b.entity_type AS entityType, b.waiter_name AS waiterName,
-          b.payment_method AS paymentMethod, b.service_charge AS serviceCharge,
-          b.discount_amount AS discountAmount, b.split_no AS splitNo, b.split_count AS splitCount,
-          t.token_code AS tokenCode`;
-
 exports.getSplitBills = async (req, res) => {
   try {
     const [conditions, params] = buildBillDateFilter(req.query);
@@ -1352,32 +1346,23 @@ exports.payBill = async (req, res) => {
         const { RestaurantPrintService } = require("../services/RestaurantPrintService");
         const { InvoicePrintService } = require("../services/InvoicePrintService");
 
-        const [billForPrint] = await db.query("SELECT * FROM bills WHERE id = ? LIMIT 1", [result.billId]);
-        const [tokenItemsRows] = await db.query(
-          "SELECT item_name, qty, rate FROM token_items WHERE token_id = (SELECT token_id FROM bills WHERE id = ?)",
-          [result.billId],
-        );
-
-        const billItems = tokenItemsRows.length > 0
-          ? tokenItemsRows.map((r) => ({ name: r.item_name, qty: Number(r.qty || 1), rate: Number(r.rate || 0) }))
-          : (req.body.items || []);
-
+        const [[bill]] = await db.query(
+          "SELECT b.*,t.token_code FROM bills b LEFT JOIN tokens t ON t.id=b.token_id WHERE b.id=?", [result.billId]);
+        if (!bill) return;
+        const [lines] = await db.query(
+          "SELECT item_name,qty,rate FROM token_items WHERE token_id=? ORDER BY id", [bill.token_id]);
         const printPayload = {
-          ...result,
-          invoiceNo: String(result.billId || ""),
-          items: billItems,
-          subtotal: Number(billForPrint?.subtotal || req.body.subtotal || 0),
-          gst: Number(billForPrint?.gst || req.body.gst || 0),
-          serviceCharge: Number(billForPrint?.serviceCharge || req.body.serviceCharge || 0),
-          discount: Number(billForPrint?.discountAmount || billForPrint?.discount || req.body.discountAmount || 0),
-          discountAmount: Number(billForPrint?.discountAmount || billForPrint?.discount || req.body.discountAmount || 0),
-          customerName: req.body.customerName || req.body.customer_name || billForPrint?.customerName || "Walk-in Customer",
-          phone: req.body.phone || req.body.customer_phone || billForPrint?.phone || "",
-          tableNumber: req.body.tableNumber || req.body.table || billForPrint?.tableNumber || "",
-          roomNumber: req.body.roomNumber || req.body.room || "",
-          paymentMethod: req.body.paymentMethod || req.body.payment_method || billForPrint?.paymentMethod || "Cash",
-          printedBy: actor.name || actor.email || "System",
-          waiter: billForPrint?.waiter_name || req.body.waiterName || "",
+          ...result, invoiceNo:String(bill.id), invoiceStatus:bill.payment_status,
+          date:bill.paid_at || bill.created_at, tokenId:bill.token_id, tokenCode:bill.token_code,
+          items:groupBillItems(lines.length ? lines : req.body.items),
+          subtotal:Number(bill.subtotal), gst:Number(bill.tax_amount),
+          serviceCharge:Number(bill.service_charge), total:Number(bill.total),
+          discountAmount:Number(bill.discount_amount), discount:Number(bill.discount_amount),
+          customerName:bill.customer_name || bill.customerName || "Walk-in Customer",
+          phone:bill.phone || "", tableNumber:bill.table_number,
+          entityType:bill.entity_type, roomNumber:bill.entity_type === "Room" ? bill.table_number : "",
+          paymentMethod:bill.payment_method, printedBy:actor.name || actor.email || "System",
+          waiter:bill.waiter_name, waiterName:bill.waiter_name,
         };
 
         // Print thermal POS receipt (itemized with SGST/CGST)

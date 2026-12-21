@@ -682,15 +682,16 @@ const Banquet = () => {
   );
 
   const dashboardRevenue = useMemo(() => {
-    const totalRevenue = bookings.reduce(
+    const active = bookings.filter(b => !["Cancelled","Refunded","Inquiry"].includes(b.status));
+    const totalRevenue = active.reduce(
       (sum, booking) => sum + (Number(booking.grandTotal) || 0),
       0
     );
     const advanceReceived = bookings.reduce(
-      (sum, booking) => sum + (Number(booking.advance) || 0),
+      (sum, booking) => sum + (Number(booking.netReceived) || 0),
       0
     );
-    const pendingAmount = bookings.reduce(
+    const pendingAmount = active.reduce(
       (sum, booking) => sum + (Number(booking.balanceDue) || 0),
       0
     );
@@ -1257,6 +1258,17 @@ const Banquet = () => {
       return;
     }
 
+    if (isSavingReservation) return;
+    if ([wizard.advance,wizard.discount,wizard.gstPercent,wizard.eventSupportFee,wizard.decorationFee].some(value => !Number.isFinite(Number(value ?? 0)) || Number(value)<0)
+        || Number(wizard.discount)>wizardTotals.subtotal || Number(wizard.gstPercent)>100
+        || Math.round((wizardTotals.advance - Number(wizard.refundAmount || 0))*100)>Math.round(wizardTotals.grandTotal*100)) {
+      setReservationError("Check charges and discount. Net payments cannot exceed the total.");
+      return;
+    }
+    if (wizardTotals.advance > 0 && (!wizard.paymentMode || wizard.paymentMode === "Pending")) {
+      setReservationError("Choose the payment method for the amount received.");
+      return;
+    }
     if (Number(wizard.refundAmount || 0) > Number(wizard.advance || 0)) {
       setReservationError(
         "Refund amount cannot exceed payment received."
@@ -1314,12 +1326,13 @@ const Banquet = () => {
           ? "Partial"
           : "Pending",
       paymentReferenceNo: wizard.paymentReferenceId || "",
+      meta: reservationMeta,
       notes: buildNotesPayload(wizard.notes, reservationMeta),
     };
 
     try {
       if (editingBookingId) {
-        await API.put(`/banquet/${editingBookingId}`, payload);
+        const saved = await API.put(`/banquet/${editingBookingId}`, payload);
         let updatedStatus = existingBooking?.status || "Confirmed";
 
         if (cancelAfterSave) {
@@ -1329,6 +1342,7 @@ const Banquet = () => {
 
         const updatedBooking = enrichBooking({
           ...payload,
+          ...saved.data.financials,
           id: editingBookingId,
           hallName: selectedHall?.name || "Banquet Hall",
           status: updatedStatus,
@@ -1355,9 +1369,12 @@ const Banquet = () => {
         });
       } else {
         const res = await API.post("/banquet", payload);
+        if (!res.data?.id) throw new Error("Missing reservation ID");
         const newBooking = enrichBooking({
           ...payload,
-          id: res.data?.id || Date.now(),
+          ...res.data.financials,
+          status: "confirmed",
+          id: res.data.id,
           hallName: selectedHall?.name || "Banquet Hall",
           rawStatus: "confirmed",
           invoiceNo: "",
@@ -1389,7 +1406,7 @@ const Banquet = () => {
 
       setBookings((prev) =>
         prev.map((booking) =>
-          booking.id === bookingId ? { ...booking, status: "completed" } : booking
+          booking.id === bookingId ? { ...booking, status: "Completed", rawStatus: "completed" } : booking
         )
       );
     } catch (error) {
@@ -1416,7 +1433,7 @@ const Banquet = () => {
 
     const cancelledBooking = {
       ...booking,
-      status: "cancelled",
+      status: "Cancelled", rawStatus: "cancelled",
       balanceDue: 0,
     };
 
@@ -1484,8 +1501,8 @@ const Banquet = () => {
                   response.data?.netReceived ??
                     Math.max(0, Number(item.advance || 0) - totalRefund)
                 ),
-                status: nextStatus,
-              rawStatus: response.data?.status || rawStatus,
+                status: normalizeBooking({status:nextStatus}).status,
+                rawStatus: response.data?.status || rawStatus,
                 balanceDue: Number(response.data?.balanceDue ?? item.balanceDue ?? 0),
                 paymentStatus:
                   response.data?.paymentStatus ||
@@ -1550,7 +1567,7 @@ const Banquet = () => {
     const updatedBooking = enrichBooking({
       ...booking,
       invoiceNo,
-      status: "completed",
+      status: "Completed", rawStatus: "completed",
     });
 
     setBookings((prev) =>
@@ -1597,7 +1614,7 @@ const Banquet = () => {
       `Lighting: ${lighting?.label || "Standard"}`,
       `Event support: ${formatINR(booking.eventSupportFee || 0)}`,
       `Estimated amount: ${formatINR(estimatedAmount || subtotal)}`,
-      `Paid: ${formatINR(booking.advance || 0)}`,
+      `Paid: ${formatINR(booking.netReceived || 0)}`,
       `Refunded: ${formatINR(booking.refundAmount || 0)}`,
       `Balance due: ${formatINR(booking.balanceDue || 0)}`,
     ];
@@ -2291,7 +2308,7 @@ const Banquet = () => {
                     </div>
                     <div>Guests: {booking.guests}</div>
                     <div>Meal: {booking.mealSection || "Planned"}</div>
-                    <div>Paid: {formatINR(booking.advance || 0)}</div>
+                    <div>Paid: {formatINR(booking.netReceived || 0)}</div>
                     <div>Refunded: {formatINR(booking.refundAmount || 0)}</div>
                     <div>Due: {formatINR(booking.balanceDue || 0)}</div>
                   </div>
@@ -2855,7 +2872,7 @@ const Banquet = () => {
                     <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-100 text-blue-700">
                       <FaReceipt size={13} />
                     </span>
-                    <div className="mt-2 text-[12px] text-[#64748B]">Advance Received</div>
+                    <div className="mt-2 text-[12px] text-[#64748B]">Net Payments Received</div>
                     <div className="text-[15px] font-bold text-[#0B1B33]">
                       {formatINR(dashboardRevenue.advanceReceived)}
                     </div>
@@ -3588,11 +3605,11 @@ const Banquet = () => {
                     />
                   </div>
                   <div>
-                    <label className={labelCls}>Payment Received</label>
+                    <label className={labelCls}>Total received before refunds</label>
                     <input
                       type="number"
                       min="0"
-                      value={wizard.advance}
+                      step="0.01" value={wizard.advance}
                       onChange={(e) =>
                         setWizard((prev) => ({
                           ...prev,
@@ -3641,12 +3658,12 @@ const Banquet = () => {
                   </div>
                   {editingBookingId ? (
                     <div>
-                      <label className={labelCls}>Payment Refund</label>
+                      <label className={labelCls}>Total refunded</label>
                       <input
                         type="number"
                         min="0"
                         max={wizard.advance || 0}
-                        value={wizard.refundAmount}
+                        step="0.01" value={wizard.refundAmount}
                         onChange={(e) =>
                           setWizard((prev) => ({
                             ...prev,

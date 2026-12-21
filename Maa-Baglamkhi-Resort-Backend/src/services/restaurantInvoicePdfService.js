@@ -1,3 +1,4 @@
+const groupBillItems = require("../utils/groupBillItems");
 /**
  * Restaurant Invoice PDF Service
  *
@@ -136,12 +137,12 @@ const generateRestaurantInvoicePdf = async (bill) => {
   const subtotal = round2(bill.subtotal || 0);
   const gst = round2(bill.gst || 0);
   const sgst = round2(gst / 2);
-  const cgst = round2(gst / 2);
+  const cgst = round2(gst - sgst);
   const gstPercent = subtotal > 0 ? round2((gst / subtotal) * 100) : 2.5;
   const discount = round2(bill.discountAmount || bill.discount || 0);
   const serviceCharge = round2(bill.serviceCharge || 0);
   const grandTotal = round2(subtotal + gst + serviceCharge - discount);
-  const items = Array.isArray(bill.items) ? bill.items : [];
+  const items = groupBillItems(bill.items);
   const isPaid = String(paymentStatus).toLowerCase() === "paid";
   const isPosted = String(paymentStatus).toLowerCase() === "posted to room";
 

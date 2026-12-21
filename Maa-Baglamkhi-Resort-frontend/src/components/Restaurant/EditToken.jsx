@@ -3,8 +3,6 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import API from "../../api";
 import { getCurrentActor, namesMatch } from "../../utils/currentActor";
 
-const ACTIVE_INVOICE_KEY = "restaurant-active-invoice";
-const SAVED_INVOICE_KEY = "restaurant-saved-invoice";
 
 const MODAL_VARIANTS = {
   success: {
@@ -363,8 +361,7 @@ const EditToken = () => {
       roomData,
     };
 
-    localStorage.setItem(ACTIVE_INVOICE_KEY, JSON.stringify(invoicePayload));
-    localStorage.setItem(SAVED_INVOICE_KEY, JSON.stringify(invoicePayload));
+
     navigate("/restaurant/payment", { state: invoicePayload });
   };
 

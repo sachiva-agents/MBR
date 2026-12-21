@@ -1,3 +1,4 @@
+import {normalizeBill} from "../../utils/restaurantBill";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import API from "../../api";
@@ -108,7 +109,7 @@ const PaymentBills = () => {
     setSplitLoading(true);
     try {
       const res = await API.get("/restaurant/split-bills");
-      setSplitBills(Array.isArray(res.data) ? res.data : []);
+      setSplitBills(Array.isArray(res.data) ? res.data.map(normalizeBill) : []);
     } catch {
       setSplitBills([]);
     } finally {
@@ -141,7 +142,7 @@ const PaymentBills = () => {
     setRoomsLoadError(roomsSlice.ok ? null : roomsSlice.error);
 
     if (billsSlice.ok) {
-      const nextBills = billsSlice.data;
+      const nextBills = billsSlice.data.map(normalizeBill);
       setBills(nextBills);
       // NOTE: selectedBill is intentionally NOT auto-set here.
       // The detail popup should only open when the user clicks "View"
@@ -187,13 +188,13 @@ const PaymentBills = () => {
   // Get enriched guest info for a bill based on room number
   const getGuestInfoForBill = (bill) => {
     const roomNo = String(bill?.tableNumber || "").trim();
-    return guestLookup.get(roomNo) || null;
+    return String(bill?.entityType).toLowerCase() === "room" && !bill?.paid_at ? guestLookup.get(roomNo) || null : null;
   };
 
   const uniqueBills = useMemo(() => {
     const latestByTable = new Map();
     (Array.isArray(bills) ? bills : []).forEach((bill) => {
-      const key = createBillCardKey(bill);
+      const key = bill.id ?? createBillCardKey(bill);
 
       const existing = latestByTable.get(key);
       if (!existing || Number(bill.id || 0) > Number(existing.id || 0)) {
@@ -489,7 +490,7 @@ const PaymentBills = () => {
                         </span>
                       </div>
                       <div className="mt-0.5 truncate text-[13px] text-slate-500">
-                        {bill.customerName || "--"} · {formatDate(bill.created_at)}
+                        {getCustomerDisplay(bill, getGuestInfoForBill(bill)).name} · {formatDate(bill.created_at)}
                       </div>
                     </div>
                     <div className="text-right">

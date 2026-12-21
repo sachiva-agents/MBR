@@ -62,7 +62,7 @@ const BanquetBookingRow = ({
           Total {formatINR?.(booking.grandTotal || booking.grand_total || 0)}
         </div>
         <div className="font-semibold text-emerald-700">
-          {formatINR?.(booking.advance || booking.paymentReceived || 0)}
+          {formatINR?.(booking.netReceived ?? booking.advance ?? booking.paymentReceived ?? 0)}
         </div>
         <div className="mt-1 text-xs text-amber-600">
           Refunded {formatINR?.(booking.refundAmount || 0)}

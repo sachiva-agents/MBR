@@ -1,3 +1,4 @@
+const billOverviewFields = require("../utils/restaurantBillFields");
 /**
  * HAG-48 — consolidated restaurant payment-board load.
  *
@@ -46,6 +47,7 @@ const loadBillsSlice = async (req) => {
       SELECT
         b.id,
         b.table_number,
+        ${billOverviewFields},
         b.token_id AS tokenId,
         b.entity_type,
         b.waiter_name,

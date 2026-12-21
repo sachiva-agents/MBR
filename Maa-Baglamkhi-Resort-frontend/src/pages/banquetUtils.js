@@ -205,14 +205,13 @@ export function deriveBookingFinancials(booking, halls, pricingConfig) {
   const advance = Number(booking.advance || 0);
   const refundAmount = Number(booking.refundAmount || 0);
   const netReceived =
-    Number(booking.netReceived) || Math.max(0, advance - refundAmount);
+    Math.max(0, Math.round((advance - refundAmount)*100)/100);
   const balanceDue =
     booking.status === "Cancelled" || booking.status === "Refunded"
       ? 0
       : Math.max(0, Math.round((grandTotal - netReceived) * 100) / 100);
   const paymentStatus =
-    booking.paymentStatus ||
-    (booking.status === "Refunded"
+    (booking.status === "Refunded" || (refundAmount > 0 && netReceived === 0)
       ? "Refunded"
       : grandTotal > 0 && netReceived >= grandTotal
       ? "Paid"
@@ -315,20 +314,20 @@ export function normalizeBookingStatus(raw) {
 }
 
 export function normalizeBooking(raw) {
-  const meta = extractMeta(raw.notes || "");
+  const meta = {...extractMeta(raw.notes || ""), ...raw.meta};
   const status = normalizeBookingStatus(raw);
   const selectedCustomMenuItems = parseMenuItemsList(
-    meta.selectedCustomMenuItems
+    raw.selectedCustomMenuItems || meta.selectedCustomMenuItems
   );
   const manualCustomMenuItems = parseMenuItemsList(
-    meta.manualCustomMenuItems || raw.customMenuItems || raw.custom_menu_items
+    raw.manualCustomMenuItems || meta.manualCustomMenuItems || raw.customMenuItems || raw.custom_menu_items
   );
   const customMenuItemsText = buildCustomMenuItemsText(
     selectedCustomMenuItems,
     manualCustomMenuItems
   );
   const selectedRestaurantMenuItems = parseRestaurantMenuSelection(
-    meta.selectedRestaurantMenuItems
+    raw.selectedRestaurantMenuItems || meta.selectedRestaurantMenuItems
   );
   const advance = Number(raw.advance ?? meta.advance ?? meta.paymentReceived ?? 0);
   const refundAmount = Number(
@@ -396,7 +395,7 @@ export function normalizeBooking(raw) {
       raw.payment_reference_id ||
       meta.paymentReferenceId ||
       "",
-    receiptFileName: meta.receiptFileName || "",
+    receiptFileName: raw.receiptFileName || meta.receiptFileName || "",
     paymentReceived: advance,
     refundAmount,
     netReceived: Number(
