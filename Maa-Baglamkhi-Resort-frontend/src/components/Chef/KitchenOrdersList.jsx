@@ -52,7 +52,7 @@ const KitchenOrdersList = ({ orders, loading, onStatusUpdate }) => {
 
   if (loading) {
     return (
-      <div className="rounded-[30px] border border-white/70 bg-white/90 p-8 shadow-[0_20px_55px_rgba(30,64,175,0.08)] backdrop-blur-xl">
+      <div className="dashboard-card p-4">
         <div className="flex items-center justify-center py-16">
           <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-200 border-t-blue-700" />
           <span className="ml-3 text-[17px] font-semibold text-slate-500">Loading kitchen orders...</span>
@@ -62,20 +62,20 @@ const KitchenOrdersList = ({ orders, loading, onStatusUpdate }) => {
   }
 
   return (
-    <section className="space-y-4">
-      <div className="rounded-[30px] border border-white/70 bg-white/90 p-4 shadow-[0_20px_55px_rgba(30,64,175,0.08)] backdrop-blur-xl sm:p-7 lg:p-8">
+    <section className="role-orders space-y-4">
+      <div className="dashboard-card p-4">
         {/* Header + filters */}
-        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-[15px] font-bold uppercase tracking-[0.24em] text-sky-500">
+            <p className="role-caption">
               Kitchen Orders
             </p>
-            <h2 className="mt-1 text-[24px] font-black text-slate-900 sm:text-[30px] lg:text-[34px]">
+            <h2 className="desk-heading">
               Live Kitchen Queue
             </h2>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             {/* Search */}
             <input
               type="text"
@@ -92,7 +92,7 @@ const KitchenOrdersList = ({ orders, loading, onStatusUpdate }) => {
                   key={f.key}
                   type="button"
                   onClick={() => setFilter(f.key)}
-                  className={`rounded-full px-3.5 py-2 text-[13px] font-bold transition-all duration-200 sm:text-[15px] ${
+                  className={`rounded-full px-3 py-2 text-xs font-semibold transition-colors ${
                     filter === f.key
                       ? "bg-gradient-to-r from-blue-700 to-sky-500 text-white shadow-md shadow-blue-200"
                       : "border border-slate-200 bg-white text-slate-500 hover:border-blue-200 hover:text-blue-700"
@@ -108,7 +108,7 @@ const KitchenOrdersList = ({ orders, loading, onStatusUpdate }) => {
 
         {/* Order list */}
         {filtered.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="role-tickets">
             {filtered.map((order) => (
               <KitchenOrderCard
                 key={order.id}
@@ -118,14 +118,14 @@ const KitchenOrdersList = ({ orders, loading, onStatusUpdate }) => {
             ))}
           </div>
         ) : (
-          <div className="rounded-[26px] border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center sm:p-12">
+          <div className="rounded-[26px] border border-dashed border-slate-200 bg-slate-50/60 p-4 text-center">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-blue-50">
               <span className="text-3xl text-blue-400">🍳</span>
             </div>
             <div className="text-[20px] font-black text-slate-900 sm:text-[22px]">
               {filter === "all" ? "No kitchen orders yet" : `No ${filter} orders`}
             </div>
-            <div className="mx-auto mt-2 max-w-md text-[17px] leading-7 text-slate-500 sm:text-[20px] sm:leading-8">
+            <div className="mx-auto mt-2 max-w-md text-sm text-slate-600">
               {filter === "all"
                 ? "New orders from the restaurant will automatically appear here as they come in."
                 : `Switch to a different filter or wait for new orders.`}

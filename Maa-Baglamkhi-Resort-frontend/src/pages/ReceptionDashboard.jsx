@@ -75,28 +75,28 @@ const ReceptionDashboard = () => {
       {
         label: "Today's Arrivals",
         value: arrivals,
-        note: "Check-in queue for the front desk today.",
+        note: "Expected today",
         icon: FaCalendarCheck,
         tone: "cyan",
       },
       {
         label: "Today's Departures",
         value: departures,
-        note: "Rooms expected to vacate by end of day.",
+        note: "Due to leave today",
         icon: FaCalendarTimes,
         tone: "amber",
       },
       {
         label: "Room Availability",
         value: availableRooms,
-        note: "Rooms currently clean or ready for allocation.",
+        note: "Ready for allocation",
         icon: FaBed,
         tone: "emerald",
       },
       {
         label: "Pending Bookings",
         value: pendingBookings,
-        note: "Reservations that still need action or confirmation.",
+        note: "Awaiting confirmation",
         icon: FaUserCheck,
         tone: "violet",
       },
@@ -107,24 +107,23 @@ const ReceptionDashboard = () => {
     {
       label: "Guest Queue",
       value: bookings.slice(0, 5).length,
-      note: "Top guests visible for quick desk review.",
+      note: "Guests on file",
     },
     {
       label: "Dirty Rooms",
       value: rooms.filter((item) => String(item.status || "").toLowerCase().includes("dirty")).length,
-      note: "Housekeeping follow-up needed before new allotments.",
+      note: "Needs housekeeping",
     },
     {
       label: "Check-out Ready",
       value: bookings.filter((item) => String(item.checkOut || item.check_out || "").slice(0, 10) === localDateISO()).length,
-      note: "Front office settlement preparation for departing guests.",
+      note: "Prepare final bills",
     },
   ], [bookings, rooms]);
 
   const table = useMemo(() => ({
     eyebrow: "Desk Activity",
     title: "Today's guest movement",
-    meta: `${bookings.length} bookings`,
     columns: [
       { key: "guest", label: "Guest" },
       { key: "room", label: "Room" },
@@ -153,14 +152,14 @@ const ReceptionDashboard = () => {
     <RoleDashboardShell
       badge="Reception Hub"
       title="Arrivals and departures"
-      description="Monitor arrivals, departures, room readiness, and essential front-desk operations from one streamlined dashboard."
+      description="Review arrivals, departures and room readiness."
       stats={stats}
       quickActions={[
-        { label: "Guest Check-In", helper: "Create a new booking or quickly check in a walk-in guest.", route: "/hotel/guest", icon: FaDoorOpen, tone: "cyan" },
-        { label: "Guest Check-Out", helper: "Manage departing guest settlements and follow-up actions.", route: "/hotel/communication", icon: FaExchangeAlt, tone: "amber" },
-        { label: "All Bookings", helper: "Manage the reservation queue directly from the front desk.", route: "/hotel/all-bookings", icon: FaCalendarCheck, tone: "emerald" },
-        { label: "Inventory", helper: "Review and manage inventory items and supply status from one place.", route: "/inventory", icon: FaBoxes, tone: "rose" },
-        { label: "Booking History", helper: "Review guest stay history and reference details.", route: "/hotel/booking-history", icon: FaUserCheck, tone: "violet" },
+        { label: "Guest Check-In", helper: "Register a walk-in or arrival.", route: "/hotel/guest", icon: FaDoorOpen, tone: "cyan" },
+        { label: "Guest Check-Out", helper: "Settle a departing guest's bill.", route: "/hotel/communication", icon: FaExchangeAlt, tone: "amber" },
+        { label: "All Bookings", helper: "Review reservations.", route: "/hotel/all-bookings", icon: FaCalendarCheck, tone: "emerald" },
+        { label: "Inventory", helper: "Check stock levels.", route: "/inventory", icon: FaBoxes, tone: "rose" },
+        { label: "Booking History", helper: "Find past stays.", route: "/hotel/booking-history", icon: FaUserCheck, tone: "violet" },
       ]}
       insights={insights}
       table={table}

@@ -111,28 +111,28 @@ const StaffDashboard = () => {
     {
       label: "Attendance Summary",
       value: myAttendance?.status || "Not Marked",
-      note: "Today's personal attendance status.",
+      note: "Today's status",
       icon: FaUserCheck,
       tone: "cyan",
     },
     {
       label: "Assigned Work",
       value: assignments.length,
-      note: "Tasks currently mapped to this staff account.",
+      note: "Assigned to you",
       icon: FaTasks,
       tone: "emerald",
     },
     {
       label: "Announcements",
       value: todaysAnnouncements,
-      note: "Dashboard notifications aur reminders visible today.",
+      note: "Today's reminders",
       icon: FaBell,
       tone: "amber",
     },
     {
       label: "Completed Tasks",
       value: completedTasks,
-      note: "Assignments already closed by this staff account.",
+      note: "Finished assignments",
       icon: FaIdBadge,
       tone: "violet",
     },
@@ -142,17 +142,17 @@ const StaffDashboard = () => {
     {
       label: "Check-In Time",
       value: myAttendance?.checkIn || "--",
-      note: "Today's recorded check-in timing.",
+      note: "Clocked in today",
     },
     {
       label: "Check-Out Time",
       value: myAttendance?.checkOut || "--",
-      note: "Today's current check-out value, if available.",
+      note: "Clocked out today",
     },
     {
       label: "Pending Tasks",
       value: assignments.filter((item) => !["completed", "cancelled"].includes(String(item.status || "").toLowerCase())).length,
-      note: "Assignments still waiting to be completed.",
+      note: "Work still open",
     },
   ], [assignments, myAttendance?.checkIn, myAttendance?.checkOut]);
 
@@ -177,10 +177,10 @@ const StaffDashboard = () => {
       description="Open My Assignments to start a task or mark it complete."
       stats={stats}
       quickActions={[
-        { label: "My Attendance", helper: "Attendance panel kholkar current records dekhein.", route: "/my-attendance", icon: FaUserCheck, tone: "cyan" },
-        { label: "My Assignments", helper: "Assigned tasks aur completion flow manage karein.", route: "/assignments", icon: FaTasks, tone: "emerald" },
-        { label: "My Profile", helper: "Personal profile aur account details open karein.", route: "/profile", icon: FaIdBadge, tone: "violet" },
-        { label: "Task notifications", helper: "Review updates on your assignments.", route: "/assignment-notification", icon: FaBell, tone: "amber" },
+        { label: "My Attendance", helper: "View your records.", route: "/my-attendance", icon: FaUserCheck, tone: "cyan" },
+        { label: "My Assignments", helper: "Update task progress.", route: "/assignments", icon: FaTasks, tone: "emerald" },
+        { label: "My Profile", helper: "Review account details.", route: "/profile", icon: FaIdBadge, tone: "violet" },
+        { label: "Task notifications", helper: "See task updates.", route: "/assignment-notification", icon: FaBell, tone: "amber" },
       ]}
       insights={insights}
       table={table}
