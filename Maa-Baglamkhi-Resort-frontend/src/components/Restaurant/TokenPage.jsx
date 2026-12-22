@@ -15,7 +15,7 @@ const TokenPage = () => {
   const [items, setItems] = useState([]);
   const [tokenId, setTokenId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const waiterName = actor?.name || (entityType === "Room" ? "Room Service" : "Waiter");
+  const [waiterName,setWaiterName] = useState(entityType === "Table" && !actor.isWaiter ? "Choose on menu" : actor.name || "Room Service");
 
   useEffect(() => {
     const loadToken = async () => {
@@ -32,6 +32,7 @@ const TokenPage = () => {
         }
 
         setTokenId(activeToken.id);
+        setWaiterName(activeToken.waiter_name || "Unassigned");
 
         const itemsRes = await API.get(`/token/items/${activeToken.id}`);
         setItems(itemsRes.data || []);
@@ -50,7 +51,7 @@ const TokenPage = () => {
     try {
       let resolvedTokenId = tokenId;
 
-      if (!resolvedTokenId) {
+      if (entityType === "Room" && !resolvedTokenId) {
         const res = await API.post("/token/create", {
           tableNumber: String(table),
           waiter: waiterName,
@@ -60,7 +61,7 @@ const TokenPage = () => {
       }
 
       navigate(`/restaurant/menu/${table}`, {
-        state: { entityType, roomData },
+        state: { entityType, roomData, tokenId: resolvedTokenId },
       });
     } catch (error) {
       alert(error.response?.data?.message || "Token could not be created.");

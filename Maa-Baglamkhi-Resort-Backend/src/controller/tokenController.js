@@ -4,6 +4,11 @@ const { getRequestActor, isTableOrderActor, namesMatch } = require("../utils/req
 
 const denyIfNotOwnedByServer = (record, actor, responseMessage, res) => {
   if (!isTableOrderActor(actor)) return false;
+  if (actor.role === "waiter" && record?.waiter_id) {
+    if (Number(record.waiter_id) === Number(actor.id)) return false;
+    res.status(403).json({message: responseMessage});
+    return true;
+  }
   const owner = record?.waiter_name ?? record?.waiter;
   if (!owner || namesMatch(owner, actor.name)) return false;
   res.status(403).json({ message: responseMessage });
@@ -162,7 +167,7 @@ exports.updateItem = async (req, res) => {
 
   try {
     const [rows] = await db.query(
-      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_name, t.status AS token_status FROM token_items ti INNER JOIN tokens t ON t.id = ti.token_id WHERE ti.id = ? LIMIT 1`,
+      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_id, t.waiter_name, t.status AS token_status FROM token_items ti INNER JOIN tokens t ON t.id = ti.token_id WHERE ti.id = ? LIMIT 1`,
       [req.body?.id]
     );
     const row = rows[0] || null;
@@ -191,7 +196,7 @@ exports.deleteItem = async (req, res) => {
 
   try {
     const [rows] = await db.query(
-      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_name, t.status AS token_status FROM token_items ti INNER JOIN tokens t ON t.id = ti.token_id WHERE ti.id = ? LIMIT 1`,
+      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_id, t.waiter_name, t.status AS token_status FROM token_items ti INNER JOIN tokens t ON t.id = ti.token_id WHERE ti.id = ? LIMIT 1`,
       [id]
     );
     const row = rows[0] || null;

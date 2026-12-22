@@ -45,6 +45,7 @@ export const RestaurantProvider = ({ children }) => {
         snapshots[key] = {
           tokenId: token.id,
           tokenCode: token.tokenCode,
+          waiterId: token.waiterId,
           waiterName: token.waiterName,
           items: token.items || [],
         };
@@ -108,10 +109,12 @@ export const RestaurantProvider = ({ children }) => {
       if (!socket || unsubscribed) return;
 
       const refresh = () => loadTables();
+      socket.on("table-assignment-changed", refresh);
       socket.on("kitchen-order-created", refresh);
       socket.on("kitchen-order-updated", refresh);
 
       return () => {
+        socket.off("table-assignment-changed", refresh);
         socket.off("kitchen-order-created", refresh);
         socket.off("kitchen-order-updated", refresh);
       };

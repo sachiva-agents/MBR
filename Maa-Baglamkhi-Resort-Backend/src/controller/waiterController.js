@@ -9,6 +9,14 @@ const parseItems = (raw) => {
   try { return JSON.parse(raw); } catch { return []; }
 };
 
+// Older tickets have only a name. For current visits also check the account
+// in the write itself, including when two waiters share a display name.
+const visitGuard = `AND (? IS NULL OR entity_type <> 'Table' OR NOT EXISTS (
+  SELECT 1 FROM tokens t WHERE t.table_number=kitchen_orders.table_number
+    AND t.status='active' AND t.created_at<=kitchen_orders.created_at
+    AND t.waiter_id IS NOT NULL AND t.waiter_id<>?
+))`;
+
 const now = () => new Date();
 
 // Add status columns if missing — portable helper works on both MariaDB and
@@ -128,12 +136,13 @@ exports.pickupOrder = async (req, res) => {
       });
     }
 
+    if (isWaiterActor(actor) && !namesMatch(order.waiter_name,actor.name)) return res.status(403).json({message:"Accept the table before pickup"});
     // Atomic update — only succeeds if still Ready
     const [updated] = await db.query(
       `UPDATE kitchen_orders
        SET status = 'Picked Up', picked_up_at = NOW(), waiter_name = ?
-       WHERE id = ? AND status = 'Ready'`,
-      [waiterName || order.waiter_name, id]
+       WHERE id = ? AND status = 'Ready' AND waiter_name <=> ? ${visitGuard}`,
+      [waiterName || order.waiter_name, id, order.waiter_name, waiterName ? actor.id : null, waiterName ? actor.id : null]
     );
 
     if (!updated.affectedRows) {
@@ -202,8 +211,8 @@ exports.markServed = async (req, res) => {
     const [updated] = await db.query(
       `UPDATE kitchen_orders
        SET status = 'Served', served_at = NOW(), waiter_name = COALESCE(?, waiter_name)
-       WHERE id = ?`,
-      [waiterName || order.waiter_name, id]
+       WHERE id = ? AND waiter_name <=> ? ${visitGuard}`,
+      [waiterName || order.waiter_name, id, order.waiter_name, waiterName ? actor.id : null, waiterName ? actor.id : null]
     );
 
     if (!updated.affectedRows) {

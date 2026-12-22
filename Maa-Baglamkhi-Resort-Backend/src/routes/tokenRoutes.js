@@ -21,6 +21,11 @@ const SERVICE_ROLES = ["admin", "manager", "reception", "waiter", "kitchen"];
 const CLOSE_ROLES = ["admin", "manager", "reception", "waiter"];
 router.use(roleMiddleware(SERVICE_ROLES));
 
+const assignment = require("../controller/tableAssignmentController");
+router.get("/waiters", assignment.list);
+router.post("/table-order", assignment.submit);
+router.post("/:id/assign", assignment.assign);
+
 router.post("/create", controller.createToken);
 router.get("/table/:table", controller.getTokenByTable);
 

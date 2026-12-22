@@ -78,8 +78,13 @@ const RestaurantDashboard = () => {
         load(true);
       };
 
+      const refreshAssignments = () => load(true);
+      socket.on("kitchen-order-created", refreshAssignments);
+      socket.on("table-assignment-changed", refreshAssignments);
       socket.on("kitchen-order-ready", onReady);
       return () => {
+        socket.off("kitchen-order-created", refreshAssignments);
+        socket.off("table-assignment-changed", refreshAssignments);
         socket.off("kitchen-order-ready", onReady);
       };
     };
@@ -148,7 +153,7 @@ const RestaurantDashboard = () => {
         description="Review open orders and collect ready dishes from the kitchen."
         stats={stats}
         quickActions={[
-          { label: "My Tables", helper: "Open a table order.", route: "/restaurant", icon: FaCashRegister, tone: "cyan" },
+          { label: "My Tables", helper: "Accept unassigned tables or open an order.", route: "/restaurant", icon: FaCashRegister, tone: "cyan" },
           { label: "My Bills", helper: "Review your bills.", route: "/restaurant/payment-bills", icon: FaReceipt, tone: "emerald" },
           { label: "Delivery queue", helper: "Check dishes for delivery.", route: "/waiter-delivery", icon: FaClipboardCheck, tone: "amber" },
           { label: "Kitchen Queue", helper: actor.isWaiter ? "Track ticket updates." : "Open the kitchen.", route: actor.isWaiter ? "/restaurant/notifications" : "/kitchen", icon: FaUtensils, tone: "violet" },

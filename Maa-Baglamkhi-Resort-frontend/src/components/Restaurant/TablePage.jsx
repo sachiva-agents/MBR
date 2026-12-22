@@ -1,3 +1,4 @@
+import {useWaiters,Handoff} from "./WaiterAssignment";
 import {normalizeBill, closedBill} from "../../utils/restaurantBill";
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -35,6 +36,7 @@ const TablePage = () => {
   const navigate = useNavigate();
   const { tables, addTable, tokenSnapshots, tableError, setSelectedTable, loadTables } = useContext(RestaurantContext);
   const actor = getCurrentActor();
+  const roster = useWaiters(actor.isAdmin || actor.isManager);
   const orderOnly = actor.isWaiter || actor.isReceptionist;
 
   const [tableForm, setTableForm] = useState({
@@ -57,7 +59,7 @@ const TablePage = () => {
   const getDisplayWaiterName = (value) => {
     const normalized = String(value || "").trim();
     if (!normalized) return "Waiter";
-    if (normalized.toLowerCase() === "unassigned") return "Waiter";
+    if (normalized.toLowerCase() === "unassigned") return "Unassigned";
     return normalized;
   };
 
@@ -490,6 +492,7 @@ const TablePage = () => {
                   {itemCount ? `${itemCount} items` : "No items"} · {assignedWaiterName}
                 </div>
 
+                {snapshot.tokenId && <Handoff key={snapshot.tokenId} snapshot={snapshot} actor={actor} roster={roster} refresh={loadTables}/>}
                 {!orderOnly ? (
                   <div className="mt-2 flex items-center gap-1">
                     <input
