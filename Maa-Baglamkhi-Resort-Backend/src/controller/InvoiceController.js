@@ -878,7 +878,7 @@ exports.updateInvoicePaymentStatus = async (req, res) => {
                 process.env.CLIENT_URL ||
                 `http://localhost:${process.env.PORT || 5002}`
               ).replace(/\/+$/, "");
-            fileUrl = `${publicBase}/uploads/invoices/${pdf.fileName}`;
+            fileUrl = publicBase + require("../utils/uploadLinks").signedUpload("/uploads/invoices/" + pdf.fileName, 86400);
             fileName = pdf.fileName;
             filePath = pdf.filePath;
           } catch (pdfErr) {

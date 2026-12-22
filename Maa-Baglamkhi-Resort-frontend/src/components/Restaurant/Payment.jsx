@@ -207,8 +207,8 @@ const buildReceiptHtml = ({
   // Determine paid and balance amounts
   const isPaid = isPaidInvoice(invoice?.invoiceStatus);
   const isPosted = isPostedToRoomInvoice(invoice?.invoiceStatus);
-  const totalAmount = Math.max(0, grandTotal);
-  const paidAmount = isPaid || isPosted ? totalAmount : 0;
+  const totalAmount = invoice?.paidAmount > 0 && invoice.billedTotal ? Number(invoice.billedTotal) : Math.max(0, grandTotal);
+  const paidAmount = isPaid || isPosted ? totalAmount : Number(invoice?.paidAmount || 0);
   const remainingBalance = Math.max(0, totalAmount - paidAmount);
 
   // Invoice No - ensure it ALWAYS shows. Fallback chain: explicit -> billId -> tokenId -> TBD
@@ -1038,7 +1038,7 @@ const Payment = ({
   }, [discountAmount, invoice, serviceCharge, splitCount]);
 
   const computedTotal = useMemo(
-    () => Math.max(0, Number(invoice?.subtotal || 0) + Number(invoice?.gst || 0) + Number(serviceCharge || 0) - Number(discountAmount || 0)),
+    () => invoice?.paidAmount > 0 && invoice?.billedTotal ? invoice.billedTotal : Math.max(0, Number(invoice?.subtotal || 0) + Number(invoice?.gst || 0) + Number(serviceCharge || 0) - Number(discountAmount || 0)),
     [discountAmount, invoice, serviceCharge],
   );
 
@@ -1080,7 +1080,7 @@ const Payment = ({
   }, [chargeableRooms, roomChargeQuery]);
   const isRoomChargeMode = paymentMethod === "Charge To Room";
   const shouldPostSplitToFolio = isRoomChargeMode;
-  const waiterDiscountLocked = actor.isWaiter;
+  const waiterDiscountLocked = actor.isWaiter || invoice?.paidAmount > 0;
   const canChargeToRoom = chargeableRooms.length > 0;
 
   const saveInvoiceState = (patch = {}) => {
@@ -2629,7 +2629,7 @@ const Payment = ({
                       />
                       <button
                         onClick={handleCreateSplitBill}
-                        disabled={submitting || isCurrentBillPaid || isCurrentBillPostedToRoom || (isRoomChargeMode && !selectedChargeRoom)}
+                        disabled={submitting || invoice?.paidAmount > 0 || isCurrentBillPaid || isCurrentBillPostedToRoom || (isRoomChargeMode && !selectedChargeRoom)}
                         className="h-[50px] w-full flex-1 rounded-xl bg-gradient-to-r from-blue-900 via-blue-700 to-sky-500 px-4 text-[15px] font-bold text-white shadow-[0_10px_26px_-10px_rgba(30,64,175,0.55)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 sm:h-[56px] sm:text-[17px]"
                       >
                         {shouldPostSplitToFolio ? "Post To Folio" : "Save Split Bill"}
@@ -2705,7 +2705,7 @@ const Payment = ({
                   <button
                     type="button"
                     onClick={handlePayment}
-                    disabled={submitting || hasCustomerValidationErrors || isCurrentBillPaid || isCurrentBillPostedToRoom}
+                    disabled={submitting || (isRoomChargeMode && invoice?.paidAmount > 0) || hasCustomerValidationErrors || isCurrentBillPaid || isCurrentBillPostedToRoom}
                     className="h-[50px] w-full rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 px-6 text-[15px] font-bold text-white shadow-[0_12px_28px_-10px_rgba(16,185,129,0.55)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-10px_rgba(16,185,129,0.65)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 sm:h-[54px] sm:w-auto sm:min-w-[190px] sm:text-[17px]"
                   >
                     {submitting
@@ -2718,7 +2718,7 @@ const Payment = ({
                             ? "Post To Room Folio"
                             : generatedBill?.id
                               ? "Pay Now"
-                              : "Pay Now & Save Bill"}
+                              : invoice?.paidAmount > 0 ? "Collect balance " + formatCurrency(Math.max(0,computedTotal-invoice.paidAmount)) : "Pay Now & Save Bill"}
                   </button>
                   <button
                     type="button"

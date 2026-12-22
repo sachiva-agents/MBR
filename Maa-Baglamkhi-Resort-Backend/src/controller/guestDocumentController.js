@@ -1,3 +1,5 @@
+const {signedUpload} = require("../utils/uploadLinks");
+const withLink = row => ({...row,file_url:signedUpload(row.file_url)});
 const db = require("../config/db");
 const fs = require("fs");
 const path = require("path");
@@ -80,7 +82,7 @@ exports.uploadByBooking = async (req, res) => {
       bookingId,
       bookingCode: guest.booking_code || "",
       guestName: guestName || "",
-      document,
+      document: document && withLink(document),
     });
   } catch (error) {
     if (!stored) discard();
@@ -142,7 +144,7 @@ exports.listByBooking = async (req, res) => {
 
   try {
     const documents = await GuestIdentificationsModel.findByBookingId(bookingId);
-    res.json(documents);
+    res.json(documents.map(withLink));
   } catch (error) {
     if (process.env.NODE_ENV !== "test") {
       console.error("Guest document fetch failed:", error);

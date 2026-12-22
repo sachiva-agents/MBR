@@ -151,6 +151,8 @@ export const buildBoardInvoices = (board) => {
       items,
       subtotal,
       gst,
+      paidAmount: Number(relatedBill?.paid_amount || 0),
+      billedTotal: Number(relatedBill?.total || 0),
       serviceCharge: Number(relatedBill?.serviceCharge || 0),
       total: Math.max(0,subtotal + gst + Number(relatedBill?.serviceCharge || 0) - Number(relatedBill?.discountAmount || 0)),
       discountAmount: Number(relatedBill?.discountAmount || 0),

@@ -204,7 +204,7 @@ exports.sendBanquetInvoiceWhatsApp = async (req, res) => {
 
     // 4. Build the public file URL
     const publicBase = getPublicBaseUrl();
-    const fileUrl = `${publicBase}/uploads/invoices/${pdfResult.fileName}`;
+    const fileUrl = publicBase + require("../utils/uploadLinks").signedUpload("/uploads/invoices/" + pdfResult.fileName, 86400);
 
     // 5. Resolve admin number: request body -> DB lookup -> env fallback
     let adminNumber = req.body?.adminNumber || "";

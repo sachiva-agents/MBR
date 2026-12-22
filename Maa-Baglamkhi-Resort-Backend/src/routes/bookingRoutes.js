@@ -88,6 +88,7 @@ router.use("/room-block", roomBlockRouter);
 router.get("/guest-profile",           guestProfileController.search);
 router.get("/guests",                  guestProfileController.browse);
 router.get("/guests/search",           guestProfileController.searchList);
+router.use("/guest-documents", roleMiddleware(["admin","manager","reception"]));
 router.get("/guest-documents/:bookingId", guestDocumentController.listByBooking);
 router.post("/guest-documents/:bookingId", upload.single("document"), guestDocumentController.uploadByBooking);
 router.delete("/guest-documents/:bookingId/:documentId", guestDocumentController.deleteByBooking);

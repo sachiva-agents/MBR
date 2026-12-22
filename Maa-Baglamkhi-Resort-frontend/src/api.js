@@ -96,6 +96,7 @@ API.interceptors.response.use(
     const isTimeout =
       err.code === "ECONNABORTED" || err.message?.includes("timeout");
     const shouldRetry =
+      ["get","head","options"].includes(String(err.config?.method || "").toLowerCase()) &&
       !err.config?.skipRetry &&
       status !== 401 &&
       (err.code === "ERR_NETWORK" ||

@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 /*
  * CANONICAL FOLIO MONEY CONTRACT — single source of truth for folio / invoice totals.
  *
@@ -277,7 +278,7 @@ exports.getAdvancePaid = async (bookingId) => {
 
   const rows = await runQuery(
     `SELECT COALESCE(SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END), 0) AS paid
-       FROM payments WHERE booking_id = ? AND status = 'completed'`,
+       FROM ${completedPayments} p WHERE booking_id = ? AND status = 'completed'`,
     [Number(bookingId)],
   );
   return exports.round2((rows && rows[0] && rows[0].paid) || 0);

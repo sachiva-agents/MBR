@@ -210,7 +210,7 @@ export function deriveBookingFinancials(booking, halls, pricingConfig) {
     booking.status === "Cancelled" || booking.status === "Refunded"
       ? 0
       : Math.max(0, Math.round((grandTotal - netReceived) * 100) / 100);
-  const paymentStatus =
+  const paymentStatus = booking.status === "Cancelled" ? (netReceived > 0 ? "Refund Pending" : refundAmount > 0 ? "Refunded" : "Cancelled") :
     (booking.status === "Refunded" || (refundAmount > 0 && netReceived === 0)
       ? "Refunded"
       : grandTotal > 0 && netReceived >= grandTotal

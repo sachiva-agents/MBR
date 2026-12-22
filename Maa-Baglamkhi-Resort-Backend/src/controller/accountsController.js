@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 const normalizePaymentMethod = require("../utils/restaurantPaymentMethod");
 const db = require("../config/db");
 const PaymentMethodsModel = require("../models/PaymentMethodsModel");
@@ -525,7 +526,7 @@ const getCanonicalIncomeBasis = async (from, to) => {
   }
   const operational = await queryOne(
     `SELECT COALESCE(SUM(p.amount), 0) AS total
-       FROM payments p
+       FROM ${completedPayments} p
       ${payWhere}`,
     payParams,
   );
@@ -543,7 +544,7 @@ const getCanonicalIncomeBasis = async (from, to) => {
   }
   const refunds = await queryOne(
     `SELECT COALESCE(SUM(p.amount), 0) AS total
-       FROM payments p
+       FROM ${completedPayments} p
       ${refundWhere}`,
     refundParams,
   );
@@ -1283,7 +1284,7 @@ const getExtendedSummary = async (req, res) => {
       // the real payments table; cash is identified via payment_methods.
       queryOne(
         `SELECT COALESCE(SUM(CASE WHEN p.payment_type = 'refund' THEN -p.amount ELSE p.amount END), 0) AS balance
-           FROM (SELECT * FROM payments WHERE status = 'completed') p
+           FROM ${completedPayments} p
            LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
           WHERE LOWER(COALESCE(pm.name, '')) LIKE '%cash%'`,
       ),
@@ -2646,7 +2647,7 @@ const listPettyCash = async (req, res) => {
         p.amount,
         NULL AS approved_by,
         NULL AS notes
-      FROM payments p
+      FROM ${completedPayments} p
       LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
       WHERE p.status = 'completed'
     `;

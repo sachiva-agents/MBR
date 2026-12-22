@@ -293,7 +293,8 @@ async function sync(req, res) {
 
     const body = req.body || {};
     const window = parseWindow(body);
-    const deleteAfter = body.deleteAfter === true;
+    if (body.deleteAfter === true) return res.status(400).json({message:"Clearing device logs is disabled. Sync without deletion."});
+    const deleteAfter = false;
     const summary = await syncMachine(machine, {
       from: window.from,
       to: window.to,

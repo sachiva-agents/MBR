@@ -117,7 +117,7 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
 
     // 6. Build public file URL
     const publicBase = getPublicBaseUrl();
-    const fileUrl = `${publicBase}/uploads/invoices/${pdfResult.fileName}`;
+    const fileUrl = publicBase + require("../utils/uploadLinks").signedUpload("/uploads/invoices/" + pdfResult.fileName, 86400);
 
     // 7. Resolve admin number via raw SQL (replacing UserModel.findAdminWithPhone)
     let adminNumber = req.body?.adminNumber || "";

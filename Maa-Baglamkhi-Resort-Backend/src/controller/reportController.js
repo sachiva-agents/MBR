@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 const db = require("../config/db");
 
 const ensureSchema = async () => {
@@ -22,7 +23,7 @@ exports.daywise = async (req, res) => {
     const [rows] = await db.query(
       `SELECT DATE(created_at) AS date,
               SUM(CASE WHEN payment_type = 'refund' THEN -amount ELSE amount END) AS total
-         FROM payments
+         FROM ${completedPayments} p
         WHERE status = 'completed' AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
         GROUP BY DATE(created_at) ORDER BY date`,
       [start, end],

@@ -291,6 +291,8 @@ const TablePage = () => {
       total,
       date: reusableBill?.created_at || new Date().toISOString(),
       entityType: "Table",
+      paidAmount: Number(reusableBill?.paid_amount || 0),
+      billedTotal: Number(reusableBill?.total || 0),
       billId: reusableBill?.id || null,
       invoiceStatus: reusableBill?.invoiceStatus || null,
       customerName: reusableBill?.customerName || "",

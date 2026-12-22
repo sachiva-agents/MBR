@@ -675,7 +675,10 @@ const cancelBanquetBooking = async (req, res) => {
     const { id } = req.params;
 
     const [result] = await db.query(
-      `UPDATE banquet_bookings SET status = 'cancelled', balance = 0, balance_due = 0 WHERE id = ?`,
+      `UPDATE banquet_bookings SET status = 'cancelled', balance = 0, balance_due = 0,
+        net_received = GREATEST(COALESCE(advance,0)-COALESCE(refund_amount,0),0),
+        payment_status = CASE WHEN net_received > 0 THEN 'Refund Pending'
+          WHEN refund_amount > 0 THEN 'Refunded' ELSE 'Cancelled' END WHERE id = ?`,
       [id]
     );
 
@@ -752,7 +755,7 @@ const refundBanquetBooking = async (req, res) => {
       balanceDue = booking.status === "cancelled" ? 0 : round2(Math.max(0, grandTotal - netReceived));
       fullyRefunded = advancePaid > 0 && totalRefund >= advancePaid;
       nextEnumStatus = booking.status || "cancelled";
-      nextPaymentStatus = normalizePaymentStatus({
+      nextPaymentStatus = booking.status === "cancelled" && netReceived > 0 ? "Refund Pending" : normalizePaymentStatus({
         grandTotal,
         advance: advancePaid,
         refundAmount: totalRefund,
@@ -813,6 +816,7 @@ const deleteBanquetBooking = async (req, res) => {
     // so a refunded booking is recognised by payment_status / refund_amount.
     const status = String(booking.status || "").toLowerCase();
     const paymentStatus = String(booking.payment_status || "").toLowerCase();
+    if (Number(booking.advance)>Number(booking.refund_amount || 0)) return res.status(409).json({message:"Resolve outstanding payments before deleting this reservation"});
     const fullyRefunded =
       toNumber(booking.refund_amount) > 0 &&
       toNumber(booking.refund_amount) >= toNumber(booking.advance);

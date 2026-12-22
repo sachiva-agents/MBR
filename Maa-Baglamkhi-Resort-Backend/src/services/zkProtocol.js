@@ -240,7 +240,8 @@ const zk = {
           return timestamp >= start && timestamp <= end
         })
 
-      if (deleteAfter) await device.clearAttendanceLog()
+      // Device clearing erases even unseen punches outside this pull window.
+      // Retain device logs and rely on the import deduplication key.
       return {
         machineTime,
         rawLogs,

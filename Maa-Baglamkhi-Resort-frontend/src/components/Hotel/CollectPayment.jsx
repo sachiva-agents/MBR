@@ -13,6 +13,7 @@ const formatCurrency = (value) =>
 
 const CollectPayment = () => {
   const location = useLocation();
+  const [paymentKey] = useState(()=>crypto.randomUUID?.() || String(Date.now()));
   const navigate = useNavigate();
 
   const { bookingId } = location.state || {};
@@ -102,8 +103,9 @@ const CollectPayment = () => {
       setLoading(true);
 
       const res = await API.post(`/hotel/advance/${bookingId}`, {
+        idempotencyKey: paymentKey,
         amount: enteredAmount,
-        discount: safeDiscount,
+        discount: safeDiscount, discountMode:"additional", expectedBalance:safeRemaining,
         paymentMode,
       });
 

@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 const db = require("../config/db");
 
 // Folio ledger reading, entry_type normalisation, the advance lookup and the
@@ -297,7 +298,7 @@ const getBookingInvoiceBase = async (customerId) => {
       LEFT JOIN (
         SELECT booking_id,
                SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paidAmount
-        FROM (SELECT * FROM payments WHERE status = 'completed') p
+        FROM ${completedPayments} p
         GROUP BY booking_id
       ) py ON py.booking_id = b.id
       LEFT JOIN (

@@ -279,7 +279,7 @@ const AllBooking = () => {
   }, []);
 
   const handleRefund = (booking) => {
-    setRefundModal({ open: true, booking, amount: "", submitting: false, error: "" });
+    setRefundModal({ open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()), booking, amount: "", submitting: false, error: "" });
   };
 
   const closeRefundModal = () => {
@@ -287,12 +287,13 @@ const AllBooking = () => {
     setRefundModal({ open: false, booking: null, amount: "", submitting: false, error: "" });
   };
 
+  const refundable = Math.max(0,Math.round((Number(refundModal.booking?.paidAmount || 0)-Number(refundModal.booking?.refundAmount || 0))*100)/100);
   const submitRefund = async () => {
     const booking = refundModal.booking;
     if (!booking?.bookingId) return;
 
     const amount = Number(refundModal.amount || 0);
-    const balance = Number(refundModal.booking?.remainingAmount || 0);
+    const balance = Number(refundable);
     if (!amount || amount <= 0) {
       setRefundModal((current) => ({ ...current, error: "Enter a refund amount greater than zero." }));
       return;
@@ -307,7 +308,7 @@ const AllBooking = () => {
 
     try {
       setRefundModal((current) => ({ ...current, submitting: true, error: "" }));
-      await API.post(`/hotel/refund/${booking.bookingId}`, { amount });
+      await API.post(`/hotel/refund/${booking.bookingId}`, { amount, idempotencyKey:refundModal.idempotencyKey });
       setRefundModal({ open: false, booking: null, amount: "", submitting: false, error: "" });
       fetchBookings();
       openFeedbackModal(
@@ -1238,8 +1239,8 @@ const AllBooking = () => {
               Booking #{refundModal.booking?.bookingId}
             </h3>
             <p className="mt-2 text-base font-medium text-slate-600">
-              {refundModal.booking?.guest_name || "--"} | Balance{" "}
-              {formatCurrency(refundModal.booking?.remainingAmount || 0)}
+              {refundModal.booking?.guest_name || "--"} | Refundable{" "}
+              {formatCurrency(refundable)}
             </p>
             <label className="mt-4 block">
               <span className="mb-2 block text-sm font-bold uppercase tracking-[0.16em] text-slate-500">
@@ -1248,7 +1249,7 @@ const AllBooking = () => {
               <input
                 type="number"
                 min="1"
-                max={refundModal.booking?.remainingAmount || 0}
+                max={refundable}
                 value={refundModal.amount}
                 onChange={(event) =>
                   setRefundModal((current) => ({

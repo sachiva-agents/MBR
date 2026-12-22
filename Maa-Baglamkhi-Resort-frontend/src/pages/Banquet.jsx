@@ -1434,6 +1434,7 @@ const Banquet = () => {
     const cancelledBooking = {
       ...booking,
       status: "Cancelled", rawStatus: "cancelled",
+      paymentStatus: booking.netReceived > 0 ? "Refund Pending" : booking.refundAmount > 0 ? "Refunded" : "Cancelled",
       balanceDue: 0,
     };
 

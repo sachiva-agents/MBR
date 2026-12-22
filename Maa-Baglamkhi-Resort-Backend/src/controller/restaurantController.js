@@ -1,3 +1,4 @@
+const priorCollection = require("../utils/priorCollection");
 const groupBillItems = require("../utils/groupBillItems");
 const billOverviewFields = require("../utils/restaurantBillFields");
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
@@ -858,6 +859,7 @@ const processBillPayment = async (data) => {
     await lockBillVisit(conn, data);
     let billId = Number(data.billId || 0) || null;
     let billRow = null;
+    let priorPaise = 0;
 
     if (!billId) {
       const lookupTokenId = Number(data.tokenId || 0) || null;
@@ -911,24 +913,17 @@ const processBillPayment = async (data) => {
       }
 
       const currentStatus = String(billRow.payment_status || "").toLowerCase();
-      if (billRow.paid_at || Number(billRow.paid_amount)>0 || ['cancelled','refunded'].includes(currentStatus) || (data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
+      if (billRow.paid_at || ['cancelled','refunded'].includes(currentStatus) || (data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
         const error = new Error("Bill already paid");
         error.statusCode = 409;
         throw error;
       }
 
-      // The status column can lag behind completed payment rows (a bill 53
-      // row was deleted after its payments were recorded, so a re-payment
-      // against a recreated or re-fetched bill would duplicate). Count the
-      // completed payments on this bill and block when one already exists.
-      const [completedPayments] = await conn.query(
-        `SELECT COUNT(*) AS n FROM ${paymentsTableName} WHERE bill_id = ? AND status = 'completed'`,
-        [billId],
-      );
-      if (Number(completedPayments?.[0]?.n || 0) > 0) {
-        const error = new Error("Bill already paid");
-        error.statusCode = 409;
-        throw error;
+      priorPaise = await priorCollection(conn,paymentsTableName,billRow);
+      if (priorPaise) {
+        // Keep the agreed invoice immutable after the first instalment.
+        data = {...data, subtotal:billRow.subtotal, serviceCharge:billRow.service_charge,
+          gst:billRow.tax_amount, total:billRow.total, discountAmount:billRow.discount_amount};
       }
 
       await conn.query(
@@ -979,6 +974,8 @@ const processBillPayment = async (data) => {
       throw error;
     }
 
+    const collected = (Math.round(Number(billRow.total)*100)-priorPaise)/100;
+    if (!Number.isFinite(collected) || collected<=0) throw Object.assign(Error("Invalid balance"),{statusCode:409});
     const [paymentResult] = await conn.query(
       `
         INSERT INTO ${paymentsTableName} (bill_id, amount, payment_method_id, payment_type, status, received_by, created_at)
@@ -986,7 +983,7 @@ const processBillPayment = async (data) => {
       `,
       [
         Number(billId),
-        Number(billRow.total || data.total || 0),
+        collected,
         await resolvePaymentMethodId(data.paymentMethod || billRow.payment_method || "Cash"),
         data.user?.id || billRow.created_by || null,
       ],
@@ -1003,7 +1000,7 @@ const processBillPayment = async (data) => {
         INSERT INTO accounts_transactions (date, type, description, amount, payment_mode)
         VALUES (?, 'Income', ?, ?, ?)
       `,
-      [transactionDate, description, Number(billRow.total || data.total || 0), data.paymentMethod || "Cash"],
+      [transactionDate, description, collected, data.paymentMethod || "Cash"],
     );
 
     await conn.query(
@@ -1011,11 +1008,11 @@ const processBillPayment = async (data) => {
         UPDATE bills
         SET payment_status='paid',
             payment_method=?,
-            paid_amount=COALESCE(paid_amount,0)+?,
+            paid_amount=total,
             paid_at=NOW()
         WHERE id=?
       `,
-      [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), Number(billRow.total || data.total || 0), billId],
+      [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), billId],
     );
 
     if (billRow.token_id) {
@@ -1040,6 +1037,7 @@ const processBillPayment = async (data) => {
     return {
       billId,
       paymentId: paymentResult.insertId,
+      collected,
       accountTransactionId: accountResult.insertId,
     };
   } catch (error) {

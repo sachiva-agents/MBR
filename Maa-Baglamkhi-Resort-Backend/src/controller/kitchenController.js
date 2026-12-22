@@ -1,3 +1,4 @@
+const atomicWrite = require("../utils/atomicWrite");
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { getRequestActor, isTableOrderActor, isWaiterActor } = require("../utils/requestActor");
@@ -203,7 +204,7 @@ exports.updateOrderStatus = async (req, res) => {
 };
 
 // ── SAVE ORDER ──────────────────────────────────────────────────────────────
-exports.saveOrder = async (req, res) => {
+exports.saveOrder = atomicWrite(async (req, res, {conn}) => {
   const actor = getRequestActor(req);
   if (isWaiterActor(actor)) {
     return res.status(403).json({ message: "Waiter cannot save kitchen orders" });
@@ -211,24 +212,28 @@ exports.saveOrder = async (req, res) => {
 
   const { id } = req.params;
   try {
-    const [rows] = await db.query("SELECT * FROM kitchen_orders WHERE id = ? LIMIT 1", [id]);
+    const [rows] = await conn.query("SELECT * FROM kitchen_orders WHERE id = ? LIMIT 1 FOR UPDATE", [id]);
     const order = rows[0];
     if (!order) {
       return res.status(404).json({ message: "Kitchen order not found" });
     }
 
+    if (order.status === "Saved" || order.token_status === "Closed") {
+      return res.status(409).json({message:"Kitchen ticket already closed"});
+    }
     const items = parseItems(order.items);
     const amount = items.reduce((sum, item) => {
       const quantity = Number(item.qty ?? item.quantity ?? 0);
-      const price = Number(item.price || 0);
-      return sum + quantity * price;
-    }, 0);
+      const price = Number(item.price ?? item.rate ?? 0);
+      return sum + Math.round(quantity * price * 100);
+    }, 0) / 100;
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({message:"Invalid ticket amount"});
     const entityType = inferEntityType(order);
     const reference = String(order.table_number || "--");
     const accountDate = new Date().toISOString().slice(0, 10);
     const description = `Kitchen order saved - ${entityType} ${reference} - Order #${order.id}`;
 
-    const accountResult = await db.query(
+    const [accountResult] = await conn.query(
       `
         INSERT INTO accounts_transactions (date, type, description, amount, payment_mode)
         VALUES (?, 'Income', ?, ?, ?)
@@ -236,7 +241,7 @@ exports.saveOrder = async (req, res) => {
       [accountDate, description, amount, "Kitchen"],
     );
 
-    await db.query(
+    await conn.query(
       "UPDATE kitchen_orders SET status = 'Saved', token_status = 'Closed' WHERE id = ?",
       [id],
     );
@@ -253,7 +258,7 @@ exports.saveOrder = async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: "Failed to save kitchen order", error: err.message });
   }
-};
+});
 
 // ── CANCEL ORDER ────────────────────────────────────────────────────────────
 exports.cancelOrder = async (req, res) => {

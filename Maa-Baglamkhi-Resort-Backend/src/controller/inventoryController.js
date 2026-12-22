@@ -1,3 +1,4 @@
+const transferStock = require("../utils/stockTransfer");
 const db = require("../config/db");
 
 const columnExists = async (tableName, columnName) => {
@@ -28,29 +29,6 @@ const getConnection = async () => {
 const queryWithConnection = async (connection, sql, params = []) => {
   const [rows] = await connection.query(sql, params);
   return rows;
-};
-
-// Resolves a location by explicit id or name against inventory_locations, or
-// null so the caller can skip the location-scoped bookkeeping.
-const resolveStockLocation = async (connection, locationName, locationId) => {
-  const explicit = Number(locationId);
-  if (explicit > 0) return explicit;
-  if (!locationName || !(await tableExists("inventory_locations"))) return null;
-  const rows = await queryWithConnection(
-    connection,
-    "SELECT id FROM inventory_locations WHERE LOWER(name) = LOWER(?) ORDER BY id LIMIT 1",
-    [String(locationName).trim()],
-  );
-  return rows?.[0]?.id || null;
-};
-
-const locationStock = async (connection, itemId, locationId) => {
-  const rows = await queryWithConnection(
-    connection,
-    "SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_stock WHERE inventory_item_id = ? AND location_id = ?",
-    [itemId, locationId],
-  );
-  return normalizeNumber(rows?.[0]?.total);
 };
 
 const beginTransaction = async (connection) => {
@@ -103,14 +81,14 @@ const findInventoryItem = async (connection, itemId, itemName) => {
     if (!(await tableExists(table))) continue;
 
     if (itemId) {
-      const byId = await queryWithConnection(connection, `${ITEM_SELECT[table]} FROM ${table} WHERE id = ? LIMIT 1`, [itemId]);
+      const byId = await queryWithConnection(connection, `${ITEM_SELECT[table]} FROM ${table} WHERE id = ? LIMIT 1 FOR UPDATE`, [itemId]);
       if (byId.length) return normaliseItemRow(byId[0]);
     }
 
     if (itemName) {
       const byName = await queryWithConnection(
         connection,
-        `${ITEM_SELECT[table]} FROM ${table} WHERE LOWER(name) = LOWER(?) ORDER BY id ASC LIMIT 1`,
+        `${ITEM_SELECT[table]} FROM ${table} WHERE LOWER(name) = LOWER(?) ORDER BY id ASC LIMIT 1 FOR UPDATE`,
         [itemName],
       );
       if (byName.length) return normaliseItemRow(byName[0]);
@@ -486,6 +464,9 @@ const ensureSchema = async () => {
     await db.query("ALTER TABLE inventory_waste_log ADD COLUMN item_id INT NULL AFTER id");
   }
 
+  if (!(await columnExists("inventory_transfers", "stock_moves"))) {
+    await db.query("ALTER TABLE inventory_transfers ADD COLUMN stock_moves TEXT NULL");
+  }
   if (!(await columnExists("inventory_transfers", "item_id"))) {
     await db.query("ALTER TABLE inventory_transfers ADD COLUMN item_id INT NULL AFTER id");
   }
@@ -941,7 +922,7 @@ exports.updateWasteLog = async (req, res) => {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1", [req.params.id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1 FOR UPDATE", [req.params.id]);
       const existing = rows[0];
       if (!existing) {
         const error = new Error("Waste log not found.");
@@ -1025,7 +1006,7 @@ exports.deleteWasteLog = async (req, res) => {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1", [req.params.id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1 FOR UPDATE", [req.params.id]);
       const existing = rows[0];
       if (!existing) {
         const error = new Error("Waste log not found.");
@@ -2181,7 +2162,8 @@ exports.recordTransfer = async (req, res) => {
       await beginTransaction(connection);
       const quantity = normalizeNumber(req.body.quantity);
       const matchedItem = await findInventoryItem(connection, req.body.itemId, req.body.itemName);
-      const currentItem = matchedItem || null;
+      if (!matchedItem) throw Object.assign(Error("Unknown item"),{statusCode:400});
+      const currentItem = matchedItem;
       const result = await queryWithConnection(
         connection,
         `INSERT INTO inventory_transfers (item_name, from_store, to_store, quantity, unit, approved_by, transfer_date, notes)
@@ -2191,19 +2173,7 @@ exports.recordTransfer = async (req, res) => {
 
       if (matchedItem && quantity > 0) {
         const rate = normalizeNumber(currentItem.price);
-        const destination = await resolveStockLocation(connection, req.body.toStore, req.body.toStoreId);
-        let balanceAfter = normalizeNumber(currentItem.stock);
-
-        if (destination) {
-          balanceAfter = normalizeNumber(await locationStock(connection, matchedItem.id, destination)) + quantity;
-          await connection.query(
-            `INSERT INTO inventory_stock (inventory_item_id, location_id, quantity)
-             VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)`,
-            [matchedItem.id, destination, quantity],
-          );
-        }
-
+        const {sourceBalance,destinationBalance:balanceAfter} = await transferStock.move(connection,result.insertId,matchedItem,req.body);
         await writeLedgerEntry(connection, {
           itemId: matchedItem.id,
           itemName: matchedItem.name,
@@ -2215,7 +2185,7 @@ exports.recordTransfer = async (req, res) => {
           locationName: req.body.fromStore || null,
           rate,
           amount: rate * quantity,
-          balanceAfter: normalizeNumber(currentItem.stock),
+          balanceAfter:sourceBalance,
           remarks: req.body.notes || null,
           entryDate: req.body.date || null,
         });
@@ -2277,16 +2247,19 @@ exports.updateTransfer = async (req, res) => {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_transfers WHERE id = ? LIMIT 1", [req.params.id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_transfers WHERE id = ? LIMIT 1 FOR UPDATE", [req.params.id]);
       const existing = rows[0];
       if (!existing) {
         const error = new Error("Transfer record not found.");
         error.statusCode = 404;
         throw error;
       }
+      req.body = {fromStore:existing.from_store,toStore:existing.to_store,quantity:existing.quantity,...req.body};
       const quantity = normalizeNumber(req.body.quantity);
       const matchedItem = await findInventoryItem(connection, req.body.itemId || existing.item_id, req.body.itemName || existing.item_name);
 
+      await transferStock.reverse(connection,existing);
+      const balances = await transferStock.move(connection,existing.id,matchedItem,req.body);
       await queryWithConnection(connection, "DELETE FROM inventory_stock_ledger WHERE reference_id = ? AND reference_type IN ('transfer_out','transfer_in')", [req.params.id]);
       await queryWithConnection(
         connection,
@@ -2307,7 +2280,7 @@ exports.updateTransfer = async (req, res) => {
           locationName: req.body.fromStore || null,
           rate: currentItem?.price || 0,
           amount: (currentItem?.price || 0) * quantity,
-          balanceAfter: Number(currentItem?.stock || 0),
+          balanceAfter: balances.sourceBalance,
           remarks: req.body.notes || null,
           entryDate: req.body.date || null,
         });
@@ -2322,7 +2295,7 @@ exports.updateTransfer = async (req, res) => {
           locationName: req.body.toStore || null,
           rate: currentItem?.price || 0,
           amount: (currentItem?.price || 0) * quantity,
-          balanceAfter: Number(currentItem?.stock || 0),
+          balanceAfter: balances.destinationBalance,
           remarks: req.body.notes || null,
           entryDate: req.body.date || null,
         });
@@ -2347,12 +2320,13 @@ exports.deleteTransfer = async (req, res) => {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT id FROM inventory_transfers WHERE id = ? LIMIT 1", [req.params.id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_transfers WHERE id = ? LIMIT 1 FOR UPDATE", [req.params.id]);
       if (!rows[0]) {
         const error = new Error("Transfer record not found.");
         error.statusCode = 404;
         throw error;
       }
+      await transferStock.reverse(connection,rows[0]);
       await queryWithConnection(connection, "DELETE FROM inventory_transfers WHERE id = ?", [req.params.id]);
       await queryWithConnection(connection, "DELETE FROM inventory_stock_ledger WHERE reference_id = ? AND reference_type IN ('transfer_out','transfer_in')", [req.params.id]);
       await commitTransaction(connection);

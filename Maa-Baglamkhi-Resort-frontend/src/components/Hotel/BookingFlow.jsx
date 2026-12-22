@@ -49,55 +49,14 @@ import { downloadCsv } from "../../utils/reportCsv";
 //    editing an existing booking.
 // -----------------------------------------------------------------------------
 
-import axios from "axios";
 import { saveInvoicePdf } from "../../utils/invoicePdf";
 import { getBackendBaseURL } from "../../api";
 
-// Booking uploads are large and slow, so this file keeps its own instance with a
-// 60s timeout. It mirrors the shared client in src/api.js: same base URL, same
-// Bearer token, same audit headers, same 401 handling.
-const bookingAPI = axios.create({
-  baseURL: getBackendBaseURL() + "/api",
-  timeout: 60_000,
-  withCredentials: false,
-});
-
-bookingAPI.interceptors.request.use((req) => {
-  const token = localStorage.getItem("token");
-  if (token) req.headers.Authorization = `Bearer ${token}`;
-  const method = String(req.method || "get").toLowerCase();
-  const inferredAction =
-    req.auditAction ||
-    (req.url?.includes("/login")
-      ? "login"
-      : method === "delete"
-        ? "delete"
-        : method === "put" || method === "patch"
-          ? "update"
-          : method === "post"
-            ? "create"
-            : "read");
-  req.headers["X-Audit-Action"] = inferredAction;
-  req.headers["X-Audit-Source"] = "frontend";
-  return req;
-});
-
-bookingAPI.interceptors.response.use(
-  (res) => res,
-  (err) => {
-    if (err.response?.status === 401 && !err.config?.skipAuthRedirect) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("role");
-      localStorage.removeItem("name");
-      localStorage.removeItem("email");
-      localStorage.removeItem("isAuthenticated");
-      if (window.location.pathname !== "/login") {
-        window.location.assign(`${window.location.origin}/login`);
-      }
-    }
-    return Promise.reject(err);
-  },
-);
+// Share authentication, audit and error handling with other pages.
+const bookingAPI = {
+  post: (url,data,config) => API.post(url,data,{timeout:60000,...config}),
+  put: (url,data,config) => API.put(url,data,{timeout:60000,...config}),
+};
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -3546,6 +3505,7 @@ const BookingFlow = () => {
         if (Number(formData.amount) > 0) {
           parallelTasks.push(
             bookingAPI.post(`/hotel/advance/${bookingId}`, {
+              idempotencyKey: "initial-"+bookingId,
               amount: Number(formData.amount),
               discount: 0,
               paymentMode: formData.paymentMode || "Cash",
@@ -3896,6 +3856,7 @@ const BookingFlow = () => {
     try {
       setCollectModal((c) => ({ ...c, submitting: true }));
       await API.post(`/hotel/advance/${selectedBooking.bookingId}`, {
+        idempotencyKey:collectModal.idempotencyKey,
         amount,
         discount: 0,
         paymentMode: collectModal.mode,
@@ -4023,7 +3984,7 @@ const BookingFlow = () => {
     }
     try {
       setRefundModal((r) => ({ ...r, submitting: true }));
-      await API.post(`/hotel/refund/${selectedBooking.bookingId}`, { amount });
+      await API.post(`/hotel/refund/${selectedBooking.bookingId}`, { amount, idempotencyKey:refundModal.idempotencyKey });
       setRefundModal({ open: false, amount: "", submitting: false });
       showToast(
         "success",
@@ -6723,7 +6684,7 @@ const BookingFlow = () => {
                 <button
                   onClick={() =>
                     setCollectModal({
-                      open: true,
+                      open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()),
                       amount: "",
                       mode: "Cash",
                       submitting: false,
@@ -6736,7 +6697,7 @@ const BookingFlow = () => {
                 <button
                   onClick={() =>
                     setRefundModal({
-                      open: true,
+                      open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()),
                       amount: "",
                       submitting: false,
                     })
@@ -7309,7 +7270,7 @@ const BookingFlow = () => {
                 // balance and close the guard so the user can settle it.
                 const remaining = Number(checkoutGuardModal.remaining || 0);
                 setCollectModal({
-                  open: true,
+                  open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()),
                   amount: remaining > 0 ? String(remaining.toFixed(2)) : "",
                   mode: "Cash",
                   submitting: false,

@@ -103,7 +103,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 app.use(auditLogger);
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", require("./utils/uploadLinks").protectUploads, express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/users", require("./routes/userRoutes"));
