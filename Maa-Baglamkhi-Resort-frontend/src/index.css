@@ -818,3 +818,72 @@ textarea:focus-visible {
   .desk-day[aria-expanded="false"] > div:not(:first-child) { display:none; }
   .desk-day-summary { display:block; padding-inline:12px; color:#1d4ed8; font-size:12px; font-weight:600; }
 }
+
+/* Role home pages use the space remaining after sidebar expansion. */
+.role-dashboard {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:16px;
+  container: role / inline-size; color:#0f172a; overflow-wrap:anywhere;
+}
+.role-dashboard > * { min-width:0; }
+.role-hero > div > div:last-child { margin-left:auto; }
+.role-hero h1 { line-height:1.2; }
+.role-icon { display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:10px; color:white; }
+.role-caption { color:#475569; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.07em; line-height:1.4; overflow-wrap:normal; }
+.role-note { color:#52637c; font-size:13px; line-height:1.45; margin-top:3px; }
+.role-stats, .role-actions, .role-panels, .role-tickets { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr)); }
+.role-stat { padding:14px; }
+.role-stat strong { display:block; margin-top:6px; line-height:1.25; }
+.role-panels { grid-template-columns:minmax(0,1fr); gap:16px; }
+.role-panels > :only-child { grid-column:1/-1; }
+.role-insight { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 16px; padding:9px 0; }
+.role-insight dt { flex:1 1 150px; }
+.role-insight dd { font-size:16px; }
+.role-tickets { grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); }
+.role-orders input { max-width:100%; }
+.role-table { overflow:hidden; }
+.role-table th, .role-table td, .role-room-list :is(th,td) { padding:11px 14px; border-top:1px solid #e2e8f0; font-size:13px; }
+.role-table th { background:#f1f5f9; font-weight:600; color:#475569; }
+.role-table tr:hover { background:#f8fafc; }
+.role-room-list > div:first-child { padding:14px; }
+.role-room-list h2 { font-size:17px; }
+.role-room-list h2 + p { font-size:13px; }
+.role-room-list td :is(div,span) { font-size:13px; }
+@container role (min-width:850px) {
+  .role-panels { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); }
+}
+@container role (max-width:920px) {
+  .role-room-list > .hidden { display:none; }
+  .role-room-list > .md\:hidden { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:10px; }
+}
+@container role (max-width:700px) {
+  .role-table :is(table,tbody,tr) { display:block; }
+  .role-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .role-table tr { border-top:1px solid #e2e8f0; padding:8px 14px; }
+  .role-table td { display:flex; justify-content:space-between; align-items:center; gap:10px; border:none; text-align:right; padding:5px 0; white-space:normal; }
+  .role-table td::before { content:attr(data-label); color:#64748b; flex:none; font-size:12px; }
+  .role-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .role-stat:last-child:nth-child(odd) { grid-column:1/-1; }
+  .role-stat { padding:11px; }
+  .role-stat strong { font-size:18px; }
+  .role-stat .role-icon { width:28px; height:28px; }
+}
+@container role (max-width:420px) {
+  .role-stat > div { flex-direction:column-reverse; align-items:start; }
+  .role-hero > div > div:last-child { margin-left:0; width:100%; }
+  .role-hero > div > div:last-child > div { left:0; width:100%; }
+}
+
+.role-actions { grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); }
+.role-actions > a:last-child:nth-child(odd) { grid-column:1/-1; }
+.role-actions > a { min-height:52px; }
+@container role (min-width:701px) {
+  .role-stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .role-stats:has(> :nth-child(6):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@container role (min-width:1190px) {
+  .role-stats:has(> :nth-child(6):last-child) { grid-template-columns:repeat(6,minmax(0,1fr)); }
+}
+@container role (min-width:701px) and (max-width:850px) {
+  .role-stat > div { flex-direction:column-reverse; align-items:start; }
+}
+.role-orders .role-tickets input { min-width:0; }

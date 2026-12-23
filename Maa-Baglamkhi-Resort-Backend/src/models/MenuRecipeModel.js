@@ -2,7 +2,7 @@ const db = require("../config/db");
 const InventoryModel = require("./InventoryModel");
 
 const query = (sql, params = [], connection) => {
-  const executor = connection || db.promise();
+  const executor = connection || db;
   return executor.query(sql, params).then(([rows]) => rows);
 };
 
@@ -33,7 +33,7 @@ const ensureSchema = async () => {
       CONSTRAINT fk_menu_recipe_inventory_item
         FOREIGN KEY (inventory_item_id) REFERENCES inventory(id)
         ON DELETE CASCADE
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await query(`
@@ -62,7 +62,7 @@ const ensureSchema = async () => {
       CONSTRAINT fk_consumption_recipe_row
         FOREIGN KEY (recipe_row_id) REFERENCES menu_item_ingredients(id)
         ON DELETE SET NULL
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 };
 
@@ -161,7 +161,7 @@ const MenuRecipeModel = {
   },
 
   async replaceRecipe(menuItemId, recipeRows) {
-    const connection = await db.promise().getConnection();
+    const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
       await query("DELETE FROM menu_item_ingredients WHERE menu_item_id = ?", [menuItemId], connection);
@@ -281,7 +281,7 @@ const MenuRecipeModel = {
     remarks = null,
     consumedBy = "system",
   }) {
-    const connection = await db.promise().getConnection();
+    const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
 

@@ -10,30 +10,7 @@ class Payments {
     try {
       await conn.beginTransaction()
 
-      await conn.query(`CREATE TABLE IF NOT EXISTS \`payments\` (
-            \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  \`booking_id\` BIGINT UNSIGNED,
-  \`bill_id\` BIGINT UNSIGNED,
-  \`invoice_id\` BIGINT UNSIGNED,
-  \`banquet_booking_id\` BIGINT UNSIGNED,
-  \`amount\` DECIMAL(12,2) NOT NULL,
-  \`payment_method_id\` INT UNSIGNED NOT NULL,
-  \`payment_type\` ENUM(\'advance\',\'payment\',\'refund\',\'balance\',\'deposit\') DEFAULT \'payment\',
-  \`reference_no\` VARCHAR(100),
-  \`transaction_details\` TEXT,
-  \`receipt_url\` VARCHAR(500),
-  \`status\` ENUM(\'pending\',\'completed\',\'failed\',\'refunded\',\'cancelled\') DEFAULT \'completed\',
-  \`received_by\` BIGINT UNSIGNED,
-  \`created_at\` TIMESTAMP,
-  \`updated_at\` TIMESTAMP,
-  PRIMARY KEY (\`id\`),
-  KEY \`idx_booking\` (\`booking_id\`),
-  KEY \`idx_bill\` (\`bill_id\`),
-  KEY \`idx_invoice\` (\`invoice_id\`),
-  KEY \`idx_method\` (\`payment_method_id\`),
-  KEY \`idx_status\` (\`status\`),
-  KEY \`idx_created\` (\`created_at\`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+      await conn.query(require("../utils/tableDefinition")("payments"))
 
       await conn.commit()
     } catch (err) {

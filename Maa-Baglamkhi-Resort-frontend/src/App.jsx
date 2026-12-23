@@ -124,7 +124,7 @@ function Layout({ children, setIsAuthenticated, fullWidth }) {
   const [footerOverlap, setFooterOverlap] = useState(0);
   const scrollContainerRef = useRef(null);
   const sidebarWidth = isMobile ? 0 : sidebarOpen ? 224 : 68;
-  const showDashboardFooter = location.pathname === "/dashboard";
+  const showDashboardFooter = /^\/(?:[a-z]+-)?dashboard\/?$/.test(location.pathname);
 
   useEffect(() => {
     const handleResize = () => {

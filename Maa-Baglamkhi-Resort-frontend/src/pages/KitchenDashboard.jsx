@@ -38,27 +38,27 @@ const KitchenDashboard = () => {
     orders.filter((item) => String(item.status || "").toLowerCase().includes(needle)).length, [orders]);
 
   const stats = useMemo(() => [
-    { label: "Pending Orders", value: byStatus("pending"), note: "Orders waiting for kitchen pickup.", icon: FaClipboardList, tone: "amber" },
-    { label: "Preparing", value: byStatus("prepar"), note: "Orders actively being prepared.", icon: FaFire, tone: "rose" },
-    { label: "Ready Orders", value: byStatus("ready"), note: "KOT items ready to dispatch.", icon: FaCheckCircle, tone: "emerald" },
-    { label: "Completed", value: orders.filter(order => /^(completed?|served|saved|closed)$/i.test(order.status)).length, note: "Closed or fully served kitchen orders.", icon: FaUtensils, tone: "cyan" },
+    { label: "Pending Orders", value: byStatus("pending"), note: "Waiting for pickup", icon: FaClipboardList, tone: "amber" },
+    { label: "Preparing", value: byStatus("prepar"), note: "In preparation", icon: FaFire, tone: "rose" },
+    { label: "Ready Orders", value: byStatus("ready"), note: "Ready for service", icon: FaCheckCircle, tone: "emerald" },
+    { label: "Completed", value: orders.filter(order => /^(completed?|served|saved|closed)$/i.test(order.status)).length, note: "Closed or served", icon: FaUtensils, tone: "cyan" },
   ], [orders, byStatus]);
 
   const insights = useMemo(() => [
     {
       label: "Visible KOTs",
       value: orders.length,
-      note: "Kitchen queue visible for current session.",
+      note: "Tickets in this queue",
     },
     {
       label: "Rush Load",
       value: byStatus("pending") + byStatus("prepar"),
-      note: "Orders demanding immediate team attention.",
+      note: "Needs attention",
     },
     {
       label: "Dispatch Queue",
       value: byStatus("ready"),
-      note: "Ready items waiting for handover to service staff.",
+      note: "Awaiting handover",
     },
   ], [orders, byStatus]);
 
@@ -84,10 +84,10 @@ const KitchenDashboard = () => {
       description="Track tickets from preparation to handover."
       stats={stats}
       quickActions={[
-        { label: "Open Kitchen", helper: "Full kitchen order workspace aur status actions dekhein.", route: "/kitchen", icon: FaFire, tone: "rose" },
-        { label: "Restaurant POS", helper: "Front of house order source ko review karein.", route: "/restaurant", icon: FaUtensils, tone: "cyan" },
-        { label: "Inventory", helper: "Ingredient aur supply readiness check karein.", route: "/inventory", icon: FaClipboardList, tone: "amber" },
-        { label: "My Profile", helper: "Profile aur account details access karein.", route: "/profile", icon: FaCheckCircle, tone: "emerald" },
+        { label: "Open Kitchen", helper: "Update order status.", route: "/kitchen", icon: FaFire, tone: "rose" },
+        { label: "Restaurant POS", helper: "Review incoming orders.", route: "/restaurant", icon: FaUtensils, tone: "cyan" },
+        { label: "Inventory", helper: "Check supplies.", route: "/inventory", icon: FaClipboardList, tone: "amber" },
+        { label: "My Profile", helper: "View account details.", route: "/profile", icon: FaCheckCircle, tone: "emerald" },
       ]}
       insights={insights}
       table={table}

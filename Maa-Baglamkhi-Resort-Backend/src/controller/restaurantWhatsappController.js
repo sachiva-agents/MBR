@@ -32,7 +32,7 @@ const formatINR = (value) => {
   return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-const round2 = (value) => Number((Number(value || 0)).toFixed(2));
+const round2 = require("../utils/money").round2;
 
 /**
  * POST /api/restaurant/invoice/send-whatsapp/:billId
@@ -47,7 +47,7 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
     // 1. Fetch bill row via raw SQL (replacing BillModel.getBillById)
     const billRows = await new Promise((resolve, reject) => {
       db.query(
-        "SELECT * FROM bills WHERE id = ? LIMIT 1",
+        "SELECT b.*, t.token_code AS tokenCode, t.waiter_name AS visitWaiter FROM bills b LEFT JOIN tokens t ON t.id=b.token_id WHERE b.id = ? LIMIT 1",
         [billId],
         (err, rows) => (err ? reject(err) : resolve(rows?.[0] || null)),
       );
@@ -93,14 +93,14 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
       customerName: bill.customerName || bill.customer_name || "Walk-in Customer",
       phone: bill.phone || "",
       subtotal: round2(bill.subtotal || 0),
-      serviceCharge: round2(bill.serviceCharge || 0),
-      gst: round2(bill.gst || 0),
-      discountAmount: round2(bill.discountAmount || 0),
+      serviceCharge: round2(bill.service_charge ?? bill.serviceCharge ?? 0),
+      gst: round2(bill.tax_amount ?? bill.gst ?? 0),
+      discountAmount: round2(bill.discount_amount ?? bill.discountAmount ?? 0),
       total: round2(bill.total || 0),
       paymentMethod: bill.paymentMethod || bill.payment_method || "Cash",
-      invoiceStatus: bill.invoiceStatus || bill.invoice_status || "Generated",
+      invoiceStatus: bill.posted_to_room || bill.folio_entry_id ? "Posted to Room" : bill.payment_status || bill.invoiceStatus || bill.invoice_status || "Generated",
       created_at: bill.created_at,
-      waiterName: bill.waiterName || bill.waiter_name || "",
+      waiterName: bill.waiterName || bill.waiter_name || bill.visitWaiter || "",
       tokenId: bill.tokenId || bill.token_id,
       tokenCode: bill.tokenCode || "",
       items: normalisedItems,
@@ -117,7 +117,7 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
 
     // 6. Build public file URL
     const publicBase = getPublicBaseUrl();
-    const fileUrl = `${publicBase}/uploads/invoices/${pdfResult.fileName}`;
+    const fileUrl = publicBase + require("../utils/uploadLinks").signedUpload("/uploads/invoices/" + pdfResult.fileName, 86400);
 
     // 7. Resolve admin number via raw SQL (replacing UserModel.findAdminWithPhone)
     let adminNumber = req.body?.adminNumber || "";
@@ -167,9 +167,9 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
     const paymentStatus = invoiceForPdf.invoiceStatus || "Generated";
     const paymentMethod = invoiceForPdf.paymentMethod || "Cash";
     const isPaid = String(paymentStatus).toLowerCase() === "paid";
-    const remainingAmount = isPaid ? 0 : round2(invoiceForPdf.total);
+    const remainingAmount = isPaid || paymentStatus === "Posted to Room" ? 0 : round2(Math.max(0,invoiceForPdf.total - Number(bill.paid_amount || 0)));
 
-    const resort = await resortProfiles.invoiceProfile();
+    const resort = await resortProfiles.forPrint();
     const defaultCustomerMessage =
       `Dear ${invoiceForPdf.customerName},\n\n` +
       `Thank you for dining at ${resort.name}.\n\n` +
@@ -183,7 +183,7 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
       `Items Ordered: ${itemCount}\n` +
       `Food Total: ₹ ${subtotalFormatted}\n` +
       `GST: ₹ ${gstFormatted}\n` +
-      `${invoiceForPdf.serviceCharge > 0 ? `Ser.Charges @5.00%: ₹ ${serviceChargeFormatted}\n` : ""}` +
+      `${invoiceForPdf.serviceCharge > 0 ? `Service charge: ₹ ${serviceChargeFormatted}\n` : ""}` +
       `${invoiceForPdf.discountAmount > 0 ? `Discount: - ₹ ${discountFormatted}\n` : ""}` +
       `─────────────────────────────\n` +
       `Grand Total: ₹ ${totalFormatted}\n` +
@@ -207,7 +207,7 @@ exports.sendRestaurantInvoiceWhatsApp = async (req, res) => {
       `Items: ${itemCount}\n` +
       `Food Total: ₹ ${subtotalFormatted}\n` +
       `GST: ₹ ${gstFormatted}\n` +
-      `${invoiceForPdf.serviceCharge > 0 ? `Ser.Charges @5.00%: ₹ ${serviceChargeFormatted}\n` : ""}` +
+      `${invoiceForPdf.serviceCharge > 0 ? `Service charge: ₹ ${serviceChargeFormatted}\n` : ""}` +
       `${invoiceForPdf.discountAmount > 0 ? `Discount: - ₹ ${discountFormatted}\n` : ""}` +
       `─────────────────────────────\n` +
       `Grand Total: ₹ ${totalFormatted}\n` +

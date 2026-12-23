@@ -1,3 +1,4 @@
+import { downloadCsv } from "../utils/reportCsv";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   FaCheckCircle,
@@ -948,6 +949,15 @@ const Assignment = () => {
             </form>
           </section>
         )}
+
+        <div className="flex justify-end">
+          <button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-800 disabled:opacity-50"
+            disabled={pageLoading || !assignments.length}
+            onClick={() => downloadCsv("assignments.csv", [
+              ["Staff", "Room", "Task", "Priority", "Due", "Status", "Assigned by", "Created", "Updated"],
+              ...assignments.map(a => [a.staff_name, a.room_number, a.task, a.priority || "Normal", a.due_time, a.status, a.assigned_by || a.created_by_name, a.created_at, a.updated_at])
+            ])}>Export CSV</button>
+        </div>
 
         {/* MOBILE CARDS (phone view only) */}
         <section className="space-y-4 sm:hidden">

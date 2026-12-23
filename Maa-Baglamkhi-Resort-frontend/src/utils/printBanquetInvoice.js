@@ -92,28 +92,21 @@ const computeInvoiceTotals = (booking, halls, menuPackages, lightingOptions) => 
   const [eh, em] = endTime.split(":").map(Number);
   const hours = Math.max(1, Math.ceil((eh * 60 + em - (sh * 60 + sm)) / 60));
 
-  const hallCharge =
-    Number(booking.hallCharge || booking.hall_charge) ||
-    (hall ? Number(hall.ratePerHour || 0) * hours : 0);
-  const foodCharge =
-    Number(booking.mealCharge || booking.meal_charge) ||
-    Number(booking.guests || 0) * Number(menuPackage?.perGuest || 0);
-  const customMenuCharge = Number(booking.customMenuCharge || booking.custom_menu_charge || 0);
-  const lightingCharge =
-    Number(booking.lightingCharge || booking.lighting_charge) ||
-    Number(lighting?.price || 0);
+  const hallCharge = Number(booking.hallCharge ?? booking.hall_charge ?? (Number(hall?.ratePerHour || 0)*hours));
+  const foodCharge = Number(booking.mealCharge ?? booking.meal_charge ?? (Number(booking.guests || 0)*Number(menuPackage?.perGuest || 0)));
+  const customMenuCharge = Number(booking.customMenuCharge ?? booking.custom_menu_charge ?? 0);
+  const lightingCharge = Number(booking.lightingCharge ?? booking.lighting_charge ?? lighting?.price ?? 0);
   const eventSupportCharge = Number(booking.eventSupportFee || booking.event_support_fee || 0);
   const decoration = Number(booking.decorationFee || booking.decoration_fee || 0);
   const discount = Number(booking.discount || 0);
 
   const subTotal =
-    Number(booking.subtotalAmount || booking.subtotal_amount) ||
     hallCharge + foodCharge + customMenuCharge + lightingCharge + eventSupportCharge + decoration;
   const taxableAmount = Math.max(0, subTotal - discount);
   const gstPercent = Number(booking.gstPercent ?? booking.gst_percent ?? 5) || 0;
   const gst =
     Number(booking.gstAmount || booking.gst_amount) ||
-    Math.round(taxableAmount * (gstPercent / 100));
+    Math.round(taxableAmount * gstPercent) / 100;
   const grandTotal =
     Number(
       booking.grandTotal ||
@@ -127,8 +120,7 @@ const computeInvoiceTotals = (booking, halls, menuPackages, lightingOptions) => 
   const netReceived =
     Number(booking.netReceived || booking.net_received) || Math.max(0, advance - refundAmount);
   const balance =
-    Number(booking.balanceDue || booking.balance_due) ||
-    Math.max(0, grandTotal - netReceived);
+    Number(booking.balanceDue ?? booking.balance_due ?? Math.max(0, grandTotal - netReceived));
 
   return {
     hallCharge,
@@ -156,26 +148,30 @@ const computeInvoiceTotals = (booking, halls, menuPackages, lightingOptions) => 
 
 const buildInvoiceHtml = ({ resort, booking, totals, invoiceNo, invoiceDate, eventDate }) => {
   const halfPct = Number((totals.gstPercent / 2).toFixed(2));
-  const halfLabel = (pct) => String(pct).replace(/\.?0+$/, "");
-  const sgstHalf = totals.gst / 2;
+  const halfLabel = String;
+  const sgstHalf = Math.floor(Math.round(totals.gst*100)/2)/100;
   const cgstHalf = totals.gst - sgstHalf;
 
   const particularsFor = (label, detail) =>
     `${label.toUpperCase()}${detail ? ` - ${detail.toUpperCase()}` : ""}`;
 
   const rows = [];
+  // Allocate cumulative paise so discounts and both tax columns match the summary.
+  let gross = 0, discounted = 0, tax = 0;
   const pushRow = (particulars, tariff) => {
-    const gstOnRow = Number(((tariff * totals.gstPercent) / 100).toFixed(2));
+    const cents = Math.round(tariff*100);
+    gross += cents;
+    const nextDiscount = Math.round(gross * Math.round(totals.discount*100) / Math.round(totals.subTotal*100));
+    const taxable = cents - (nextDiscount - discounted);
+    const nextTax = Math.round((gross-nextDiscount)*totals.gstPercent/100);
+    const sgst = Math.floor(nextTax/2) - Math.floor(tax/2);
     rows.push({
-      date: eventDate,
-      particulars,
-      tariff,
-      disc: 0,
-      taxable: tariff,
-      sgst: Number((gstOnRow / 2).toFixed(2)),
-      cgst: Number((gstOnRow / 2).toFixed(2)),
-      total: Number((tariff + gstOnRow).toFixed(2)),
+      date:eventDate, particulars, tariff, disc:(nextDiscount-discounted)/100,
+      taxable:taxable/100, sgst:sgst/100, cgst:(nextTax-tax-sgst)/100,
+      total:(taxable+nextTax-tax)/100,
     });
+    discounted = nextDiscount;
+    tax = nextTax;
   };
 
   if (totals.hallCharge > 0)

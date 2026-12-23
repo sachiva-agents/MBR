@@ -1,3 +1,4 @@
+import {normalizeBill, closedBill} from "./restaurantBill.js";
 /**
  * HAG-48 — consolidated restaurant payment-board builder.
  *
@@ -25,10 +26,7 @@ import {
   todayISO,
 } from "../components/Dashboard/stayoverUtils";
 
-const normalizeInvoiceStatus = (value) => String(value || "").trim().toLowerCase();
-const isPaidInvoice = (value) => normalizeInvoiceStatus(value) === "paid";
-const isPostedToRoomInvoice = (value) => normalizeInvoiceStatus(value) === "posted to room";
-const isSettledInvoice = (value) => isPaidInvoice(value) || isPostedToRoomInvoice(value);
+const isSettledInvoice = closedBill;
 const getReusableBill = (bill) => (bill && !isSettledInvoice(bill.invoiceStatus) ? bill : null);
 
 const createSessionKey = (entityType, table, tokenId) =>
@@ -94,21 +92,7 @@ export const buildBoardInvoices = (board) => {
   // AS aliases: tokenId, gst, invoiceStatus) with snake keys (table_number,
   // entity_type, …). Every later lookup (card keys, related-bill join) and
   // toBillInvoice assume camelCase, so normalize once and read through it.
-  const toBillShape = (bill) => ({
-    ...bill,
-    tableNumber: bill.tableNumber ?? bill.table_number ?? null,
-    entityType: bill.entityType ?? bill.entity_type ?? "Table",
-    customerName: bill.customerName ?? bill.customer_name ?? "",
-    phone: bill.phone ?? "",
-    paymentMethod: bill.paymentMethod ?? bill.payment_method ?? "Cash",
-    serviceCharge: bill.serviceCharge ?? bill.service_charge ?? 0,
-    discountAmount: bill.discountAmount ?? bill.discount_amount ?? 0,
-    gst: bill.gst ?? bill.tax_amount ?? 0,
-    invoiceStatus: bill.invoiceStatus ?? bill.payment_status ?? "Generated",
-    split_count: bill.split_count ?? bill.splitCount ?? 1,
-  });
-
-  const normalizedBills = bills.map(toBillShape).sort(
+  const normalizedBills = bills.map(normalizeBill).sort(
     (a, b) => Number(b.id || 0) - Number(a.id || 0),
   );
 
@@ -153,7 +137,7 @@ export const buildBoardInvoices = (board) => {
     const subtotal = items.reduce((sum, item) => sum + item.qty * item.rate, 0);
     const gst = subtotal * 0.05;
     const relatedBill = getReusableBill(
-      latestBillByTable.get(createBoardCardKey({ entityType, table: ref })),
+      latestBillByTable.get(createBoardCardKey({ entityType, table: ref, tokenId: token.id })),
     );
 
     const base = {
@@ -167,7 +151,10 @@ export const buildBoardInvoices = (board) => {
       items,
       subtotal,
       gst,
-      total: subtotal + gst,
+      paidAmount: Number(relatedBill?.paid_amount || 0),
+      billedTotal: Number(relatedBill?.total || 0),
+      serviceCharge: Number(relatedBill?.serviceCharge || 0),
+      total: Math.max(0,subtotal + gst + Number(relatedBill?.serviceCharge || 0) - Number(relatedBill?.discountAmount || 0)),
       discountAmount: Number(relatedBill?.discountAmount || 0),
       date: new Date().toISOString(),
       entityType,
@@ -233,7 +220,7 @@ export const buildBoardInvoices = (board) => {
 
   // Settled bills replace the live invoice for that card (move to the Bills
   // section); open bills are added as their own cards.
-  normalizedBills.forEach((bill) => {
+  latestBillByTable.forEach((bill) => {
     const invoice = { ...toBillInvoice(bill), sourceType: "bill" };
     const cardKey = createBoardCardKey(invoice);
     const existing = boardMap.get(cardKey);

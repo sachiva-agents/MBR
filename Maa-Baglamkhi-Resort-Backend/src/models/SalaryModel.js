@@ -1,3 +1,4 @@
+// @deprecated Use payrollController and its pay rules for current calculations.
 const db = require("../config/db");
 
 // Salary is stored directly on the `register` table as a `salary` column.

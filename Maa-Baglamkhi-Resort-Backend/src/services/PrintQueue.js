@@ -67,12 +67,12 @@ class PrintQueue {
 
     this.logger("Print queue processor started");
 
-    // Flush existing queued jobs on startup
-    this.flushPendingJobs();
+    // Inspect interrupted jobs before the first poll claims another job.
+    const ready = this.flushPendingJobs();
 
     // Poll every 2 seconds
     this.queueInterval = setInterval(() => {
-      this.processNext().catch((err) => {
+      ready.then(()=>this.processNext()).catch((err) => {
         this.logger("Queue processing error:", err.message);
       });
     }, 2000);
@@ -332,12 +332,12 @@ class PrintQueue {
   async flushPendingJobs() {
     try {
       const [rows] = await db.query(
-        `SELECT COUNT(*) AS cnt FROM print_queue WHERE status IN ('queued', 'processing')`,
+        `SELECT COUNT(*) AS cnt FROM print_queue WHERE status = 'processing'`,
       );
       const count = rows?.[0]?.cnt || 0;
       if (count > 0) {
-        this.logger(`Resetting ${count} stale print jobs to queued`);
-        await db.query(`UPDATE print_queue SET status = 'queued', processed_at = NULL WHERE status = 'processing'`);
+        this.logger(`Holding ${count} interrupted print jobs for manual review`);
+        await db.query(`UPDATE print_queue SET status = 'failed', error_message = 'Interrupted during printing. Check printer before reprinting.' WHERE status = 'processing'`);
       }
     } catch (err) {
       this.logger("Flush failed:", err.message);

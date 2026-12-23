@@ -49,55 +49,14 @@ import { downloadCsv } from "../../utils/reportCsv";
 //    editing an existing booking.
 // -----------------------------------------------------------------------------
 
-import axios from "axios";
 import { saveInvoicePdf } from "../../utils/invoicePdf";
 import { getBackendBaseURL } from "../../api";
 
-// Booking uploads are large and slow, so this file keeps its own instance with a
-// 60s timeout. It mirrors the shared client in src/api.js: same base URL, same
-// Bearer token, same audit headers, same 401 handling.
-const bookingAPI = axios.create({
-  baseURL: getBackendBaseURL() + "/api",
-  timeout: 60_000,
-  withCredentials: false,
-});
-
-bookingAPI.interceptors.request.use((req) => {
-  const token = localStorage.getItem("token");
-  if (token) req.headers.Authorization = `Bearer ${token}`;
-  const method = String(req.method || "get").toLowerCase();
-  const inferredAction =
-    req.auditAction ||
-    (req.url?.includes("/login")
-      ? "login"
-      : method === "delete"
-        ? "delete"
-        : method === "put" || method === "patch"
-          ? "update"
-          : method === "post"
-            ? "create"
-            : "read");
-  req.headers["X-Audit-Action"] = inferredAction;
-  req.headers["X-Audit-Source"] = "frontend";
-  return req;
-});
-
-bookingAPI.interceptors.response.use(
-  (res) => res,
-  (err) => {
-    if (err.response?.status === 401 && !err.config?.skipAuthRedirect) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("role");
-      localStorage.removeItem("name");
-      localStorage.removeItem("email");
-      localStorage.removeItem("isAuthenticated");
-      if (window.location.pathname !== "/login") {
-        window.location.assign(`${window.location.origin}/login`);
-      }
-    }
-    return Promise.reject(err);
-  },
-);
+// Share authentication, audit and error handling with other pages.
+const bookingAPI = {
+  post: (url,data,config) => API.post(url,data,{timeout:60000,...config}),
+  put: (url,data,config) => API.put(url,data,{timeout:60000,...config}),
+};
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -1400,9 +1359,9 @@ const InvoiceModal = ({
     paid > 0 ? Math.max(invoiceTotal - paid, 0) : invoiceTotal;
 
   // ── Reference-layout variables (used by the on-screen invoice preview) ──
-  const folioNo = booking?.bookingId || booking?.bookingId || "-";
-  const guestAddress = invoice?.address || booking?.address || "BHOPAL";
-  const guestContact = invoice?.phone || booking?.mobile || "9424825679";
+  const folioNo = booking?.bookingId || bookingDetail?.booking_id || "-";
+  const guestAddress = invoice?.address || booking?.address || bookingDetail?.address || "-";
+  const guestContact = invoice?.phone || booking?.mobile || bookingDetail?.mobile || "-";
   const roomNo =
     invoice?.roomNumber ||
     invoice?.room_no ||
@@ -1410,14 +1369,14 @@ const InvoiceModal = ({
     (Array.isArray(rooms) && rooms[0]
       ? rooms[0].room_number || rooms[0].roomNo || rooms[0].room_no
       : null) ||
-    "104";
+    "-";
   const roomType =
     invoice?.roomType ||
     booking?.room_type ||
     (Array.isArray(rooms) && rooms[0]
       ? rooms[0].room_type || rooms[0].category
       : null) ||
-    "Single";
+    "-";
   const noOfNights =
     invoice?.nights ||
     booking?.noOfNights ||
@@ -1435,7 +1394,7 @@ const InvoiceModal = ({
     invoice?.pax ||
     booking?.no_of_guests ||
     booking?.guest_capacity ||
-    "2 Adults, 0";
+    "-";
   const checkInDate =
     invoice?.checkIn || invoice?.check_in || booking?.check_in
       ? formatDate(
@@ -1450,21 +1409,19 @@ const InvoiceModal = ({
           ),
         )
       : "-";
-  const arrivalTime = booking?.arrival || "4:25 pm";
-  const departureTime = booking?.departure || "10:00 am";
+  const arrivalTime = booking?.arrival || "-";
+  const departureTime = booking?.departure || "-";
   const paymentMode =
     invoice?.paymentMode ||
     invoice?.payment_method ||
-    booking?.payment_mode ||
-    "UPI";
+    booking?.payment_mode || bookingDetail?.payment_mode || "-";
   // Whoever is logged in generated this invoice — same source the rest of
-  // the app uses for "currentUser" (localStorage "name"/"username").
+  // the app uses for "currentUser" (localStorage "name").
   const generatedBy =
     invoice?.generatedBy ||
     booking?.generated_by ||
     booking?.staff_name ||
     localStorage.getItem("name") ||
-    localStorage.getItem("username") ||
     "";
   const paymentNoteText = "Thanks Pl Visit Again!!!";
 
@@ -1530,7 +1487,7 @@ const InvoiceModal = ({
   const rType = String(roomType || "Room").toUpperCase();
   const dayRows = stayDatesArr.map((dt) => ({
     date: formatDate(dt),
-    particulars: `Room Charges - ${rType} - ${rType}`,
+    particulars: `Room Charges - ${rType}`,
     tariff: perNightTaxable,
     disc: 0,
     taxable: perNightTaxable,
@@ -1960,7 +1917,7 @@ const InvoiceModal = ({
     <div className="px-3 py-1.5 text-[10px] leading-snug">
 
       <div className="flex justify-between">
-        <span>{(paymentMode || "UPI").toUpperCase()}</span>
+        <span>{(paymentMode || "-").toUpperCase()}</span>
         <span className="tabular-nums">
           {formatMoney(paid)}
         </span>
@@ -2418,6 +2375,8 @@ const BookingFlow = () => {
     searchParams.get("reset") === "true";
 
   const [view, setView] = useState(() =>
+    location.pathname.endsWith("/booking-history") ? "history" :
+    location.pathname.endsWith("/payment-history") ? "payments" :
     location.pathname.includes("guest") ? "form" : "list",
   );
   const [isEdit, setIsEdit] = useState(false);
@@ -2548,7 +2507,9 @@ const BookingFlow = () => {
       setLoading(true);
       const res = await (initial ? loadBookingPageData("/hotel/all-bookings") : API.get("/hotel/all-bookings"));
       const raw = Array.isArray(res.data) ? res.data : [];
-      setBookings(raw.map(normalizeBooking));
+      const normalized = raw.map(normalizeBooking);
+      setBookings(normalized);
+      if (initial && view === "payments") await fetchAllPayments(normalized);
     } catch (err) {
       console.error("Failed to load bookings:", err);
       showToast(
@@ -2607,10 +2568,10 @@ const BookingFlow = () => {
   // Pulls payment-history for the most recently created bookings and
   // flattens them into one combined, sorted transaction list for the
   // "Payment History" status-bar step (renderPayments).
-  const fetchAllPayments = async () => {
+  const fetchAllPayments = async (source = bookings) => {
     try {
       setPaymentsLoading(true);
-      const recent = [...bookings]
+      const recent = [...source]
         .sort((a, b) => Number(b.bookingId || 0) - Number(a.bookingId || 0))
         .slice(0, 8);
 
@@ -2668,6 +2629,7 @@ const BookingFlow = () => {
 
   useEffect(() => {
     fetchBookings(true);
+    if (view === "history") fetchHistory();
     loadBookingPageData("/hotel/rooms/setup")
       .then(loadCategorySetup)
       .catch((err) => console.error("Failed to load room categories:", err));
@@ -3546,6 +3508,7 @@ const BookingFlow = () => {
         if (Number(formData.amount) > 0) {
           parallelTasks.push(
             bookingAPI.post(`/hotel/advance/${bookingId}`, {
+              idempotencyKey: "initial-"+bookingId,
               amount: Number(formData.amount),
               discount: 0,
               paymentMode: formData.paymentMode || "Cash",
@@ -3896,6 +3859,7 @@ const BookingFlow = () => {
     try {
       setCollectModal((c) => ({ ...c, submitting: true }));
       await API.post(`/hotel/advance/${selectedBooking.bookingId}`, {
+        idempotencyKey:collectModal.idempotencyKey,
         amount,
         discount: 0,
         paymentMode: collectModal.mode,
@@ -4023,7 +3987,7 @@ const BookingFlow = () => {
     }
     try {
       setRefundModal((r) => ({ ...r, submitting: true }));
-      await API.post(`/hotel/refund/${selectedBooking.bookingId}`, { amount });
+      await API.post(`/hotel/refund/${selectedBooking.bookingId}`, { amount, idempotencyKey:refundModal.idempotencyKey });
       setRefundModal({ open: false, amount: "", submitting: false });
       showToast(
         "success",
@@ -4266,12 +4230,12 @@ const BookingFlow = () => {
       Math.max(finalTotal - effectivePaid, 0);
     const invoiceNo =
       d.invoice_no || d.invoiceNo || b.bookingCode || `INV-${b.bookingId}`;
-    const guestName = d.guest_name || b.guest_name || "AMAR SHARMA";
+    const guestName = d.guest_name || b.guest_name || "Guest";
     const printCompanyName = d.company_name || b.company_name || "";
     const printCompanyGstin = d.company_gst || b.company_gst || "";
     const roomType =
       (Array.isArray(d.rooms) && d.rooms[0] && (d.rooms[0].roomType || d.rooms[0].room_type)) ||
-      d.room_type || b.room_type || b.roomType || "Single";
+      d.room_type || b.room_type || b.roomType || "-";
     const roomNo =
       d.room_no ||
       d.roomNumber ||
@@ -4284,14 +4248,14 @@ const BookingFlow = () => {
       (Array.isArray(b.rooms) && b.rooms[0]
         ? b.rooms[0].room_number || b.rooms[0].roomNo || b.rooms[0].room_no
         : null) ||
-      "104";
+      "-";
     const noOfNights =
       d.no_of_nights || b.no_of_nights || b.nights || d.nights || 1;
     const pax =
-      d.no_of_guests || d.guest_capacity || b.no_of_guests || "2 Adults, 0";
-    const guestAddress = d.address || b.address || "BHOPAL";
+      d.no_of_guests || d.guest_capacity || b.no_of_guests || "-";
+    const guestAddress = d.address || b.address || "-";
     const guestContact =
-      d.mobile || d.contact_no || b.mobile || b.contact_no || "9424825679";
+      d.mobile || d.contact_no || b.mobile || b.contact_no || "-";
     const folioNo = b.bookingId || d.booking_id || "-";
     const invoiceDate = formatDate(d.invoice_date || new Date());
     const checkInDate =
@@ -4302,18 +4266,17 @@ const BookingFlow = () => {
       d.check_out || b.check_out
         ? formatDate(new Date(d.check_out || b.check_out))
         : "-";
-    const arrivalTime = d.arrival_time || d.arrival || "4:25 pm";
-    const departureTime = d.departure_time || d.departure || "10:00 am";
+    const arrivalTime = d.arrival_time || d.arrival || "-";
+    const departureTime = d.departure_time || d.departure || "-";
     const amountInWords = toWords(finalTotal);
     const paymentMode =
-      d.payment_mode || d.paymentMode || b.payment_mode || "UPI";
+      d.payment_mode || d.paymentMode || b.payment_mode || b.paymentMode || "-";
     // Whoever is logged in generated this invoice — same source the rest of
-    // the app uses for the current user (localStorage "name"/"username").
+    // the app uses for the current user (localStorage "name").
     const generatedBy =
       b.generated_by ||
       b.staff_name ||
       localStorage.getItem("name") ||
-      localStorage.getItem("username") ||
       "";
 
     // Build per-day line items (one row per night of stay), exactly like
@@ -4375,7 +4338,7 @@ const BookingFlow = () => {
 
     const dayRows = stayDates.map((dt) => ({
       date: formatDate(dt),
-      particulars: `Room Charges - ${(roomType || "Room").toUpperCase()} - ${(roomType || "Room").toUpperCase()}`,
+      particulars: `Room Charges - ${(roomType || "Room").toUpperCase()}`,
       tariff: perNightTaxable,
       disc: perNightDisc,
       taxable: perNightTaxable,
@@ -4926,7 +4889,7 @@ const BookingFlow = () => {
 
     <div class="payment-content">
       <div class="row">
-        <span>${(paymentMode || "UPI").toUpperCase()}</span>
+        <span>${(paymentMode || "-").toUpperCase()}</span>
         <span>${fmtMoney(effectivePaid)}</span>
       </div>
 
@@ -6723,7 +6686,7 @@ const BookingFlow = () => {
                 <button
                   onClick={() =>
                     setCollectModal({
-                      open: true,
+                      open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()),
                       amount: "",
                       mode: "Cash",
                       submitting: false,
@@ -6736,7 +6699,7 @@ const BookingFlow = () => {
                 <button
                   onClick={() =>
                     setRefundModal({
-                      open: true,
+                      open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()),
                       amount: "",
                       submitting: false,
                     })
@@ -7031,7 +6994,7 @@ const BookingFlow = () => {
           ) : null}
           <button
             type="button"
-            onClick={fetchAllPayments}
+            onClick={() => fetchAllPayments()}
             disabled={paymentsLoading}
             className={ghostBtn}
           >
@@ -7309,7 +7272,7 @@ const BookingFlow = () => {
                 // balance and close the guard so the user can settle it.
                 const remaining = Number(checkoutGuardModal.remaining || 0);
                 setCollectModal({
-                  open: true,
+                  open: true, idempotencyKey: crypto.randomUUID?.() || String(Date.now()),
                   amount: remaining > 0 ? String(remaining.toFixed(2)) : "",
                   mode: "Cash",
                   submitting: false,

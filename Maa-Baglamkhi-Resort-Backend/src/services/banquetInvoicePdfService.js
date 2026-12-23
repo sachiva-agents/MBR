@@ -29,7 +29,7 @@ const ensureOutputDir = () => {
   }
 };
 
-const INR = "₹";
+const INR = "Rs.";
 
 /**
  * Format a plain number as Indian-format currency.
@@ -40,7 +40,7 @@ const formatINR = (value) => {
   return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-const round2 = (value) => Number((Number(value || 0)).toFixed(2));
+const round2 = require("../utils/money").round2;
 
 /**
  * Generate a banquet invoice PDF and save it to disk.
@@ -137,7 +137,7 @@ const generateBanquetInvoicePdf = async (booking) => {
   const advance = round2(booking.advance || 0);
   const refundAmount = round2(booking.refundAmount || 0);
   const netReceived = round2(booking.netReceived || Math.max(0, advance - refundAmount));
-  const balanceDue = round2(booking.balanceDue || Math.max(0, grandTotal - netReceived));
+  const balanceDue = round2(booking.balanceDue ?? Math.max(0, grandTotal - netReceived));
   const hoursText = booking.hours
     ? `${booking.hours} hr${booking.hours !== 1 ? "s" : ""}`
     : "";
@@ -161,7 +161,7 @@ const generateBanquetInvoicePdf = async (booking) => {
       const b = Math.round(parseInt(TEAL_DEEP.slice(5, 7), 16) * (1 - t) + parseInt(TEAL.slice(5, 7), 16) * t);
       doc.save();
       doc.rect(0, (headerH * i) / gradientStops, 595.28, headerH / gradientStops + 0.5)
-        .fillColor(`rgb(${r},${g},${b})`)
+        .fillColor([r,g,b])
         .fill();
       doc.restore();
     }
@@ -292,7 +292,7 @@ const generateBanquetInvoicePdf = async (booking) => {
       .text("Subtotal", 62, cursorY, { width: tableW - 140 });
     doc.font("Helvetica-Bold")
       .fillColor(INK)
-      .text(`${INR} ${formatINR(subTotal)}`, 48 + tableW - 100, cursorY, { width: 90, align: "right" });
+      .text(`${INR} ${formatINR(subTotal)}`, 48 + tableW - 140, cursorY, { width: 130, align: "right" });
     cursorY += 18;
 
     // Discount row
@@ -301,14 +301,14 @@ const generateBanquetInvoicePdf = async (booking) => {
         .text("Discount", 62, cursorY, { width: tableW - 140 });
       doc.font("Helvetica-Bold")
         .fillColor(ROSE)
-        .text(`- ${INR} ${formatINR(discount)}`, 48 + tableW - 100, cursorY, { width: 90, align: "right" });
+        .text(`- ${INR} ${formatINR(discount)}`, 48 + tableW - 140, cursorY, { width: 130, align: "right" });
       cursorY += 18;
 
       doc.font("Helvetica-Bold").fontSize(10).fillColor(INK_SOFT)
         .text("Taxable Amount", 62, cursorY, { width: tableW - 140 });
       doc.font("Helvetica-Bold")
         .fillColor(INK)
-        .text(`${INR} ${formatINR(taxableAmount)}`, 48 + tableW - 100, cursorY, { width: 90, align: "right" });
+        .text(`${INR} ${formatINR(taxableAmount)}`, 48 + tableW - 140, cursorY, { width: 130, align: "right" });
       cursorY += 18;
     }
 
@@ -317,8 +317,8 @@ const generateBanquetInvoicePdf = async (booking) => {
       .text(`GST (${gstPercent}%)`, 62, cursorY, { width: tableW - 140 });
     doc.font("Helvetica-Bold")
       .fillColor(INK)
-      .text(`${INR} ${formatINR(gstAmount)}`, 48 + tableW - 100, cursorY, { width: 90, align: "right" });
-    cursorY += 8;
+      .text(`${INR} ${formatINR(gstAmount)}`, 48 + tableW - 140, cursorY, { width: 130, align: "right" });
+    cursorY += 18;
 
     // Divider above grand total
     doc.save().strokeColor(TEAL).lineWidth(1.2)
@@ -335,7 +335,7 @@ const generateBanquetInvoicePdf = async (booking) => {
       const b = Math.round(parseInt(TEAL_DEEP.slice(5, 7), 16) * (1 - t) + parseInt(TEAL.slice(5, 7), 16) * t);
       doc.save();
       doc.rect(48, cursorY + (pillH * i) / pillGradStops, tableW, pillH / pillGradStops + 0.5)
-        .fillColor(`rgb(${r},${g},${b})`)
+        .fillColor([r,g,b])
         .fill();
       doc.restore();
     }
@@ -347,8 +347,8 @@ const generateBanquetInvoicePdf = async (booking) => {
     doc.fillColor(WHITE)
       .font("Helvetica-Bold")
       .fontSize(16)
-      .text(`${INR} ${formatINR(grandTotal)}`, 48 + tableW - 100, cursorY + 7, {
-        width: 90,
+      .text(`${INR} ${formatINR(grandTotal)}`, 48 + tableW - 238, cursorY + 7, {
+        width: 220,
         align: "right",
       });
     cursorY += pillH + 8;
@@ -379,7 +379,7 @@ const generateBanquetInvoicePdf = async (booking) => {
     cursorY = payY + payRowH + 22;
 
     // ── FOOTER ────────────────────────────────────────────────────────────────
-    const footerY = 770;
+    const footerY = 744;
     doc.save().strokeColor(LINE).lineWidth(1)
       .moveTo(48, footerY).lineTo(48 + tableW, footerY).stroke().restore();
 

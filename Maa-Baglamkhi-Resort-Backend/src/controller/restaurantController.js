@@ -1,3 +1,6 @@
+const priorCollection = require("../utils/priorCollection");
+const groupBillItems = require("../utils/groupBillItems");
+const billOverviewFields = require("../utils/restaurantBillFields");
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { ensureFolioSchema } = require("./folioController");
@@ -334,7 +337,7 @@ exports.addMenuItem = async (req, res) => {
           description TEXT DEFAULT NULL,
           sort_order INT DEFAULT 0,
           is_active TINYINT(1) DEFAULT 1
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
       await db.query(
         "INSERT IGNORE INTO menu_categories (id, name, sort_order) VALUES (1, 'Others', 0)"
@@ -779,7 +782,7 @@ const findReusableOpenBill = async (conn, data) => {
         FROM bills
         WHERE token_id=?
           AND entity_type=?
-          AND LOWER(COALESCE(payment_status, 'unpaid')) NOT IN ('paid')
+          AND payment_status='unpaid' AND paid_at IS NULL AND COALESCE(paid_amount,0)=0
         ORDER BY id DESC
         LIMIT 1
       `,
@@ -856,6 +859,7 @@ const processBillPayment = async (data) => {
     await lockBillVisit(conn, data);
     let billId = Number(data.billId || 0) || null;
     let billRow = null;
+    let priorPaise = 0;
 
     if (!billId) {
       const lookupTokenId = Number(data.tokenId || 0) || null;
@@ -909,24 +913,17 @@ const processBillPayment = async (data) => {
       }
 
       const currentStatus = String(billRow.payment_status || "").toLowerCase();
-      if ((data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
+      if (billRow.paid_at || ['cancelled','refunded'].includes(currentStatus) || (data.tokenId && Number(billRow.token_id) !== Number(data.tokenId)) || billRow.folio_entry_id || currentStatus === "paid" || currentStatus === "posted to room") {
         const error = new Error("Bill already paid");
         error.statusCode = 409;
         throw error;
       }
 
-      // The status column can lag behind completed payment rows (a bill 53
-      // row was deleted after its payments were recorded, so a re-payment
-      // against a recreated or re-fetched bill would duplicate). Count the
-      // completed payments on this bill and block when one already exists.
-      const [completedPayments] = await conn.query(
-        `SELECT COUNT(*) AS n FROM ${paymentsTableName} WHERE bill_id = ? AND status = 'completed'`,
-        [billId],
-      );
-      if (Number(completedPayments?.[0]?.n || 0) > 0) {
-        const error = new Error("Bill already paid");
-        error.statusCode = 409;
-        throw error;
+      priorPaise = await priorCollection(conn,paymentsTableName,billRow);
+      if (priorPaise) {
+        // Keep the agreed invoice immutable after the first instalment.
+        data = {...data, subtotal:billRow.subtotal, serviceCharge:billRow.service_charge,
+          gst:billRow.tax_amount, total:billRow.total, discountAmount:billRow.discount_amount};
       }
 
       await conn.query(
@@ -977,6 +974,8 @@ const processBillPayment = async (data) => {
       throw error;
     }
 
+    const collected = (Math.round(Number(billRow.total)*100)-priorPaise)/100;
+    if (!Number.isFinite(collected) || collected<=0) throw Object.assign(Error("Invalid balance"),{statusCode:409});
     const [paymentResult] = await conn.query(
       `
         INSERT INTO ${paymentsTableName} (bill_id, amount, payment_method_id, payment_type, status, received_by, created_at)
@@ -984,7 +983,7 @@ const processBillPayment = async (data) => {
       `,
       [
         Number(billId),
-        Number(billRow.total || data.total || 0),
+        collected,
         await resolvePaymentMethodId(data.paymentMethod || billRow.payment_method || "Cash"),
         data.user?.id || billRow.created_by || null,
       ],
@@ -1001,7 +1000,7 @@ const processBillPayment = async (data) => {
         INSERT INTO accounts_transactions (date, type, description, amount, payment_mode)
         VALUES (?, 'Income', ?, ?, ?)
       `,
-      [transactionDate, description, Number(billRow.total || data.total || 0), data.paymentMethod || "Cash"],
+      [transactionDate, description, collected, data.paymentMethod || "Cash"],
     );
 
     await conn.query(
@@ -1009,11 +1008,11 @@ const processBillPayment = async (data) => {
         UPDATE bills
         SET payment_status='paid',
             payment_method=?,
-            paid_amount=COALESCE(paid_amount,0)+?,
+            paid_amount=total,
             paid_at=NOW()
         WHERE id=?
       `,
-      [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), Number(billRow.total || data.total || 0), billId],
+      [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), billId],
     );
 
     if (billRow.token_id) {
@@ -1038,6 +1037,7 @@ const processBillPayment = async (data) => {
     return {
       billId,
       paymentId: paymentResult.insertId,
+      collected,
       accountTransactionId: accountResult.insertId,
     };
   } catch (error) {
@@ -1202,14 +1202,6 @@ const buildBillDateFilter = (query = {}) => {
   return [conditions.length ? "WHERE " + conditions.join(" AND ") : "", params];
 };
 
-const billOverviewFields = `
-          COALESCE(NULLIF(b.table_number,''),t.table_number,b.source_table_number) AS tableNumber,
-          COALESCE(NULLIF(b.customer_name,''),b.customerName) AS customerName,
-          b.entity_type AS entityType, b.waiter_name AS waiterName,
-          b.payment_method AS paymentMethod, b.service_charge AS serviceCharge,
-          b.discount_amount AS discountAmount, b.split_no AS splitNo, b.split_count AS splitCount,
-          t.token_code AS tokenCode`;
-
 exports.getSplitBills = async (req, res) => {
   try {
     const [conditions, params] = buildBillDateFilter(req.query);
@@ -1352,32 +1344,23 @@ exports.payBill = async (req, res) => {
         const { RestaurantPrintService } = require("../services/RestaurantPrintService");
         const { InvoicePrintService } = require("../services/InvoicePrintService");
 
-        const [billForPrint] = await db.query("SELECT * FROM bills WHERE id = ? LIMIT 1", [result.billId]);
-        const [tokenItemsRows] = await db.query(
-          "SELECT item_name, qty, rate FROM token_items WHERE token_id = (SELECT token_id FROM bills WHERE id = ?)",
-          [result.billId],
-        );
-
-        const billItems = tokenItemsRows.length > 0
-          ? tokenItemsRows.map((r) => ({ name: r.item_name, qty: Number(r.qty || 1), rate: Number(r.rate || 0) }))
-          : (req.body.items || []);
-
+        const [[bill]] = await db.query(
+          "SELECT b.*,t.token_code FROM bills b LEFT JOIN tokens t ON t.id=b.token_id WHERE b.id=?", [result.billId]);
+        if (!bill) return;
+        const [lines] = await db.query(
+          "SELECT item_name,qty,rate FROM token_items WHERE token_id=? ORDER BY id", [bill.token_id]);
         const printPayload = {
-          ...result,
-          invoiceNo: String(result.billId || ""),
-          items: billItems,
-          subtotal: Number(billForPrint?.subtotal || req.body.subtotal || 0),
-          gst: Number(billForPrint?.gst || req.body.gst || 0),
-          serviceCharge: Number(billForPrint?.serviceCharge || req.body.serviceCharge || 0),
-          discount: Number(billForPrint?.discountAmount || billForPrint?.discount || req.body.discountAmount || 0),
-          discountAmount: Number(billForPrint?.discountAmount || billForPrint?.discount || req.body.discountAmount || 0),
-          customerName: req.body.customerName || req.body.customer_name || billForPrint?.customerName || "Walk-in Customer",
-          phone: req.body.phone || req.body.customer_phone || billForPrint?.phone || "",
-          tableNumber: req.body.tableNumber || req.body.table || billForPrint?.tableNumber || "",
-          roomNumber: req.body.roomNumber || req.body.room || "",
-          paymentMethod: req.body.paymentMethod || req.body.payment_method || billForPrint?.paymentMethod || "Cash",
-          printedBy: actor.name || actor.email || "System",
-          waiter: billForPrint?.waiter_name || req.body.waiterName || "",
+          ...result, invoiceNo:String(bill.id), invoiceStatus:bill.payment_status,
+          date:bill.paid_at || bill.created_at, tokenId:bill.token_id, tokenCode:bill.token_code,
+          items:groupBillItems(lines.length ? lines : req.body.items),
+          subtotal:Number(bill.subtotal), gst:Number(bill.tax_amount),
+          serviceCharge:Number(bill.service_charge), total:Number(bill.total),
+          discountAmount:Number(bill.discount_amount), discount:Number(bill.discount_amount),
+          customerName:bill.customer_name || bill.customerName || "Walk-in Customer",
+          phone:bill.phone || "", tableNumber:bill.table_number,
+          entityType:bill.entity_type, roomNumber:bill.entity_type === "Room" ? bill.table_number : "",
+          paymentMethod:bill.payment_method, printedBy:actor.name || actor.email || "System",
+          waiter:bill.waiter_name, waiterName:bill.waiter_name,
         };
 
         // Print thermal POS receipt (itemized with SGST/CGST)
@@ -1522,79 +1505,12 @@ exports.reviewItemActionRequest = async (req, res) => {
 };
 
 exports.createSplitBill = async (req, res) => {
-  if (req.body.batch) {
-    try {
-      if (req.body.paymentMethod === "Charge To Room") failBill("Select a room to charge");
-      return res.status(201).json(await saveRestaurantBill(req.body, false, true));
-    } catch (err) {
-      return res.status(err.statusCode || 500).json({message: err.statusCode ? err.message : "Split save failed"});
-    }
-  }
-  const traceId = `csb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  console.log(`[createSplitBill ${traceId}] request body keys:`, Object.keys(req.body || {}));
-  console.log(`[createSplitBill ${traceId}] tableNumber:`, req.body?.tableNumber, "splitLabel:", req.body?.splitLabel, "splitNo:", req.body?.splitNo, "splitCount:", req.body?.splitCount);
-
-  const {
-    tableNumber,
-    entityType,
-    splitLabel,
-    splitNo,
-    splitCount,
-    subtotal,
-    gst,
-    total,
-    paymentMethod,
-    items,
-    billId,
-  } = req.body || {};
-
-  if (!tableNumber || !splitLabel || !splitNo || !splitCount) {
-    return res.status(400).json({ message: "Missing split bill fields" });
-  }
-
-  // M-F09 (HAG-30): client-supplied split totals were unchecked JS floats, so a
-  // 3-way split could store 999.99 against a 1000.00 parent, and a client
-  // could store a negative total. Recompute total = subtotal + gst on the
-  // server (2dp) and reject negative amounts.
-  const round2Local = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
-  const subNum = round2Local(subtotal);
-  const gstNum = round2Local(gst);
-  if (subNum < 0 || gstNum < 0) {
-    return res.status(400).json({ message: "Split bill subtotal and gst cannot be negative" });
-  }
-  const serverTotal = round2Local(subNum + gstNum);
-
-  console.log(`[createSplitBill ${traceId}] inserting split bill`);
-  const startTime = Date.now();
-
   try {
-    const [result] = await db.query(
-      `
-        INSERT INTO restaurant_split_bills
-        (bill_id, table_number, entity_type, split_label, split_no, split_count, subtotal, gst, total, payment_method, items_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-      [
-        billId || null,
-        tableNumber,
-        entityType || "Table",
-        splitLabel,
-        splitNo,
-        splitCount,
-        subNum,
-        gstNum,
-        serverTotal,
-        paymentMethod || null,
-        JSON.stringify(items || []),
-      ],
-    );
-    const elapsed = Date.now() - startTime;
-    console.log(`[createSplitBill ${traceId}] success after ${elapsed}ms, insertId:`, result?.insertId);
-    res.json({ message: "Split bill saved", id: result.insertId });
+    if (req.body.batch !== true) failBill("Submit all splits together. Refresh the payment board.");
+    if (req.body.paymentMethod === "Charge To Room") failBill("Select a room to charge");
+    return res.status(201).json(await saveRestaurantBill(req.body, false, true));
   } catch (err) {
-    const elapsed = Date.now() - startTime;
-    console.error(`[createSplitBill ${traceId}] ERROR after ${elapsed}ms:`, err.message);
-    res.status(500).json({ message: "Failed to create split bill", error: err.message });
+    return res.status(err.statusCode || 500).json({message: err.statusCode ? err.message : "Split save failed"});
   }
 };
 

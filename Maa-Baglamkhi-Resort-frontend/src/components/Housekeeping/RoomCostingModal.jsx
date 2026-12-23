@@ -87,7 +87,7 @@ export default function RoomCostingModal({ rooms, onClose, apiBase }) {
         roomNo: room?.roomNo,
         ...costData,
         totalCost,
-        loggedBy: localStorage.getItem("username") || "Staff",
+        loggedBy: localStorage.getItem("name") || "Staff",
       });
       setFeedback({
         open: true,

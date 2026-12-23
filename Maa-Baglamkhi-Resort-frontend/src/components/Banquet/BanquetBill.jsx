@@ -51,7 +51,7 @@ const BanquetBill = ({
     const netReceived =
       Number(booking.netReceived || booking.net_received) || Math.max(0, advance - refundAmount);
     const balance =
-      Number(booking.balanceDue || booking.balance_due) || Math.max(0, grandTotal - netReceived);
+      Number(booking.balanceDue ?? booking.balance_due ?? Math.max(0, grandTotal - netReceived));
     const paymentMode = booking.paymentMode || booking.payment_mode || "Pending";
     const paymentStatus = booking.paymentStatus || booking.payment_status || "Pending";
     const paymentReference =

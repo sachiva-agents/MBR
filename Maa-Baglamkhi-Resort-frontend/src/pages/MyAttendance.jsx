@@ -133,7 +133,7 @@ const MyAttendance = () => {
   const mSummary = summary?.summary || {};
   const monthlyTotal = Number(mSummary.totalEarned ?? mSummary.totalAmountEarned ?? summary?.totalPaid ?? 0);
   const monthlySalary = Number(summary?.employee?.monthlySalary ?? summary?.employee?.salary ?? 0);
-  const userName = localStorage.getItem("name") || localStorage.getItem("username") || summary?.employee?.name || "You";
+  const userName = localStorage.getItem("name") || summary?.employee?.name || "You";
 
   const formatCurrency = (amount) => {
     const n = parseFloat(amount || 0);

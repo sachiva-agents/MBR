@@ -17,13 +17,11 @@ const parseHHMM = (s) => {
   return Number(m[1]) * 60 + Number(m[2]);
 };
 
-const slotDue = async () => {
-  const s = await backupController.readSettings();
+const slotDue = (s, now = new Date()) => {
   if (!s.enabled || s.scheduleType === "none") return false;
 
-  const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const last = s.lastRunAt ? new Date(String(s.lastRunAt).replace(" ", "T")) : null;
+  const last = s.lastRunAt ? new Date(s.lastRunAt) : null;
 
   if (s.scheduleType === "daily") {
     const slot = parseHHMM(s.dailyTime);
@@ -49,7 +47,7 @@ const tick = async () => {
   if (running) return;
   running = true;
   try {
-    if (await slotDue()) {
+    if (slotDue(await backupController.readSettings())) {
       await backupController.runBackup();
     }
   } catch (err) {
@@ -70,4 +68,4 @@ const stop = () => {
   timer = null;
 };
 
-module.exports = { start, stop };
+module.exports = { start, stop, slotDue };

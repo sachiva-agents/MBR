@@ -2,29 +2,7 @@ const db = require("../config/db");
 
 const TABLE_NAME = "audit_logs";
 
-async function ensureSchema() {
-  await db.promise().query(`
-    CREATE TABLE IF NOT EXISTS ${TABLE_NAME} (
-      id BIGINT NOT NULL AUTO_INCREMENT,
-      user_id BIGINT NULL,
-      action VARCHAR(100) NOT NULL,
-      endpoint VARCHAR(255) NOT NULL,
-      http_method VARCHAR(10) NOT NULL,
-      request_data JSON NULL,
-      response_status INT NOT NULL,
-      ip_address VARCHAR(64) NULL,
-      old_value JSON NULL,
-      new_value JSON NULL,
-      response_body JSON NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (id),
-      INDEX idx_audit_user_id (user_id),
-      INDEX idx_audit_action (action),
-      INDEX idx_audit_endpoint (endpoint),
-      INDEX idx_audit_created_at (created_at)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-  `);
-}
+const ensureSchema = () => require("./AuditLogsModel").ensureSchema();
 
 const MAX_JSON_LENGTH = 8000;
 
@@ -67,11 +45,11 @@ async function createLog(entry) {
     response_body: entry.responseBody ?? null,
   };
 
-  await db.promise().query(
+  await db.query(
     `
       INSERT INTO ${TABLE_NAME}
-      (user_id, action, endpoint, http_method, request_data, response_status, ip_address, old_value, new_value, response_body)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (user_id, action, endpoint, http_method, request_data, response_status, ip_address, old_value, new_value, response_body, module, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
     `,
     [
       payload.user_id,
@@ -84,6 +62,7 @@ async function createLog(entry) {
       safeSerialize(payload.old_value),
       safeSerialize(payload.new_value),
       safeSerialize(payload.response_body),
+      entry.module || "unknown",
     ],
   );
 }
@@ -138,7 +117,7 @@ async function listLogs(filters = {}) {
 
   const whereClause = makeWhereClause("l");
 
-  const [rows] = await db.promise().query(
+  const [rows] = await db.query(
     `
       SELECT
         l.*,
@@ -153,7 +132,7 @@ async function listLogs(filters = {}) {
     [...params, limit, offset],
   );
 
-  const [countRows] = await db.promise().query(
+  const [countRows] = await db.query(
     `
       SELECT
         COUNT(*) AS total,
@@ -168,7 +147,7 @@ async function listLogs(filters = {}) {
   );
 
   const liveWhereClause = makeWhereClause("base");
-  const [liveRows] = await db.promise().query(
+  const [liveRows] = await db.query(
     `
       SELECT
         COUNT(*) AS total,

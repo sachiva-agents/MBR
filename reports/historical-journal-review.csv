@@ -1,0 +1,39 @@
+Journal,Date,Lines,Debit INR,Credit INR,Debit minus credit INR,Classification,Disposition,Evidence,Audit ID,HTTP status
+83,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Debug,35856,500
+84,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Debug,35859,500
+85,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,PC-TEST reference,,
+86,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,PC-TEST reference,,
+87,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Debug,35862,500
+88,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,PC-TEST reference,,
+89,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,PC-TEST reference,,
+90,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Debug,35864,500
+91,2026-03-31,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,PC-TEST reference,,
+92,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Debug,35867,201
+93,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,36018,201
+94,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Debug,36077,201
+96,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,36249,201
+100,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,49548,201
+104,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,50966,201
+105,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,51460,201
+106,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,52014,201
+107,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,52601,201
+115,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,57965,201
+124,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+125,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+126,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,62135,201
+130,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+131,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+132,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+133,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+134,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+135,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+136,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+137,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+139,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+140,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+143,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+144,2026-10-17,0,0.00,0.00,0.00,Missing lines,Exclude from adjusted snapshot,Lifecycle test,,
+146,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,66180,201
+147,2026-03-31,2,3210.00,210.00,3000.00,Unbalanced,Exclude from adjusted snapshot,Playwright,66709,201
+283,2026-10-28,2,500.00,500.00,0.00,Balanced,Retain,,,
+286,2026-10-31,2,500.00,500.00,0.00,Balanced,Retain,,,

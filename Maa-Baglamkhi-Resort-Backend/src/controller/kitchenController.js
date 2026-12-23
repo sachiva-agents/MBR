@@ -1,3 +1,4 @@
+const atomicWrite = require("../utils/atomicWrite");
 const tableOwnedByAnotherWaiter = require("../utils/tableOwner");
 const db = require("../config/db");
 const { getRequestActor, isTableOrderActor, isWaiterActor } = require("../utils/requestActor");
@@ -70,86 +71,33 @@ const inferEntityType = (orderLike = {}) => {
 
 exports.createOrder = async (req, res) => {
   const actor = getRequestActor(req);
-  const { table, waiter, items, prepTimeMinutes, entityType, kotNo } = req.body;
+  const { table, waiter, items, entityType } = req.body;
   if (!String(table || "").trim()) {
     return res.status(400).json({ message: "Table reference is required" });
   }
   if (!Array.isArray(items) || !items.length) {
     return res.status(400).json({ message: "At least one kitchen item is required" });
   }
-  const itemsJson   = JSON.stringify(Array.isArray(items) ? items : []);
-  const prepMinutes = normalizePrepTime(prepTimeMinutes);
-  const expectedAt  = formatMySqlDateTime(new Date(Date.now() + prepMinutes * 60000));
-  // KOT numbers are sequential (KOT-0001, KOT-0002, ...) driven by the
-  // kitchen order's own id, so after a data reset the first KOT is KOT-0001.
-  // A client-supplied kotNo (re-print / manual) still wins when provided.
-  let kot = kotNo || null;
-
   try {
     if (isTableOrderActor(actor) && await tableOwnedByAnotherWaiter(table, actor)) {
       return res.status(403).json({ message: "This table is assigned to another waiter" });
     }
     const createdWaiter = isTableOrderActor(actor) ? actor.name || waiter || "Waiter" : waiter || "Waiter";
-    const [result] = await db.query(
-      `INSERT INTO kitchen_orders
-        (waiter_name, table_number, items, status, token_status, kot_no, entity_type, prep_time_minutes, expected_ready_at)
-        VALUES (?, ?, ?, 'Pending', 'Active', ?, ?, ?, ?)`,
-      [createdWaiter, String(table || ""), itemsJson, kot, entityType || "Table", prepMinutes, expectedAt]
-    );
-    // Sequential KOT from the row's own id: a brand-new order (no client
-    // kotNo) becomes KOT-0001, then KOT-0002, ... After a data reset the
-    // counter starts at 1. Backfill because the insert ran with a NULL KOT.
-    if (!kot) {
-      kot = `KOT-${String(result.insertId).padStart(4, "0")}`;
-      await db.query("UPDATE kitchen_orders SET kot_no = ? WHERE id = ?", [kot, result.insertId]);
+    const conn = await db.getConnection();
+    let ticket;
+    try {
+      await conn.beginTransaction();
+      const lines = items.map(({orderItemId,...line})=>line);
+      ticket = await exports.insertKitchenTicket(conn,{...req.body,items:lines},createdWaiter);
+      await conn.commit();
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
     }
-    // Fire-and-forget: auto-print KOT to kitchen thermal printer
-    try {
-      const { KitchenPrintService } = require("../services/KitchenPrintService");
-      console.log(`[KOT] Auto-print triggered for order #${result.insertId} (KOT ${kot}) → table ${table}`);
-      KitchenPrintService.autoPrintKOT({
-        kotNo: kot,
-        orderId: result.insertId,
-        tableNumber: String(table || ""),
-        entityType: entityType || "Table",
-        waiterName: createdWaiter,
-        items: Array.isArray(items) ? items : [],
-        date: new Date(),
-        printedBy: createdWaiter,
-      })
-        .then((res) => {
-          if (res?.success) {
-            console.log(`[KOT] ✓ Queued for printing — KOT ${kot}`);
-          } else if (res?.skipped) {
-            // HAG-13: auto-print off or printer absent — expected degraded
-            // path, not an error. The queue/gate already logged the reason
-            // and raised the rate-limited admin notice.
-            console.warn(`[KOT] ⚠ Auto-print not queued for KOT ${kot} (degraded: ${res?.error || "printer unavailable"})`);
-          } else {
-            console.error(`[KOT] ✗ Queue failed:`, res?.error || "unknown");
-          }
-        })
-        .catch((err) => console.error(`[KOT] ✗ Auto-print failed:`, err.message));
-    } catch (e) { console.error("[KOT] ✗ Import error:", e.message); }
-
-    global.io?.emit("kitchen-order-created", {
-      id: result.insertId,
-      table: String(table || ""),
-      waiter: createdWaiter,
-      entityType: entityType || "Table",
-      prepTimeMinutes: prepMinutes,
-      expectedReadyAt: expectedAt,
-    });
-    // Persist a DB notification for kitchen role so chef dashboard can surface it
-    try {
-      await _createNotification({
-        user_role: "kitchen",
-        type: "new_order",
-        title: `New Order: ${entityType || "Table"} ${table || "--"}`,
-        message: `KOT ${kot} — ${items.length} items from ${createdWaiter}`,
-        data: { orderId: result.insertId, kotNo: kot, table, waiter: createdWaiter, entityType },
-      });
-    } catch (e) { console.error("kitchen notification failed:", e); }
+    await exports.publishKitchenTicket(ticket);
+    const {result,kot,prepMinutes,expectedAt}=ticket;
     res.json({
       id: result.insertId,
       message: "Kitchen order created",
@@ -187,10 +135,9 @@ exports.getOrders = async (req, res) => {
     let sql = req.query.dashboard === "today"
       ? selectOrders + " WHERE (COALESCE(token_status,'Active') != 'Closed' OR k.created_at >= CURRENT_DATE)"
       : selectOrders + " WHERE COALESCE(token_status,'Active') != 'Closed'";
-    if (isWaiterActor(actor) && actor.name) {
-      sql += " AND LOWER(COALESCE(k.waiter_name, '')) = LOWER(?)";
-      params.push(actor.name);
-    }
+    const scope = require("../utils/waiterScope")(actor,"k");
+    sql += scope.sql;
+    params.push(...scope.params);
     sql += " ORDER BY k.created_at DESC";
     const [rows] = await db.query(sql, params);
     res.json(rows.map(normalizeOrder));
@@ -268,7 +215,7 @@ exports.updateOrderStatus = async (req, res) => {
 };
 
 // ── SAVE ORDER ──────────────────────────────────────────────────────────────
-exports.saveOrder = async (req, res) => {
+exports.saveOrder = atomicWrite(async (req, res, {conn}) => {
   const actor = getRequestActor(req);
   if (isWaiterActor(actor)) {
     return res.status(403).json({ message: "Waiter cannot save kitchen orders" });
@@ -276,24 +223,28 @@ exports.saveOrder = async (req, res) => {
 
   const { id } = req.params;
   try {
-    const [rows] = await db.query("SELECT * FROM kitchen_orders WHERE id = ? LIMIT 1", [id]);
+    const [rows] = await conn.query("SELECT * FROM kitchen_orders WHERE id = ? LIMIT 1 FOR UPDATE", [id]);
     const order = rows[0];
     if (!order) {
       return res.status(404).json({ message: "Kitchen order not found" });
     }
 
+    if (order.status === "Saved" || order.token_status === "Closed") {
+      return res.status(409).json({message:"Kitchen ticket already closed"});
+    }
     const items = parseItems(order.items);
     const amount = items.reduce((sum, item) => {
       const quantity = Number(item.qty ?? item.quantity ?? 0);
-      const price = Number(item.price || 0);
-      return sum + quantity * price;
-    }, 0);
+      const price = Number(item.price ?? item.rate ?? 0);
+      return sum + Math.round(quantity * price * 100);
+    }, 0) / 100;
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({message:"Invalid ticket amount"});
     const entityType = inferEntityType(order);
     const reference = String(order.table_number || "--");
     const accountDate = new Date().toISOString().slice(0, 10);
     const description = `Kitchen order saved - ${entityType} ${reference} - Order #${order.id}`;
 
-    const accountResult = await db.query(
+    const [accountResult] = await conn.query(
       `
         INSERT INTO accounts_transactions (date, type, description, amount, payment_mode)
         VALUES (?, 'Income', ?, ?, ?)
@@ -301,7 +252,7 @@ exports.saveOrder = async (req, res) => {
       [accountDate, description, amount, "Kitchen"],
     );
 
-    await db.query(
+    await conn.query(
       "UPDATE kitchen_orders SET status = 'Saved', token_status = 'Closed' WHERE id = ?",
       [id],
     );
@@ -318,7 +269,7 @@ exports.saveOrder = async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: "Failed to save kitchen order", error: err.message });
   }
-};
+});
 
 // ── CANCEL ORDER ────────────────────────────────────────────────────────────
 exports.cancelOrder = async (req, res) => {
@@ -356,4 +307,79 @@ exports.removeOrder = async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: "Failed to remove order", error: err.message });
   }
+};
+
+exports.insertKitchenTicket = async (conn,{table,items,prepTimeMinutes,entityType},createdWaiter) => {
+  const itemsJson   = JSON.stringify(Array.isArray(items) ? items : []);
+  const prepMinutes = normalizePrepTime(prepTimeMinutes);
+  const expectedAt  = formatMySqlDateTime(new Date(Date.now() + prepMinutes * 60000));
+  // KOT numbers are sequential (KOT-0001, KOT-0002, ...) driven by the
+  // kitchen order's own id, so after a data reset the first KOT is KOT-0001.
+  let kot = null;
+
+    const [result] = await conn.query(
+      `INSERT INTO kitchen_orders
+        (waiter_name, table_number, items, status, token_status, kot_no, entity_type, prep_time_minutes, expected_ready_at)
+        VALUES (?, ?, ?, 'Pending', 'Active', ?, ?, ?, ?)`,
+      [createdWaiter, String(table || ""), itemsJson, kot, entityType || "Table", prepMinutes, expectedAt]
+    );
+    const base = "KOT-" + String(result.insertId).padStart(4,"0");
+    kot = base;
+    for (let suffix = 2; ; suffix++) {
+      const [existing] = await conn.query("SELECT id FROM kitchen_orders WHERE kot_no=? LIMIT 1",[kot]);
+      if (!existing.length) break;
+      kot = base + "-" + suffix;
+    }
+    await conn.query("UPDATE kitchen_orders SET kot_no=? WHERE id=?", [kot,result.insertId]);
+  return {table,items,entityType,prepMinutes,expectedAt,kot,result,createdWaiter};
+};
+
+exports.publishKitchenTicket = async ({table,items,entityType,prepMinutes,expectedAt,kot,result,createdWaiter}) => {
+    // Fire-and-forget: auto-print KOT to kitchen thermal printer
+    try {
+      const { KitchenPrintService } = require("../services/KitchenPrintService");
+      console.log(`[KOT] Auto-print triggered for order #${result.insertId} (KOT ${kot}) → table ${table}`);
+      KitchenPrintService.autoPrintKOT({
+        kotNo: kot,
+        orderId: result.insertId,
+        tableNumber: String(table || ""),
+        entityType: entityType || "Table",
+        waiterName: createdWaiter,
+        items: Array.isArray(items) ? items : [],
+        date: new Date(),
+        printedBy: createdWaiter,
+      })
+        .then((res) => {
+          if (res?.success) {
+            console.log(`[KOT] ✓ Queued for printing — KOT ${kot}`);
+          } else if (res?.skipped) {
+            // HAG-13: auto-print off or printer absent — expected degraded
+            // path, not an error. The queue/gate already logged the reason
+            // and raised the rate-limited admin notice.
+            console.warn(`[KOT] ⚠ Auto-print not queued for KOT ${kot} (degraded: ${res?.error || "printer unavailable"})`);
+          } else {
+            console.error(`[KOT] ✗ Queue failed:`, res?.error || "unknown");
+          }
+        })
+        .catch((err) => console.error(`[KOT] ✗ Auto-print failed:`, err.message));
+    } catch (e) { console.error("[KOT] ✗ Import error:", e.message); }
+
+    global.io?.emit("kitchen-order-created", {
+      id: result.insertId,
+      table: String(table || ""),
+      waiter: createdWaiter,
+      entityType: entityType || "Table",
+      prepTimeMinutes: prepMinutes,
+      expectedReadyAt: expectedAt,
+    });
+    // Persist a DB notification for kitchen role so chef dashboard can surface it
+    try {
+      await _createNotification({
+        user_role: "kitchen",
+        type: "new_order",
+        title: `New Order: ${entityType || "Table"} ${table || "--"}`,
+        message: `KOT ${kot} — ${items.length} items from ${createdWaiter}`,
+        data: { orderId: result.insertId, kotNo: kot, table, waiter: createdWaiter, entityType },
+      });
+    } catch (e) { console.error("kitchen notification failed:", e); }
 };

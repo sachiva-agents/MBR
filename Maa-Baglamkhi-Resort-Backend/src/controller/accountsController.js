@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 const normalizePaymentMethod = require("../utils/restaurantPaymentMethod");
 const db = require("../config/db");
 const PaymentMethodsModel = require("../models/PaymentMethodsModel");
@@ -55,7 +56,7 @@ const toNumber = (value) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-const round2 = (value) => Math.round((toNumber(value) + Number.EPSILON) * 100) / 100;
+const {round2} = require("../utils/folioTotals");
 
 const safeArray = (rows) => (Array.isArray(rows) ? rows : []);
 
@@ -152,13 +153,13 @@ const ACCOUNT_SEEDS = [
 // INSERT IGNORE on the UNIQUE code is idempotent, so this can safely run on
 // every call: it seeds the missing standard accounts without touching
 // existing rows (real data is never overwritten).
-const ensureChartOfAccounts = async () => {
-  for (const acc of ACCOUNT_SEEDS) {
-    await query(
-      "INSERT IGNORE INTO chart_of_accounts (code, name, type) VALUES (?, ?, ?)",
-      [acc.code, acc.name, acc.type],
-    );
-  }
+let pendingChartSeed;
+const ensureChartOfAccounts = () => {
+  if (!pendingChartSeed) pendingChartSeed = query(
+    "INSERT IGNORE INTO chart_of_accounts (code, name, type) VALUES ?",
+    [ACCOUNT_SEEDS.map(({ code, name, type }) => [code, name, type])],
+  ).finally(() => { pendingChartSeed = undefined; });
+  return pendingChartSeed;
 };
 
 const getAccountByCode = (code) =>
@@ -282,7 +283,7 @@ const ensurePaymentMethodId = async (paymentMode) => {
 // the entries; customer* is not part of the double-entry model and is omitted.
 // ---------------------------------------------------------------------------
 
-const postedJournal = `t.id IN (SELECT transaction_id FROM transaction_entries GROUP BY transaction_id HAVING SUM(CASE WHEN entry_type='debit' THEN amount ELSE 0 END) = SUM(CASE WHEN entry_type='credit' THEN amount ELSE 0 END) AND COUNT(DISTINCT entry_type)=2)`;
+const {postedJournal,summary:incomeSummary} = require("../utils/income");
 
 const LEDGER_ROW_SELECT = `
   SELECT
@@ -483,79 +484,7 @@ const getTransactions = async (req, res) => {
 // (income - refunds - expense) rather than a gross figure. This is additive:
 // the same fields the FE already reads, just corrected so the Accounts page
 // and the Accounts dashboard can both read THIS number and agree.
-const getCanonicalIncomeBasis = async (from, to) => {
-  const fromD = from ? normalizeDateInput(from) : null;
-  const toD = to ? normalizeDateInput(to) : null;
-
-  // Manual double-entry ledger income (revenue accounts). The window matches
-  // on t.transaction_date exactly as it always did.
-  let ledgerWhere = "WHERE ca.type IN ('revenue', 'expense')";
-  const ledgerParams = [];
-  if (fromD) {
-    ledgerWhere += " AND t.transaction_date >= ?";
-    ledgerParams.push(fromD);
-  }
-  if (toD) {
-    ledgerWhere += " AND t.transaction_date <= ?";
-    ledgerParams.push(toD);
-  }
-  const [ledger] = await query(
-    `SELECT
-       COALESCE(SUM(CASE WHEN ca.type = 'revenue' THEN e.amount ELSE 0 END), 0) AS revenue,
-       COALESCE(SUM(CASE WHEN ca.type = 'expense' THEN e.amount ELSE 0 END), 0) AS expense
-     FROM transaction_entries e
-     JOIN transactions t ON t.id = e.transaction_id
-     JOIN chart_of_accounts ca ON ca.id = e.account_id
-     ${ledgerWhere} AND ${postedJournal}`,
-    ledgerParams,
-  );
-
-  // Operational money collected: SUM every completed non-refund leg (booking,
-  // bill, standalone). The D4 multi-payment fix lives here — a bill's 600 +
-  // 400 both count. Standalone (bill_id NULL) legs are included, as before.
-  let payWhere = "WHERE p.status = 'completed' AND p.payment_type <> 'refund'";
-  const payParams = [];
-  if (fromD) {
-    payWhere += " AND DATE(p.created_at) >= ?";
-    payParams.push(fromD);
-  }
-  if (toD) {
-    payWhere += " AND DATE(p.created_at) <= ?";
-    payParams.push(toD);
-  }
-  const operational = await queryOne(
-    `SELECT COALESCE(SUM(p.amount), 0) AS total
-       FROM payments p
-      ${payWhere}`,
-    payParams,
-  );
-
-  // Money returned to guests (refunds) — netted into the bottom line.
-  let refundWhere = "WHERE p.status = 'completed' AND p.payment_type = 'refund'";
-  const refundParams = [];
-  if (fromD) {
-    refundWhere += " AND DATE(p.created_at) >= ?";
-    refundParams.push(fromD);
-  }
-  if (toD) {
-    refundWhere += " AND DATE(p.created_at) <= ?";
-    refundParams.push(toD);
-  }
-  const refunds = await queryOne(
-    `SELECT COALESCE(SUM(p.amount), 0) AS total
-       FROM payments p
-      ${refundWhere}`,
-    refundParams,
-  );
-
-  const manualIncome = toNumber(ledger?.[0]?.revenue);
-  const grossIncome = round2(toNumber(operational?.total) + manualIncome);
-  const expense = round2(toNumber(ledger?.[0]?.expense));
-  const refundTotal = round2(toNumber(refunds?.total));
-  const net = round2(grossIncome - refundTotal - expense);
-
-  return { grossIncome, refundTotal, expense, net, manualIncome };
-};
+const getCanonicalIncomeBasis = (from,to) => incomeSummary(from ? normalizeDateInput(from) : null, to ? normalizeDateInput(to) : null);
 
 const getSummary = async (req, res) => {
   const { from, to } = req.query;
@@ -651,7 +580,19 @@ const getTransactionById = async (req, res) => {
 
 // Shared insert used by addIncome / addExpense / createTransaction.
 // Writes a balanced two-leg journal entry into the v4 ledger.
-const recordLedgerTransaction = async ({
+// Retry only confirmed deadlocks after rollback. Never replay an uncertain commit.
+const recordLedgerTransaction = async input => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await postLedgerTransaction(input);
+    } catch (error) {
+      if (error.code !== "ER_LOCK_DEADLOCK" || attempt >= 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 20 * 2 ** attempt + Math.random() * 20));
+    }
+  }
+};
+
+const postLedgerTransaction = async ({
   date, type, description, amount, paymentMode, department, narration, createdBy, customerName, customerMobile,
 }) => {
   await ensureChartOfAccounts();
@@ -679,7 +620,7 @@ const recordLedgerTransaction = async ({
 
   // Reference type encodes the manual source module so the UI can show it back.
   const referenceType = "accounts-manual";
-  const transactionNo = `TXN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const transactionNo = `TXN-${Date.now()}-${require("node:crypto").randomBytes(8).toString("hex")}`;
 
   return withLedgerTransaction(async connection => {
     const [header] = await connection.query(
@@ -902,7 +843,13 @@ const getDepartmentSummary = async (req, res) => {
        JOIN chart_of_accounts ca ON ca.id = e.account_id
        JOIN transactions t ON t.id=e.transaction_id
        WHERE ca.type IN ('revenue', 'expense') AND ${postedJournal}
-       GROUP BY ca.id, ca.name, ca.type`,
+       GROUP BY ca.id, ca.name, ca.type
+       UNION ALL
+       SELECT CASE WHEN p.banquet_booking_id IS NOT NULL THEN 'Banquet'
+              WHEN p.bill_id IS NOT NULL THEN 'Restaurant'
+              WHEN p.booking_id IS NOT NULL THEN 'Hotel' ELSE 'Other' END,
+              'revenue', SUM(IF(p.payment_type='refund',-p.amount,p.amount))
+       FROM ${completedPayments} p GROUP BY 1`,
     );
 
     const result = {
@@ -1283,7 +1230,7 @@ const getExtendedSummary = async (req, res) => {
       // the real payments table; cash is identified via payment_methods.
       queryOne(
         `SELECT COALESCE(SUM(CASE WHEN p.payment_type = 'refund' THEN -p.amount ELSE p.amount END), 0) AS balance
-           FROM (SELECT * FROM payments WHERE status = 'completed') p
+           FROM ${completedPayments} p
            LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
           WHERE LOWER(COALESCE(pm.name, '')) LIKE '%cash%'`,
       ),
@@ -1304,7 +1251,7 @@ const getExtendedSummary = async (req, res) => {
                       WHEN i.banquet_booking_id IS NOT NULL THEN 'Banquet'
                       ELSE 'Other' END, 'revenue',
                  SUM(CASE WHEN p.payment_type='refund' THEN -p.amount ELSE p.amount END)
-            FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id
+            FROM ${completedPayments} p LEFT JOIN invoices i ON i.id=p.invoice_id
            WHERE p.status='completed' GROUP BY 1
           UNION ALL
           SELECT 'Hotel','revenue',SUM(b.advance_amount) FROM bookings b
@@ -2646,7 +2593,7 @@ const listPettyCash = async (req, res) => {
         p.amount,
         NULL AS approved_by,
         NULL AS notes
-      FROM payments p
+      FROM ${completedPayments} p
       LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
       WHERE p.status = 'completed'
     `;

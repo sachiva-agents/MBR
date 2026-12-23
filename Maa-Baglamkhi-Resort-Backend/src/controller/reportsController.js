@@ -1,6 +1,8 @@
 const db = require("../config/db");
 
+const knownTables = new Set();
 const tableExists = async (tableName) => {
+  if (knownTables.has(tableName)) return true;
   // Information_schema instead of SHOW: mysql2's query() returns SHOW output as
   // two result sets, which is also Array(2), so rows.length there is the number
   // of result sets — 2 whether the table exists or not, and this check went
@@ -10,7 +12,8 @@ const tableExists = async (tableName) => {
     "SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1",
     [tableName],
   );
-  return Array.isArray(rows) && rows.length > 0;
+  if (rows.length) knownTables.add(tableName);
+  return rows.length > 0;
 };
 
 const columnExists = async (tableName, columnName) => {

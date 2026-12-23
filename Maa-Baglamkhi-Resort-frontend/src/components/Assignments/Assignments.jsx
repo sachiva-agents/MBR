@@ -36,7 +36,7 @@ export default function Assignments() {
     roomNumber: "",
     task: "",
     priority: "Normal",
-    assignedBy: localStorage.getItem("username") || "",
+    assignedBy: localStorage.getItem("name") || "",
     dueTime: "",
     notes: "",
   });
@@ -65,7 +65,7 @@ export default function Assignments() {
     setSaving(true);
     try {
       await API.post("/assignments", form);
-      setForm({ staffName: "", roomNumber: "", task: "", priority: "Normal", assignedBy: localStorage.getItem("username") || "", dueTime: "", notes: "" });
+      setForm({ staffName: "", roomNumber: "", task: "", priority: "Normal", assignedBy: localStorage.getItem("name") || "", dueTime: "", notes: "" });
       setShowForm(false);
       fetchAssignments();
     } catch { /* ignore */ }

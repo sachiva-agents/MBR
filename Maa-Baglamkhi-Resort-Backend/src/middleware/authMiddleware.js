@@ -80,3 +80,6 @@ module.exports = async function authMiddleware(req,res,next) {
     return res.status(503).json({message:"Unable to verify session"});
   }
 };
+
+// Export the pure decision for automated permission-branch verification.
+module.exports.checkAccess = checkAccess;

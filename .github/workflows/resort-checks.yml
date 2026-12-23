@@ -1,0 +1,45 @@
+name: Resort checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: test-only-local
+          MARIADB_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backend and clean database
+        working-directory: Maa-Baglamkhi-Resort-Backend
+        env:
+          QA_PASSWORD: test-only-local
+        run: |
+          npm ci
+          npm run test:jest
+          npm run test:install
+      - name: Frontend and browser flows
+        working-directory: Maa-Baglamkhi-Resort-frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium
+          node tests/restaurant-flow.mjs
+          node tests/banquet-flow.mjs
+          node tests/waiter-assignment.mjs
+          node tests/dashboard-layout.mjs
+          node tests/role-layout.mjs
+          node tests/screen-layout.mjs

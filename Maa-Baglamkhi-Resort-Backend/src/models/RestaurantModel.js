@@ -1,3 +1,4 @@
+const priorCollection = require("../utils/priorCollection");
 const db = require("../config/db");
 // config/db.js already exports a mysql2 promise pool; db.promise() belongs to
 // the callback API and throws TypeError here, aborting any process that requires
@@ -79,42 +80,15 @@ const ensureSchema = async () => {
   bootstrapInFlight = (async () => {
     try {
       // ── DDL ONLY — fast, idempotent ─────────────────────────────────────
-      await run(`
-        CREATE TABLE IF NOT EXISTS ${TABLES_TABLE} (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          number VARCHAR(50) NOT NULL UNIQUE
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("restaurant_tables"));
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS menu_categories (
-          id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-          name VARCHAR(120) NOT NULL,
-          description TEXT DEFAULT NULL,
-          sort_order INT DEFAULT 0,
-          is_active TINYINT(1) DEFAULT 1
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("menu_categories"));
       await run(`
         INSERT IGNORE INTO menu_categories (id, name, sort_order) VALUES
           (1, 'Others', 0), (2, 'Starters', 1), (3, 'Mains', 2), (4, 'Desserts', 3)
       `);
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS menu_items (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          name VARCHAR(191) NOT NULL,
-          price DECIMAL(10,2) NOT NULL DEFAULT 0,
-          category VARCHAR(120) DEFAULT 'Other',
-          table_number VARCHAR(50) DEFAULT NULL,
-          image_url VARCHAR(255) DEFAULT NULL,
-          tax DECIMAL(6,2) NOT NULL DEFAULT 5,
-          happy_hour_price DECIMAL(10,2) DEFAULT NULL,
-          happy_hour_start TIME DEFAULT NULL,
-          happy_hour_end TIME DEFAULT NULL,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("menu_items"));
 
       await ensureColumn(TABLES_TABLE, "status", "VARCHAR(50) DEFAULT 'available' AFTER number");
       await ensureColumn(TABLES_TABLE, "guestCount", "INT DEFAULT 4 AFTER status");
@@ -150,18 +124,7 @@ const ensureSchema = async () => {
         }
       };
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS orders (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          table_number VARCHAR(50) NOT NULL,
-          waiter_name VARCHAR(191) DEFAULT NULL,
-          status VARCHAR(30) NOT NULL DEFAULT 'pending',
-          subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
-          tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-          total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("orders"));
 
       // The v4 layout (schema-v4.sql / OrdersModel) is authoritative when it
       // already exists; these guard ALTERs only top up a legacy camelCase
@@ -173,37 +136,9 @@ const ensureSchema = async () => {
       await ensureColumnSafe("orders", "total_amount", "DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER tax_amount");
       await ensureIndex("orders", "idx_orders_waiter_name", "INDEX idx_orders_waiter_name (waiter_name)");
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS order_items (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          order_id INT NOT NULL,
-          name VARCHAR(191) NOT NULL,
-          price DECIMAL(10,2) NOT NULL DEFAULT 0,
-          quantity INT NOT NULL DEFAULT 1,
-          CONSTRAINT fk_order_items_order
-          FOREIGN KEY (order_id) REFERENCES orders(id)
-          ON DELETE CASCADE
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("order_items"));
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS bills (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          table_number VARCHAR(50) NOT NULL,
-          entity_type VARCHAR(30) DEFAULT 'Table',
-          customer_name VARCHAR(191) DEFAULT NULL,
-          phone VARCHAR(30) DEFAULT NULL,
-          subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
-          service_charge DECIMAL(10,2) NOT NULL DEFAULT 0,
-          tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-          total DECIMAL(10,2) NOT NULL DEFAULT 0,
-          discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-          paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-          payment_method VARCHAR(50) DEFAULT NULL,
-          payment_status VARCHAR(50) DEFAULT 'unpaid',
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("bills"));
 
       await ensureColumnSafe("bills", "customerName", "VARCHAR(191) DEFAULT NULL AFTER table_number");
       await ensureColumnSafe("bills", "token_id", "INT DEFAULT NULL AFTER table_number");
@@ -247,7 +182,7 @@ const ensureSchema = async () => {
           payment_id INT DEFAULT NULL,
           account_transaction_id INT DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
 
       // This table ships in two layouts: the legacy camelCase one created
@@ -292,26 +227,10 @@ const ensureSchema = async () => {
           approved_by VARCHAR(191) DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS restaurant_split_bills (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          bill_id INT DEFAULT NULL,
-          table_number VARCHAR(50) NOT NULL,
-          entity_type VARCHAR(30) DEFAULT 'Table',
-          split_label VARCHAR(80) NOT NULL,
-          split_no INT NOT NULL,
-          split_count INT NOT NULL,
-          subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
-          gst DECIMAL(10,2) NOT NULL DEFAULT 0,
-          total DECIMAL(10,2) NOT NULL DEFAULT 0,
-          payment_method VARCHAR(50) DEFAULT NULL,
-          items_json LONGTEXT DEFAULT NULL,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("restaurant_split_bills"));
 
       // waiter backfill: tokens has no "waiter" column (the live name is
       // waiter_name, and on a fresh DB the tokens table may not exist at all
@@ -1263,6 +1182,7 @@ const processBillPayment = async (data) => {
 
     let billId = Number(data.billId || 0) || null;
     let billRow = null;
+    let priorPaise = 0;
 
     if (!billId) {
       const lookupTokenId = Number(data.tokenId || 0) || null;
@@ -1299,23 +1219,17 @@ const processBillPayment = async (data) => {
         throw error;
       }
 
-      if (String(billRow.payment_status || "").toLowerCase() === "paid") {
+      if (billRow.paid_at || billRow.folio_entry_id || ["paid","cancelled","refunded"].includes(String(billRow.payment_status || "").toLowerCase())) {
         const error = new Error("Bill already paid");
         error.statusCode = 409;
         throw error;
       }
 
-      // The status column can lag behind completed payment rows (a bill row
-      // deleted after its payments were recorded, then recreated). Count the
-      // completed payments on this bill and block when one already exists.
-      const [completedPayments] = await conn.query(
-        `SELECT COUNT(*) AS n FROM ${paymentsTableName} WHERE bill_id = ? AND status = 'completed'`,
-        [billId],
-      );
-      if (Number(completedPayments?.[0]?.n || 0) > 0) {
-        const error = new Error("Bill already paid");
-        error.statusCode = 409;
-        throw error;
+      priorPaise = await priorCollection(conn,paymentsTableName,billRow);
+      if (priorPaise) {
+        // Keep the agreed invoice immutable after the first instalment.
+        data = {...data, subtotal:billRow.subtotal, serviceCharge:billRow.service_charge,
+          gst:billRow.tax_amount, total:billRow.total, discountAmount:billRow.discount_amount};
       }
 
       // M-F03 (HAG-30): a split bill is one member of a group. The per-bill
@@ -1348,15 +1262,14 @@ const processBillPayment = async (data) => {
               COALESCE(SUM(p.amount), 0) AS paid,
               COALESCE(SUM(b.total), 0) AS billed
             FROM bills b
-            LEFT JOIN ${paymentsTableName} p
-              ON p.bill_id = b.id AND p.status = 'completed'
+            LEFT JOIN (SELECT bill_id,SUM(amount) amount FROM ${paymentsTableName} WHERE status='completed' GROUP BY bill_id) p ON p.bill_id=b.id
             WHERE b.id IN (${groupIds.map(() => "?").join(",")})
           `,
           groupIds,
         );
         const groupPaid = Number(agg?.[0]?.paid || 0);
         const groupBilled = Number(agg?.[0]?.billed || 0);
-        const thisAmount = Number(billRow.total || data.total || 0);
+        const thisAmount = Number(billRow.total) - priorPaise/100;
         if (groupBilled > 0 && groupPaid + thisAmount > groupBilled + 0.01) {
           const error = new Error(
             `Split group already settled — would exceed billed total (${Math.round(groupBilled * 100) / 100})`,
@@ -1430,6 +1343,8 @@ const [paymentTables] = await conn.query("SHOW TABLES LIKE ?", [paymentsTableNam
       throw error;
     }
 
+    const collected = (Math.round(Number(billRow.total)*100)-priorPaise)/100;
+    if (!Number.isFinite(collected) || collected<=0) throw Object.assign(Error("Invalid balance"),{statusCode:409});
     const [paymentResult] = await conn.query(
       `
         INSERT INTO ${paymentsTableName} (bill_id, amount, payment_method_id, payment_type, status, received_by, created_at)
@@ -1437,7 +1352,7 @@ const [paymentTables] = await conn.query("SHOW TABLES LIKE ?", [paymentsTableNam
       `,
       [
         billId,
-        Number(billRow.total || data.total || 0),
+        collected,
         await resolvePaymentMethodId(conn, String(data.paymentMethod || billRow.payment_method || "Cash")),
         data.user?.id || null,
       ],
@@ -1454,7 +1369,7 @@ const [paymentTables] = await conn.query("SHOW TABLES LIKE ?", [paymentsTableNam
         INSERT INTO accounts_transactions (date, type, description, amount, payment_mode, source_module)
         VALUES (?, 'Income', ?, ?, ?, 'restaurant')
       `,
-      [transactionDate, description, Number(billRow.total || data.total || 0), data.paymentMethod || "Cash"],
+      [transactionDate, description, collected, data.paymentMethod || "Cash"],
     );
 
     await conn.query(
@@ -1462,11 +1377,11 @@ const [paymentTables] = await conn.query("SHOW TABLES LIKE ?", [paymentsTableNam
         UPDATE bills
         SET payment_status='paid',
             payment_method=?,
-            paid_amount=COALESCE(paid_amount,0)+?,
+            paid_amount=total,
             paid_at=NOW()
         WHERE id=?
       `,
-      [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), Number(billRow.total || data.total || 0), billId],
+      [normalizePaymentMethod(data.paymentMethod || billRow.payment_method || null), billId],
     );
 
     if (billRow.table_number) {
@@ -1488,6 +1403,7 @@ const [paymentTables] = await conn.query("SHOW TABLES LIKE ?", [paymentsTableNam
     return {
       billId,
       paymentId: paymentResult.insertId,
+      collected,
       accountTransactionId: accountResult.insertId,
     };
   } catch (error) {
@@ -1517,7 +1433,7 @@ const getRoomChargeableBooking = async (conn, roomNumber, bookingId = null) => {
     FROM guests g
     INNER JOIN room_tariff rt ON rt.booking_id = g.id
     WHERE CAST(rt.room_number AS CHAR) = CAST(? AS CHAR)
-      AND LOWER(COALESCE(g.booking_status, 'confirmed')) NOT IN ('checked out', 'cancelled')
+      AND LOWER(REPLACE(g.booking_status,'_',' ')) IN ('checked in','occupied','in house')
   `;
   const legacyParams = [trimmedRoomNumber];
   if (bookingId) {
@@ -1537,13 +1453,13 @@ const getRoomChargeableBooking = async (conn, roomNumber, bookingId = null) => {
     const modernSql = `
       SELECT
         b.id AS bookingId,
-        b.booking_code AS bookingCode,
+        b.booking_code AS bookingCode, b.status AS bookingStatus,
         CONCAT_WS(' ', bg.first_name, bg.last_name) AS guestName
       FROM bookings b
       INNER JOIN booking_rooms br ON br.booking_id = b.id
       LEFT JOIN booking_guests bg ON bg.booking_id = b.id
-      WHERE CAST(br.room_number AS CHAR) = CAST(? AS CHAR)
-        AND b.status IN ('checked_in','confirmed','reserved')
+      WHERE br.room_id IN (SELECT id FROM rooms WHERE room_number=?)
+        AND b.status='checked_in'
     `;
     const modernParams = [trimmedRoomNumber];
     if (bookingId) {
@@ -1563,14 +1479,7 @@ const getRoomChargeableBooking = async (conn, roomNumber, bookingId = null) => {
   if (!booking) return null;
 
   const normalizedStatus = normalizeMatchValue(booking.bookingStatus || booking.status);
-  const isActiveStay =
-    !normalizedStatus ||
-    normalizedStatus.includes("checked in") ||
-    normalizedStatus.includes("occupied") ||
-    normalizedStatus.includes("in house") ||
-    normalizedStatus === "confirmed" ||
-    normalizedStatus === "reserved";
-
+  const isActiveStay = ["checked in","occupied","in house"].includes(normalizedStatus.replaceAll("_"," "));
   return isActiveStay ? booking : null;
 };
 

@@ -12,7 +12,7 @@ const metaEndToken = "[[/BNQ_META]]";
 
 const parseBanquetMeta = (notes = "") => {
   const match = String(notes || "").match(
-    new RegExp(`${metaStartToken}(.*?)${metaEndToken}`)
+    /\[\[BNQ_META\]\]([\s\S]*?)\[\[\/BNQ_META\]\]/
   );
 
   if (!match || !match[1]) return {};
@@ -26,7 +26,7 @@ const parseBanquetMeta = (notes = "") => {
 
 const stripBanquetMeta = (notes = "") =>
   String(notes || "").replace(
-    new RegExp(`\\s*${metaStartToken}.*?${metaEndToken}`),
+    /\s*\[\[BNQ_META\]\][\s\S]*?\[\[\/BNQ_META\]\]/g,
     ""
   ).trim();
 
@@ -39,7 +39,8 @@ const buildBanquetNotes = (notes, meta) => {
 
 const hasTimeOverlap = (startA, endA, startB, endB) => {
   if (!startA || !endA || !startB || !endB) return false;
-  return startA < endB && endA > startB;
+  const time = t => String(t).slice(0,5);
+  return time(startA) < time(endB) && time(endA) > time(startB);
 };
 
 const toNumber = (value) => Number(value || 0);
@@ -52,7 +53,12 @@ const validateBookingPayload = ({
   date,
   startTime,
   endTime,
-}) => Boolean(hallId && customerName && eventType && guests && date && startTime && endTime);
+}) => Boolean(hallId && customerName?.trim() && eventType?.trim() &&
+  Number.isInteger(Number(guests)) && Number(guests)>0 &&
+  /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date)) &&
+  new Date(date).toISOString().slice(0,10) === date &&
+  [startTime,endTime].every(t => /^([01]\d|2[0-3]):[0-5]\d(:00)?$/.test(t)) &&
+  startTime.slice(0,5)<endTime.slice(0,5));
 
 let hallRateColumnPromise = null;
 

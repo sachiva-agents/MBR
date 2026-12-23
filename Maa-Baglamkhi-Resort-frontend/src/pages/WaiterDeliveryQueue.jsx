@@ -70,8 +70,10 @@ export default function WaiterDeliveryQueue() {
       const socket = await getRestaurantSocket();
       if (!socket || unsubscribed) return;
       socket.on("room-order-status", handleRoomOrderStatus);
+      socket.on("room-service-waiter-assigned", handleRoomOrderStatus);
       return () => {
         socket.off("room-order-status", handleRoomOrderStatus);
+        socket.off("room-service-waiter-assigned", handleRoomOrderStatus);
       };
     };
 

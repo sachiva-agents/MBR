@@ -1,3 +1,5 @@
+const completedPayments = require("../utils/completedPayments");
+const atomicWrite = require("../utils/atomicWrite");
 const resortProfiles = require("../models/ResortProfilesModel");
 const stay = require("../utils/stayBalance");
 const crypto = require("crypto");
@@ -40,10 +42,10 @@ const fireWhatsAppInvoice = async (bookingId) => {
         process.env.PUBLIC_BASE_URL ||
         process.env.CLIENT_URL ||
         `http://localhost:${process.env.PORT || 5002}`).replace(/\/+$/, "");
-    const fileUrl = `${publicBase}/uploads/invoices/${pdf.fileName}`;
+    const fileUrl = publicBase + require("../utils/uploadLinks").signedUpload("/uploads/invoices/" + pdf.fileName, 86400);
     const filePath = pdf.filePath;
     const guestName = invoice.customerName || "Valued Guest";
-    const resort = await resortProfiles.invoiceProfile();
+    const resort = await resortProfiles.forPrint();
     const message = `Dear ${guestName},\n\nThank you for staying at ${resort.name}.\n\nYour invoice ${invoice.invoiceNo || ""} is attached.\nTotal: ₹${invoice.totalAmount?.toFixed(2) || "0.00"}\n\nRegards,\n${resort.name}`;
     const customer = WhatsAppService.normalizePhoneNumber(invoice.phone);
     if (customer) {
@@ -190,7 +192,7 @@ const paymentsJoin = `
            SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paidAmount,
            SUM(CASE WHEN payment_type = 'refund' THEN amount ELSE 0 END) AS refundAmount,
            SUBSTRING_INDEX(GROUP_CONCAT(payment_method_id ORDER BY id DESC), ',', 1) AS lastMethodId
-    FROM (SELECT * FROM payments WHERE status = 'completed') p
+    FROM ${completedPayments} p
     GROUP BY booking_id
   ) pay ON pay.booking_id = b.id
   LEFT JOIN payment_methods pm ON pm.id = pay.lastMethodId`;
@@ -295,8 +297,8 @@ const normalizeStatus = (status) =>
 const isCheckedIn = (status) => normalizeStatus(status) === "checkedin";
 const isCheckedOut = (status) => normalizeStatus(status) === "checkedout";
 
-const getBookingSummaryById = async (id) => {
-  const rows = await query(
+const getBookingSummaryById = async (id, run=query) => {
+  const rows = await run(
     `
       SELECT
         b.id AS bookingId,
@@ -330,7 +332,7 @@ const getBookingWizardDataById = async (id) => {
         `
           SELECT b.id AS bookingId,
                  b.booking_code AS bookingCode,
-                 b.status AS booking_status,
+                 b.status AS booking_status, b.discount_amount, ${stay.due("b")} AS outstanding,
                  DATE_FORMAT(b.check_in, '%Y-%m-%d') AS check_in,
                  DATE_FORMAT(b.check_out, '%Y-%m-%d') AS check_out,
                  b.special_requests,
@@ -474,7 +476,7 @@ const getBookingWizardDataById = async (id) => {
   }, 0);
 
   const paidAmount = Number(advance?.netPaid || 0);
-  const discountAmount = 0;
+  const discountAmount = Number(source?.discount_amount || 0);
 
   return {
     bookingId: source?.bookingId || Number(id),
@@ -542,7 +544,7 @@ const getBookingWizardDataById = async (id) => {
       paymentMode: advance?.payment_mode || "Cash",
       notes: advance?.reference_no || "",
       totalAmount,
-      remainingAmount: Math.max(totalAmount - paidAmount - discountAmount, 0),
+      remainingAmount: Number(source?.outstanding ?? Math.max(totalAmount - paidAmount - discountAmount, 0)),
     },
   };
 };
@@ -600,7 +602,7 @@ const mapIdProofLabelToEnum = (label) => {
   return "other";
 };
 
-exports.createGuest = async (req, res) => {
+exports.createGuest = atomicWrite(async (req, res, {query,conn,booking:locked,afterCommit}) => {
   const bookedBy =
     (req.user && (req.user.name || req.user.email)) ||
     (req.body && (req.body.bookedBy || req.body.booked_by)) ||
@@ -641,13 +643,17 @@ exports.createGuest = async (req, res) => {
     const guardRoom = String(body.roomNumber || "").trim();
     const guardCheckIn = body.checkIn || body.check_in || null;
     const guardCheckOut = body.checkOut || body.check_out || null;
+    if (guardRoom) {
+      const rooms = await query("SELECT id FROM rooms WHERE room_number=? FOR UPDATE",[guardRoom]);
+      if (!rooms.length) return res.status(400).json({message:"Room not found"});
+    }
     if (guardRoom && guardCheckIn && guardCheckOut) {
       const roomInventoryModel = require("../models/hotelRoomInventoryModel");
       const overlap = await roomInventoryModel.validateRoomAvailability({
         roomNumbers: [guardRoom],
         checkIn: toDateOnly(guardCheckIn),
         checkOut: toDateOnly(guardCheckOut),
-      });
+      },query);
       if (!overlap.available && overlap.conflicts.length) {
         const conflict = overlap.conflicts[0];
         return res.status(409).json({
@@ -667,7 +673,7 @@ exports.createGuest = async (req, res) => {
       .toString("hex")
       .toUpperCase()}`;
 
-    const [bookingResult] = await db.query(
+    const [bookingResult] = await conn.query(
       `INSERT INTO bookings
          (booking_code, status, check_in, check_out, adults, children, total_rooms, total_guests, special_requests, created_by)
        VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`,
@@ -700,7 +706,7 @@ exports.createGuest = async (req, res) => {
       // dedupe.
       let profileId;
       if (mobile) {
-        const [existing] = await db.query(
+        const [existing] = await conn.query(
           `SELECT id FROM guest_profiles WHERE phone = ? ORDER BY id LIMIT 1`,
           [mobile],
         );
@@ -713,14 +719,14 @@ exports.createGuest = async (req, res) => {
         // IS NULL). Inserting NULL here crashed the whole create with
         // ER_BAD_NULL_ERROR, which is exactly why phone-only walk-ins
         // (stay living in booking_rooms.guest_name) never had a profile row.
-        const [guestResult] = await db.query(
+        const [guestResult] = await conn.query(
           `INSERT INTO guest_profiles (first_name, last_name, email, phone)
            VALUES (?, ?, ?, ?)`,
           [firstName || "Guest", lastName, body.guestEmail || body.email || null, mobile || ""],
         );
         profileId = guestResult.insertId;
       }
-      await db.query(
+      await conn.query(
         `INSERT INTO booking_guests (booking_id, guest_profile_id, is_primary, first_name, last_name)
          VALUES (?, ?, 1, ?, ?)`,
         [bookingId, profileId, firstName || "Guest", lastName],
@@ -749,7 +755,7 @@ exports.createGuest = async (req, res) => {
 
       if (idProofNumber || idProofLabel) {
         const idType = mapIdProofLabelToEnum(idProofLabel);
-        await db.query(
+        await conn.query(
           `INSERT INTO guest_identifications
              (booking_id, guest_profile_id, id_type, id_number)
            VALUES (?, ?, ?, ?)`,
@@ -803,13 +809,13 @@ exports.createGuest = async (req, res) => {
       }
     }
 
-    await recomputeBookingTotals(bookingId);
+    await recomputeBookingTotals(bookingId,query);
 
     const result = { insertId: bookingId, bookingCode };
 
     // Auto-send booking confirmation WhatsApp to customer + admin
     if (bookingId) {
-      setImmediate(async () => {
+      afterCommit(async () => {
         try {
           const InvoiceModel = require("../models/InvoiceModel");
           const invoice = await InvoiceModel.generateCustomerInvoice(bookingId);
@@ -915,7 +921,7 @@ exports.createGuest = async (req, res) => {
           const bookingTypeMap = { "walk-in": "Walk-in", via: "Via", online: "Online" };
           const bookingTypeStr = bookingTypeMap[rawBookingType.trim().toLowerCase()] || rawBookingType || "Walk-in";
 
-          const resort = await resortProfiles.invoiceProfile();
+          const resort = await resortProfiles.forPrint();
           const customerMessage =
             `🏨 *${resort.name}*\n` +
             `📍 ${resort.address}\n\n` +
@@ -1020,7 +1026,7 @@ exports.createGuest = async (req, res) => {
       errno: err.errno,
     });
   }
-};
+});
 
 exports.updateOtherBooking = async (req, res) => {
   const data = {
@@ -1389,7 +1395,7 @@ exports.fetchAllBookingsRows = async () =>
       (SELECT name FROM booking_sources WHERE id = b.source_id) AS bookingType,
       COALESCE(bt.totalAmount, 0) AS totalAmount,
       IFNULL(pay.paidAmount, 0) AS paidAmount,
-      0 AS discountAmount,
+      COALESCE(b.discount_amount,0) AS discountAmount,
       IFNULL(pay.refundAmount, 0) AS refundAmount,
       COALESCE(NULLIF(pm.name, ''), 'Pending') AS paymentMode,
       (IFNULL(pay.paidAmount, 0) - IFNULL(pay.refundAmount, 0)) AS netPaid,
@@ -2050,7 +2056,7 @@ exports.updateFullBooking = async (req, res) => {
           // that truly increases the paid amount records only the increase.
           const alreadyRows = await query(
             `SELECT COALESCE(SUM(CASE WHEN p.payment_type = 'refund' THEN 0 ELSE p.amount END), 0) AS already
-               FROM payments p WHERE p.booking_id = ? AND p.status = 'completed'`,
+               FROM ${completedPayments} p WHERE p.booking_id = ? AND p.status = 'completed'`,
             [id],
           );
           const alreadyRecorded = Number(alreadyRows[0]?.already || 0);
@@ -2278,16 +2284,19 @@ exports.deleteBooking = async (req, res) => {
   const id = req.params.id;
 
   try {
-    // v4: bookings cascades into booking_rooms / booking_guests / payments.
-    await query("DELETE FROM bookings WHERE id = ?", [id]);
+    const result = await query(
+      "DELETE FROM bookings WHERE id=? AND NOT EXISTS (SELECT 1 FROM payments WHERE booking_id=?)",
+      [id,id]);
+    if (!result.affectedRows) return res.status(409).json({message:"Booking is unavailable or has payment history. Keep the cancelled record for reconciliation."});
 
     res.json({ message: "Booking Deleted" });
   } catch (error) {
-    res.status(500).json(error);
+    if (error.errno===1451) return res.status(409).json({message:"Booking has linked records"});
+    res.status(500).json({message:"Unable to delete booking"});
   }
 };
 
-exports.refundBooking = async (req, res) => {
+exports.refundBooking = atomicWrite(async (req, res, {query,conn,booking:locked,afterCommit}) => {
   const id = req.params.id;
   const amount = Number(req.body.amount || 0);
 
@@ -2296,22 +2305,15 @@ exports.refundBooking = async (req, res) => {
       return res.status(400).json({ message: "Refund amount must be a positive number" });
     }
 
-    const bookingRows = await query(
-      "SELECT total_amount, advance_amount, balance_amount FROM bookings WHERE id = ? FOR UPDATE",
-      [id],
-    );
-    const booking = bookingRows[0];
-    if (!booking) {
-      return res.status(404).json({ message: "Booking not found" });
+    const key = req.body.idempotencyKey || req.body.idempotency_key;
+    if (key) {
+      const [prior] = await query("SELECT id,amount FROM payments WHERE booking_id=? AND payment_type='refund' AND reference_no=? AND status='completed'",[id,"idem:"+key]);
+      if (prior) return Number(prior.amount)===amount ? res.json({existing:true,paymentId:prior.id}) : res.status(409).json({message:"Refund reference already used"});
     }
-
-    const total = Number(booking.total_amount || 0);
-    const advance = Number(booking.advance_amount || 0);
-    if (amount > total) {
-      return res.status(400).json({
-        message: `Refund amount exceeds booking total of ${total}`,
-      });
-    }
+    const [paid] = await query(`SELECT SUM(IF(payment_type='refund',-amount,amount)) net FROM ${completedPayments} p WHERE booking_id=?`,[id]);
+    const advance = Number(locked.advance_amount || 0);
+    if (amount > Number(paid.net ?? advance) || Math.abs(amount*100-Math.round(amount*100))>1e-6)
+      return res.status(400).json({message:"Refund exceeds net payments or has invalid precision"});
 
     const methodRows = await query("SELECT id FROM payment_methods ORDER BY id ASC LIMIT 1");
     const methodId = methodRows[0]?.id || null;
@@ -2321,9 +2323,9 @@ exports.refundBooking = async (req, res) => {
 
     await query(
       `INSERT INTO payments
-         (booking_id, amount, payment_method_id, payment_type, status)
-       VALUES (?, ?, ?, 'refund', 'completed')`,
-      [id, amount, methodId],
+         (booking_id, amount, payment_method_id, payment_type, status, reference_no)
+       VALUES (?, ?, ?, 'refund', 'completed', ?)`,
+      [id, amount, methodId, key ? "idem:"+key : null],
     );
 
     // Mirror updateAdvance's rollup in reverse so the booking's own totals move.
@@ -2343,13 +2345,17 @@ exports.refundBooking = async (req, res) => {
   } catch (error) {
     res.status(500).json(error);
   }
-};
+}, {lockBooking:true});
 
-exports.updateAdvance = async (req, res) => {
-  const data = { booking_id: req.params.id, ...req.body };
+exports.updateAdvance = atomicWrite(async (req, res, {query,conn,booking:locked,afterCommit}) => {
+  const data = { ...req.body, booking_id: req.params.id };
   const amount = Number(data.amount || data.paidAmount || 0);
 
   try {
+    const discount = Number(data.discount ?? data.discountAmount ?? 0);
+    if (![amount,discount].every(n=>Number.isFinite(n) && n>=0 && Math.abs(n*100-Math.round(n*100))<=1e-6) || amount+discount<=0)
+      return res.status(400).json({message:"Invalid advance"});
+    if (["cancelled","checked_out"].includes(locked.status)) return res.status(409).json({message:"Booking closed"});
     // v4: record the advance as a payment row.
     const methodRows = await query(
       "SELECT id FROM payment_methods WHERE LOWER(name) = LOWER(?) LIMIT 1",
@@ -2373,17 +2379,19 @@ exports.updateAdvance = async (req, res) => {
     // Keep the booking's own advance/balance rollups in sync — but only when
     // a real payment row was inserted. A duplicate (idempotency match) no-ops
     // both the insert AND the rollup so a retry can't double the booking totals.
+    if (!methodId) throw Error("No payment method configured");
     let advanceInserted = false;
     if (methodId && amount > 0) {
       if (idempotencyKey) {
         const existing = await query(
-          `SELECT id FROM payments
+          `SELECT id, amount FROM payments
              WHERE booking_id = ? AND payment_type = 'advance' AND reference_no = ?
                AND status = 'completed'
              ORDER BY id DESC LIMIT 1`,
           [data.booking_id, `idem:${idempotencyKey}`],
         );
         if (existing?.[0]) {
+          if (Number(existing[0].amount)!==amount) return res.status(409).json({message:"Advance reference already used"});
           return res.json({
             message: "Duplicate advance ignored (idempotency match)",
             existing: true,
@@ -2392,7 +2400,7 @@ exports.updateAdvance = async (req, res) => {
         }
       }
 
-      const recent = await query(
+      const recent = idempotencyKey ? [] : await query(
         `SELECT id FROM payments
            WHERE booking_id = ? AND payment_type = 'advance' AND status = 'completed'
              AND amount = ?
@@ -2409,6 +2417,23 @@ exports.updateAdvance = async (req, res) => {
         });
       }
 
+    }
+    if (discount > 0 || data.expectedBalance != null) {
+      const [current] = await query(`SELECT ${stay.balance} AS due FROM bookings WHERE id=?`,[data.booking_id]);
+      const due = Math.round(Number(current.due)*100);
+      if ((data.expectedBalance != null && due !== Math.round(Number(data.expectedBalance)*100))
+          || Math.round((discount+amount-(data.discountMode==="additional" ? 0 : Number(locked.discount_amount||0)))*100)>due)
+        return res.status(409).json({message:"Balance changed or exceeded. Refresh the booking."});
+      if (discount > 0) {
+        const next = data.discountMode==="additional" ? Number(locked.discount_amount || 0)+discount : discount;
+        await query("UPDATE bookings SET discount_amount=? WHERE id=?",[next,data.booking_id]);
+        if (amount === 0) {
+          await stay.refresh(conn,data.booking_id);
+          return res.json({message:"Discount applied"});
+        }
+      }
+    }
+    if (amount>0) {
       await query(
         `INSERT INTO payments
            (booking_id, amount, payment_method_id, payment_type, reference_no, status, received_by)
@@ -2440,7 +2465,7 @@ exports.updateAdvance = async (req, res) => {
     res.json({ message: "Payment Added + History Saved" });
 
     // Generate invoice PDF in background (no WhatsApp auto-send to avoid duplicates)
-    setImmediate(async () => {
+    afterCommit(async () => {
       try {
         const InvoiceModel = require("../models/InvoiceModel");
         const invoice = await InvoiceModel.generateCustomerInvoice(Number(req.params.id));
@@ -2456,7 +2481,7 @@ exports.updateAdvance = async (req, res) => {
     // The invoice payload (items, GST, dates, totals) is fetched live so
     // the printed sheet is 100% identical to the Tax_Invoice_*.pdf file;
     // if it can't be built, fall back to the thin advance data.
-    setImmediate(async () => {
+    afterCommit(async () => {
       try {
         const { InvoicePrintService } = require("../services/InvoicePrintService");
         const InvoiceModel = require("../models/InvoiceModel");
@@ -2505,17 +2530,18 @@ exports.updateAdvance = async (req, res) => {
       error: paymentError.message,
     });
   }
-};
+}, {lockBooking:true});
 
-exports.checkInBooking = async (req, res) => {
+exports.checkInBooking = atomicWrite(async (req, res, {query,conn,booking:locked,afterCommit}) => {
   try {
-    const booking = await getBookingSummaryById(req.params.id);
+    const booking = await getBookingSummaryById(req.params.id,query);
     if (!booking) {
       return res.status(404).json({ message: "Booking not found" });
     }
 
+    if (["cancelled","checked_out"].includes(locked.status)) return res.status(409).json({message:"Booking closed"});
     await query("UPDATE bookings SET status = 'checked_in' WHERE id = ?", [req.params.id]);
-    await updateRoomsForBooking(booking, "Checked In");
+    await query("UPDATE rooms r JOIN booking_rooms br ON br.room_id=r.id SET r.status='occupied' WHERE br.booking_id=?", [req.params.id]);
 
     res.json({ message: "Booking checked in successfully" });
   } catch (error) {
@@ -2524,7 +2550,7 @@ exports.checkInBooking = async (req, res) => {
     }
     res.status(500).json({ message: "Check-in failed" });
   }
-};
+}, {lockBooking:true});
 
 exports.checkOutBooking = async (req, res) => {
   const id = req.params.id;
@@ -2557,9 +2583,9 @@ exports.checkOutBooking = async (req, res) => {
   }
 };
 
-exports.cancelBooking = async (req, res) => {
+exports.cancelBooking = atomicWrite(async (req, res, {query,conn,booking:locked,afterCommit}) => {
   try {
-    const booking = await getBookingSummaryById(req.params.id);
+    const booking = await getBookingSummaryById(req.params.id,query);
     const cancelReason = String(req.body?.reason || "").trim();
 
     if (!booking) {
@@ -2570,7 +2596,7 @@ exports.cancelBooking = async (req, res) => {
       return res.status(400).json({ message: "Cancellation reason is required" });
     }
 
-    if (isCheckedIn(booking.booking_status)) {
+    if (locked.status==="checked_out" || isCheckedIn(booking.booking_status)) {
       return res.status(400).json({ message: "Checked-in booking cannot be cancelled from this flow" });
     }
 
@@ -2592,25 +2618,22 @@ exports.cancelBooking = async (req, res) => {
 
     // Refund only what has actually been received and not yet returned, so a
     // partial refund followed by a cancellation tops up rather than duplicates.
-    const bookingAdvance = await new Promise((resolve) => {
-      query(
+    const [bookingAdvance] = await query(
         `SELECT
            SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS received,
            SUM(CASE WHEN payment_type = 'refund' THEN amount ELSE 0 END) AS alreadyRefunded
-         FROM payments WHERE booking_id = ? AND status = 'completed'`,
+         FROM ${completedPayments} p WHERE booking_id = ? AND status = 'completed'`,
         [req.params.id],
-      )
-        .then((rows) => resolve(rows[0] || null))
-        .catch(() => resolve(null));
-    });
+      );
 
     const advanceAmount = Math.max(
       0,
-      Number(bookingAdvance?.received || 0) - Number(bookingAdvance?.alreadyRefunded || 0),
+      Number(bookingAdvance?.received ?? locked.advance_amount ?? 0) - Number(bookingAdvance?.alreadyRefunded || 0),
     );
     if (advanceAmount > 0) {
       const methodRows = await query("SELECT id FROM payment_methods ORDER BY id ASC LIMIT 1");
       const methodId = methodRows[0]?.id || null;
+      if (!methodId) throw Error("No payment method configured");
       if (methodId) {
         await query(
           `INSERT INTO payments
@@ -2621,6 +2644,7 @@ exports.cancelBooking = async (req, res) => {
       }
     }
 
+    await query("UPDATE bookings SET advance_amount=0,balance_amount=0 WHERE id=?", [req.params.id]);
     const roomNumbers = String(booking?.rooms || "")
       .split(",")
       .map((item) => item.trim())
@@ -2645,13 +2669,7 @@ exports.cancelBooking = async (req, res) => {
 
     await Promise.all(
       roomNumbers.map(async (roomNumber) => {
-        await roomInventoryModel.updateRoomOperationalState({
-          roomNumber,
-          guestName: null,
-          status: "Available",
-          checkIn: null,
-          checkOut: null,
-        });
+        await query("UPDATE rooms SET status='available' WHERE room_number=? AND status='reserved'", [roomNumber]);
 
         if (housekeepingReady) {
           await query(
@@ -2664,7 +2682,7 @@ exports.cancelBooking = async (req, res) => {
 
     // Send cancellation notification to customer + admin
     if (WhatsAppService) {
-      setImmediate(async () => {
+      afterCommit(async () => {
         try {
           const customerNumber = booking.mobile || booking.guest_phone || "";
           let adminNumber = "";
@@ -2707,7 +2725,7 @@ exports.cancelBooking = async (req, res) => {
     }
     res.status(500).json({ message: "Booking cancellation failed" });
   }
-};
+}, {lockBooking:true});
 
 exports.getBookingHistory = async (_req, res) => {
   try {

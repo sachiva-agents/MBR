@@ -10,7 +10,8 @@ async function columnExists(tableName, columnName) {
   return Array.isArray(rows) && rows.length > 0;
 }
 
-async function ensureSchema() {
+const ensureSchema = require("../utils/onceReady")(initializeSchema);
+async function initializeSchema() {
   await db.query(`
     CREATE TABLE IF NOT EXISTS ${TABLE_NAME} (
       id INT NOT NULL AUTO_INCREMENT,
@@ -24,7 +25,7 @@ async function ensureSchema() {
       INDEX idx_hk_completed_room_no (room_no),
       INDEX idx_hk_completed_assignee (assignee),
       INDEX idx_hk_completed_at (completed_at)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists(TABLE_NAME, "verified_at"))) {

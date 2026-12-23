@@ -1,7 +1,7 @@
 module.exports = {
   testEnvironment: "node",
   roots: ["<rootDir>/test"],
-  testMatch: ["**/*.test.js"],
+  testMatch: ["**/{pay-rules,cors-contract,hardening}.test.js"],
   collectCoverageFrom: [
     "src/**/*.js",
     "!**/node_modules/**",

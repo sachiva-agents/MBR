@@ -18,12 +18,13 @@ const ensureSchema = async () => {
       status VARCHAR(50) DEFAULT 'Pending',
       token_status VARCHAR(50) DEFAULT 'Active',
       kot_no VARCHAR(100) DEFAULT NULL,
+      UNIQUE KEY uq_kitchen_ticket_number (kot_no),
       prep_time_minutes INT DEFAULT 20,
       expected_ready_at DATETIME NULL,
       ready_at DATETIME NULL,
       ready_message VARCHAR(255) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await ensureColumn("kitchen_orders", "entity_type", "VARCHAR(30) DEFAULT 'Table'");

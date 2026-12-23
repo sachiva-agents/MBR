@@ -50,11 +50,11 @@ class ChartOfAccounts {
       const [existing] = await this.pool.execute('SELECT COUNT(*) as cnt FROM `chart_of_accounts`')
       if (existing[0] && existing[0].cnt > 0) return
       const rows = [{"code":"1000","name":"Cash in Hand","type":"asset"},{"code":"1010","name":"Bank Account","type":"asset"},{"code":"2000","name":"Accounts Payable","type":"liability"},{"code":"3000","name":"Owner's Equity","type":"equity"},{"code":"4000","name":"Room Revenue","type":"revenue"},{"code":"4010","name":"Restaurant Revenue","type":"revenue"},{"code":"4020","name":"Banquet Revenue","type":"revenue"},{"code":"5000","name":"Cost of Goods Sold","type":"expense"},{"code":"5010","name":"Staff Salaries","type":"expense"},{"code":"5020","name":"Utilities","type":"expense"}]
-      const cols = '0, 1, 2, 3, 4, 5, 6, 7, 8, 9'
-      const placeholders = '?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
+      const cols = 'code, name, type'
+      const placeholders = '?, ?, ?'
       for (const row of rows) {
-        const vals = Object.values(row)
-        await this.pool.execute('INSERT INTO `chart_of_accounts` (' + cols + ') VALUES (' + placeholders + ')', vals)
+        const vals = [row.code,row.name,row.type,row.code]
+        await this.pool.execute('INSERT INTO `chart_of_accounts` (' + cols + ') SELECT ' + placeholders + ' WHERE NOT EXISTS (SELECT 1 FROM chart_of_accounts WHERE code=?)', vals)
       }
     } catch (err) {
       console.error('Seed error for chart_of_accounts:', err.message)

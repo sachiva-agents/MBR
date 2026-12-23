@@ -1,3 +1,5 @@
+import {useWaiters,Handoff} from "./WaiterAssignment";
+import {normalizeBill, closedBill} from "../../utils/restaurantBill";
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FiPlusCircle, FiHome, FiGrid, FiRefreshCw, FiFilter, FiUsers, FiActivity } from "react-icons/fi";
@@ -7,13 +9,11 @@ import AddTableModal from "./AddTableModal";
 import { restaurantService } from "../../services/restaurantService";
 import { getCurrentActor, namesMatch } from "../../utils/currentActor";
 
-const ACTIVE_INVOICE_KEY = "restaurant-active-invoice";
-const SAVED_INVOICE_KEY = "restaurant-saved-invoice";
 const TABLE_GRID_PAGE_SIZE = 12;
 const normalizeInvoiceStatus = (value) => String(value || "").trim().toLowerCase();
 const isSettledInvoiceStatus = (value) => {
   const normalized = normalizeInvoiceStatus(value);
-  return normalized === "paid" || normalized === "posted to room";
+  return closedBill(normalized);
 };
 const isOpenInvoiceStatus = (value) => !isSettledInvoiceStatus(value);
 const getReusableBill = (bill) => (bill && isOpenInvoiceStatus(bill.invoiceStatus) ? bill : null);
@@ -32,35 +32,11 @@ const createBillLookupKey = (entityType, tableName, tokenId) =>
   tokenId
     ? `${String(entityType || "Table").toLowerCase()}:token:${Number(tokenId)}`
     : `${String(entityType || "Table").toLowerCase()}:table:${String(tableName || "").trim()}`;
-const canReuseStoredInvoice = (invoice, { tableName, tokenId, entityType }) => {
-  if (!invoice) return false;
-  if (String(invoice.table || "").trim() !== String(tableName || "").trim()) return false;
-  if (String(invoice.entityType || "Table").trim().toLowerCase() !== String(entityType || "Table").trim().toLowerCase()) {
-    return false;
-  }
-  if (!isOpenInvoiceStatus(invoice.invoiceStatus)) return false;
-  if (tokenId && invoice.tokenId && Number(invoice.tokenId) !== Number(tokenId)) return false;
-  return true;
-};
-
-const readStoredInvoice = () => {
-  try {
-    const active = localStorage.getItem(ACTIVE_INVOICE_KEY);
-    if (active) return JSON.parse(active);
-  } catch { /* Ignore an invalid cached invoice and try the next source. */ }
-
-  try {
-    const saved = localStorage.getItem(SAVED_INVOICE_KEY);
-    if (saved) return JSON.parse(saved);
-  } catch { /* Ignore an invalid cached invoice and try the next source. */ }
-
-  return null;
-};
-
 const TablePage = () => {
   const navigate = useNavigate();
   const { tables, addTable, tokenSnapshots, tableError, setSelectedTable, loadTables } = useContext(RestaurantContext);
   const actor = getCurrentActor();
+  const roster = useWaiters(actor.isAdmin || actor.isManager);
   const orderOnly = actor.isWaiter || actor.isReceptionist;
 
   const [tableForm, setTableForm] = useState({
@@ -83,7 +59,7 @@ const TablePage = () => {
   const getDisplayWaiterName = (value) => {
     const normalized = String(value || "").trim();
     if (!normalized) return "Waiter";
-    if (normalized.toLowerCase() === "unassigned") return "Waiter";
+    if (normalized.toLowerCase() === "unassigned") return "Unassigned";
     return normalized;
   };
 
@@ -94,7 +70,7 @@ const TablePage = () => {
       try {
         const rows = await API.get("/restaurant/bills");
         const latestByTable = {};
-        (Array.isArray(rows.data) ? rows.data : []).forEach((bill) => {
+        (Array.isArray(rows.data) ? rows.data : []).map(normalizeBill).forEach((bill) => {
           const key = createBillLookupKey(bill.entityType, bill.tableNumber, bill.tokenId);
           if (!latestByTable[key] || Number(bill.id || 0) > Number(latestByTable[key].id || 0)) {
             latestByTable[key] = bill;
@@ -224,13 +200,10 @@ const TablePage = () => {
         const latestTokenBill =
           billByTable[createBillLookupKey("Table", table.name, snapshot.tokenId || null)] ||
           null;
-        const latestTableBill =
-          billByTable[createBillLookupKey("Table", table.name, null)] ||
-          null;
-        const relatedBill = latestTokenBill || latestTableBill;
+        const relatedBill = snapshot.tokenId ? latestTokenBill : null;
         const paidBill = isPaidBill(relatedBill);
         const openBill = Boolean(relatedBill) && !paidBill;
-        const itemCount = (snapshot.items || []).length;
+        const itemCount = paidBill ? 0 : (snapshot.items || []).length;
         const hasMeaningfulToken = itemCount > 0 || openBill;
         const displaySnapshot = hasMeaningfulToken
           ? snapshot
@@ -283,88 +256,16 @@ const TablePage = () => {
     }
   }, [tablePage, totalTablePages]);
 
-  const openCreateInvoice = async (tableName) => {
-    const snapshot = tokenSnapshots[tableName];
-    const items = snapshot?.items || [];
-    const storedInvoice = readStoredInvoice();
-    const reusableStoredInvoice = canReuseStoredInvoice(storedInvoice, {
-      tableName,
-      tokenId: snapshot?.tokenId || null,
-      entityType: "Table",
-    })
-      ? storedInvoice
-      : null;
-
-    if (!items.length) {
-      return;
-    }
-
-    const subtotal = items.reduce(
-      (sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0),
-      0,
-    );
-    const gst = subtotal * 0.05;
-    const total = subtotal + gst;
-
-    const invoicePayload = {
-      table: tableName,
-      tokenId: snapshot.tokenId,
-      tokenCode: snapshot.tokenCode || null,
-      waiterName: snapshot.waiterName || "Waiter",
-      personCount: Number(
-        reusableStoredInvoice
-          ? reusableStoredInvoice.personCount || 1
-          : 1,
-      ),
-      items: items.map((item) => ({
-        id: item.id,
-        name: item.item_name,
-        qty: Number(item.qty),
-        rate: Number(item.rate),
-      })),
-      subtotal,
-      gst,
-      total,
-      date: new Date().toISOString(),
-      entityType: "Table",
-      billId: reusableStoredInvoice?.billId || null,
-      invoiceStatus: reusableStoredInvoice?.invoiceStatus || null,
-      customerName: reusableStoredInvoice?.customerName || "",
-      phone: reusableStoredInvoice?.phone || "",
-      paymentMethod: reusableStoredInvoice?.paymentMethod || "Cash",
-      splitCount: Number(
-        reusableStoredInvoice
-          ? reusableStoredInvoice.splitCount || reusableStoredInvoice.personCount || 1
-          : 1,
-      ),
-    };
-
-    try {
-      const response = await restaurantService.createBill({
-        ...invoicePayload,
-        tokenId: snapshot?.tokenId || null,
-        invoiceStatus: "Generated",
-        paymentMethod: null,
-      });
-      const persistedInvoice = {
-        ...invoicePayload,
-        billId: response?.id || invoicePayload.billId || null,
-        invoiceStatus: response?.bill?.invoiceStatus || "Generated",
-      };
-      localStorage.setItem(ACTIVE_INVOICE_KEY, JSON.stringify(persistedInvoice));
-      localStorage.setItem(SAVED_INVOICE_KEY, JSON.stringify(persistedInvoice));
-      window.dispatchEvent(new Event("tokenUpdated"));
-      navigate("/restaurant/payment", { state: persistedInvoice });
-    } catch (error) {
-      alert(error.response?.data?.message || "Invoice could not be created.");
-    }
+  const openCreateInvoice = (tableName) => {
+    const invoice = buildInvoicePayload(tableName);
+    if (invoice.items.length) navigate("/restaurant/payment", {state:invoice});
   };
 
   const buildInvoicePayload = (tableName) => {
     const snapshot = tokenSnapshots[tableName];
     const items = snapshot?.items || [];
     const billKey = createBillLookupKey("Table", tableName, snapshot?.tokenId || null);
-    const relatedBill = billByTable[billKey] || null;
+    const relatedBill = (snapshot?.tokenId && billByTable[billKey]) || null;
     const reusableBill = items.length ? getReusableBill(relatedBill) : relatedBill;
 
     const subtotal = items.length
@@ -390,6 +291,8 @@ const TablePage = () => {
       total,
       date: reusableBill?.created_at || new Date().toISOString(),
       entityType: "Table",
+      paidAmount: Number(reusableBill?.paid_amount || 0),
+      billedTotal: Number(reusableBill?.total || 0),
       billId: reusableBill?.id || null,
       invoiceStatus: reusableBill?.invoiceStatus || null,
       customerName: reusableBill?.customerName || "",
@@ -591,6 +494,7 @@ const TablePage = () => {
                   {itemCount ? `${itemCount} items` : "No items"} · {assignedWaiterName}
                 </div>
 
+                {snapshot.tokenId && <Handoff key={snapshot.tokenId} snapshot={snapshot} actor={actor} roster={roster} refresh={loadTables}/>}
                 {!orderOnly ? (
                   <div className="mt-2 flex items-center gap-1">
                     <input

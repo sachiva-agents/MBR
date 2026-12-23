@@ -1,5 +1,7 @@
 import { defineConfig } from "playwright/test";
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:5173";
+
 export default defineConfig({
   testDir: "./tests",
   testMatch: "**/*.spec.js",
@@ -10,7 +12,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL,
     headless: true,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
@@ -22,16 +24,14 @@ export default defineConfig({
       use: {
         browserName: "chromium",
         launchOptions: {
-          executablePath:
-            process.env.PLAYWRIGHT_CHROMIUM_PATH ||
-            "/Users/apple/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-x64/chrome-headless-shell",
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
         },
       },
     },
   ],
-  webServer: {
+  webServer: process.env.PLAYWRIGHT_BASE_URL ? undefined : {
     command: "npm run dev",
-    url: "http://127.0.0.1:5173/login",
+    url: baseURL + "/login",
     reuseExistingServer: true,
     timeout: 120_000,
   },

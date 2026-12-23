@@ -1,3 +1,4 @@
+import {groupBillItems} from "../../utils/restaurantBill";
 import { useResortProfile } from "../../utils/resortProfile";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -84,8 +85,6 @@ const FeatureModal = ({ title, subtitle, size = "max-w-6xl", onClose, children }
   );
 };
 
-const ACTIVE_INVOICE_KEY = "restaurant-active-invoice";
-const SAVED_INVOICE_KEY = "restaurant-saved-invoice";
 const PAYMENT_CARD_PAGE_SIZE = 7;
 const normalizeInvoiceStatus = (value) => String(value || "").trim().toLowerCase();
 const isPaidInvoice = (value) => normalizeInvoiceStatus(value) === "paid";
@@ -195,7 +194,7 @@ const buildReceiptHtml = ({
   const grandTotal = Number(computedTotal || 0) > 0 ? Number(computedTotal) : localTotal;
   const netTotal = Math.round(grandTotal);
   const roundUp = Number((netTotal - grandTotal).toFixed(2));
-  const userName = localStorage.getItem("name") || localStorage.getItem("username") || "POS User";
+  const userName = localStorage.getItem("name") || "POS User";
   const entityLabel = String(entityType || invoice?.entityType || "Table").toLowerCase() === "room" ? "Room No" : "Table No";
   const kotNos = explicitKotNo
     ? String(explicitKotNo)
@@ -208,8 +207,8 @@ const buildReceiptHtml = ({
   // Determine paid and balance amounts
   const isPaid = isPaidInvoice(invoice?.invoiceStatus);
   const isPosted = isPostedToRoomInvoice(invoice?.invoiceStatus);
-  const totalAmount = Math.max(0, grandTotal);
-  const paidAmount = isPaid || isPosted ? totalAmount : 0;
+  const totalAmount = invoice?.paidAmount > 0 && invoice.billedTotal ? Number(invoice.billedTotal) : Math.max(0, grandTotal);
+  const paidAmount = isPaid || isPosted ? totalAmount : Number(invoice?.paidAmount || 0);
   const remainingBalance = Math.max(0, totalAmount - paidAmount);
 
   // Invoice No - ensure it ALWAYS shows. Fallback chain: explicit -> billId -> tokenId -> TBD
@@ -234,7 +233,7 @@ const buildReceiptHtml = ({
     invoice?.roomNumber ||
     "--";
 
-  const itemRows = (Array.isArray(invoice?.items) ? invoice.items : [])
+  const itemRows = groupBillItems(invoice?.items)
     .map((item) => {
       const qty = Number(item?.qty || 0);
       const rate = Number(item?.rate || 0);
@@ -704,36 +703,6 @@ const buildReceiptHtml = ({
   `;
 };
 
-const readStoredInvoice = () => {
-  const sources = [ACTIVE_INVOICE_KEY, SAVED_INVOICE_KEY];
-  for (const key of sources) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (parsed?.table && Array.isArray(parsed?.items) && !isSettledInvoice(parsed?.invoiceStatus)) {
-        return parsed;
-      }
-    } catch { /* Skip malformed cached invoices. */ }
-  }
-  return null;
-};
-
-const clearPersistedInvoice = () => {
-  localStorage.removeItem(ACTIVE_INVOICE_KEY);
-  localStorage.removeItem(SAVED_INVOICE_KEY);
-};
-
-const persistInvoice = (invoice) => {
-  if (!invoice) return;
-  if (isSettledInvoice(invoice.invoiceStatus)) {
-    clearPersistedInvoice();
-    return;
-  }
-  localStorage.setItem(ACTIVE_INVOICE_KEY, JSON.stringify(invoice));
-  localStorage.setItem(SAVED_INVOICE_KEY, JSON.stringify(invoice));
-};
-
 const sanitizeGeneratedInvoice = (invoice, billResponse) => ({
   ...invoice,
   billId: billResponse?.id || billResponse?.bill?.id || invoice?.billId || null,
@@ -848,9 +817,9 @@ const Payment = ({
   const shellRef = useRef(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const [selectedItemIndex] = useState(0);
+  const [editLines, setEditLines] = useState(false);
   const { resort, error: profileError } = useResortProfile();
-  const [invoice, setInvoice] = useState(() => externalInvoice || routeInvoice || readStoredInvoice());
+  const [invoice, setInvoice] = useState(() => externalInvoice || routeInvoice);
   const [invoiceCards, setInvoiceCards] = useState([]);
   const [loadingCards, setLoadingCards] = useState(false);
   const [invoiceCardPage, setInvoiceCardPage] = useState(1);
@@ -880,7 +849,7 @@ const Payment = ({
   const [selectedRoomNumber, setSelectedRoomNumber] = useState("");
 
   useEffect(() => {
-    const nextInvoice = externalInvoice || routeInvoice || readStoredInvoice();
+    const nextInvoice = externalInvoice || routeInvoice;
     setInvoice(nextInvoice || null);
   }, [externalInvoice, routeInvoice]);
 
@@ -915,9 +884,10 @@ const Payment = ({
                 return { ...matched, items: current.items, subtotal: current.subtotal, gst: current.gst, total: current.total };
               }
             }
+            if (!matched && !result.degradedSlices?.length && !isSettledInvoice(current.invoiceStatus)) return null;
             return matched || current;
           }
-          return rows[0] || readStoredInvoice() || null;
+          return rows[0] || null;
         });
       } catch (err) {
         // HAG-48 (fix B): a failed board load must NEVER silently wipe the
@@ -937,38 +907,14 @@ const Payment = ({
       active = false;
       window.removeEventListener("tokenUpdated", refreshCards);
     };
-  }, [asModal, showCardList]);
+  }, [asModal, showCardList, boardReloadNonce]);
 
   // HAG-48 (fix B): retry affordance — bumping the nonce re-runs the load.
   const retryBoardLoad = useCallback(() => {
     setBoardReloadNonce((n) => n + 1);
   }, []);
 
-  useEffect(() => {
-    if (boardReloadNonce === 0) return;
-    if (asModal || !showCardList) return;
-    let active = true;
-    const refreshCards = async () => {
-      try {
-        setLoadingCards(true);
-        const result = await loadPaymentBoard();
-        if (!active) return;
-        setInvoiceCards(result.invoices);
-        setDegradedSlices(result.degradedSlices || []);
-        setBoardLoadError(null);
-        if (result.board) setChargeableRooms(buildChargeableRooms(result.board.rooms, result.board.bookings));
-      } catch (err) {
-        if (active) {
-          setBoardLoadError(err);
-          setDegradedSlices([]);
-        }
-      } finally {
-        if (active) setLoadingCards(false);
-      }
-    };
-    refreshCards();
-    return () => { active = false; };
-  }, [boardReloadNonce, asModal, showCardList]);
+
 
   useEffect(() => {
     if (!invoice) return;
@@ -992,7 +938,6 @@ const Payment = ({
           }
         : null,
     );
-    persistInvoice(invoice);
     setFieldErrors(getCustomerFieldErrors({
       customerName: invoice.customerName || "",
       phone: invoice.phone || "",
@@ -1040,7 +985,6 @@ const Payment = ({
             return current;
           }
           const nextInvoice = { ...current, items: nextItems };
-          persistInvoice(nextInvoice);
           return nextInvoice;
         });
 
@@ -1068,10 +1012,11 @@ const Payment = ({
 
   const entityType = invoice?.entityType || invoice?.type || "Table";
 
-  const selectedItem = useMemo(() => {
-    if (!invoice?.items?.length) return null;
-    return invoice.items[selectedItemIndex] || invoice.items[0];
-  }, [invoice, selectedItemIndex]);
+  const groupedLines = useMemo(() => groupBillItems(invoice?.items), [invoice?.items]);
+  const duplicateLines = groupedLines.length < (invoice?.items?.length || 0);
+  const lines = editLines ? invoice?.items || [] : groupedLines;
+  const selectedItem = lines[0];
+  useEffect(() => setEditLines(false), [invoice?.tokenId, invoice?.billId]);
 
   const splitPreview = useMemo(() => {
     const count = Math.min(10, Math.max(1, Math.trunc(Number(splitCount) || 1)));
@@ -1093,7 +1038,7 @@ const Payment = ({
   }, [discountAmount, invoice, serviceCharge, splitCount]);
 
   const computedTotal = useMemo(
-    () => Math.max(0, Number(invoice?.subtotal || 0) + Number(invoice?.gst || 0) + Number(serviceCharge || 0) - Number(discountAmount || 0)),
+    () => invoice?.paidAmount > 0 && invoice?.billedTotal ? invoice.billedTotal : Math.max(0, Number(invoice?.subtotal || 0) + Number(invoice?.gst || 0) + Number(serviceCharge || 0) - Number(discountAmount || 0)),
     [discountAmount, invoice, serviceCharge],
   );
 
@@ -1135,14 +1080,13 @@ const Payment = ({
   }, [chargeableRooms, roomChargeQuery]);
   const isRoomChargeMode = paymentMethod === "Charge To Room";
   const shouldPostSplitToFolio = isRoomChargeMode;
-  const waiterDiscountLocked = actor.isWaiter;
+  const waiterDiscountLocked = actor.isWaiter || invoice?.paidAmount > 0;
   const canChargeToRoom = chargeableRooms.length > 0;
 
   const saveInvoiceState = (patch = {}) => {
     setInvoice((current) => {
       if (!current) return current;
       const next = { ...current, ...patch };
-      persistInvoice(next);
       return next;
     });
     if (!asModal) {
@@ -1168,32 +1112,11 @@ const Payment = ({
     saveInvoiceState({ phone: sanitizedValue });
   };
 
-const mergeDuplicateItems = (items) => {
-  if (!Array.isArray(items) || items.length <= 1) return items || [];
-  const mergedMap = new Map();
-  items.forEach((item) => {
-    const key = `${String(item.name || "").trim().toLowerCase()}|${Number(item.rate || 0)}`;
-    const existing = mergedMap.get(key);
-    if (existing) {
-      existing.qty = Number(existing.qty || 0) + Number(item.qty || 0);
-    } else {
-      mergedMap.set(key, {
-        id: item.id,
-        name: item.name || "Menu Item",
-        qty: Number(item.qty || 0),
-        rate: Number(item.rate || 0),
-      });
-    }
-  });
-  return Array.from(mergedMap.values());
-};
-
-const recalculateInvoiceTotals = (items) => {
-  const merged = mergeDuplicateItems(items);
-  const subtotal = merged.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.rate || 0), 0);
-  const gst = subtotal * 0.05;
-  return { items: merged, subtotal, gst, total: subtotal + gst };
-};
+  const recalculateInvoiceTotals = (items) => {
+    const subtotal = items.reduce((sum,item) => sum + Math.round(Number(item.rate)*100)*Number(item.qty),0)/100;
+    const gst = Math.round(subtotal*5)/100;
+    return { items, subtotal, gst, total: subtotal + gst };
+  };
 
   const handleItemQtyChange = async (itemIndex, newQty) => {
     if (!invoice || !invoice.items) return;
@@ -1259,15 +1182,6 @@ const recalculateInvoiceTotals = (items) => {
   };
 
   // Apply merge on any items load so duplicates are combined immediately
-  useEffect(() => {
-    if (!invoice?.items?.length) return;
-    const merged = mergeDuplicateItems(invoice.items);
-    if (merged.length !== invoice.items.length) {
-      const { items: finalItems, subtotal, gst, total } = recalculateInvoiceTotals(merged);
-      setInvoice((current) => (current ? { ...current, items: finalItems, subtotal, gst, total } : current));
-      saveInvoiceState({ items: finalItems, subtotal, gst, total });
-    }
-  }, [invoice?.tokenId, invoice?.items?.length]);
 
   const handleDiscountChange = (value) => {
     if (waiterDiscountLocked) return;
@@ -1359,6 +1273,7 @@ const recalculateInvoiceTotals = (items) => {
 
   const buildBillPayload = () => ({
     billId: generatedBill?.id || invoice?.billId || null,
+    items: groupBillItems(invoice?.items),
     table: invoice?.table,
     tokenId: invoice?.tokenId || null,
     waiterName: invoice?.waiterName || null,
@@ -1381,7 +1296,7 @@ const recalculateInvoiceTotals = (items) => {
     bookingId: selectedChargeRoom?.bookingId || null,
     bookingCode: selectedChargeRoom?.bookingCode || "",
     sourceTableNumber: invoice?.table || "",
-    createdBy: localStorage.getItem("name") || localStorage.getItem("username") || "Restaurant POS",
+    createdBy: localStorage.getItem("name") || "Restaurant POS",
   });
 
   const validatePaymentDetails = () => {
@@ -1626,8 +1541,9 @@ const recalculateInvoiceTotals = (items) => {
         total: computedTotal,
       });
 
+      window.dispatchEvent(new Event("tokenUpdated"));
       if (typeof restaurantService.createConsumptionSale === "function") {
-        await restaurantService.createConsumptionSale({
+        restaurantService.createConsumptionSale({
           referenceNo: `BILL-${paymentResponse.billId || invoice.tokenId || invoice.table}-${invoice.date || Date.now()}`,
           referenceType: "restaurant-bill",
           sourceBillId: paymentResponse.billId || null,
@@ -1647,25 +1563,12 @@ const recalculateInvoiceTotals = (items) => {
             quantity: Number(item.qty || 0),
             price: Number(item.rate || 0),
           })),
-        });
+        }).catch(error => console.warn("Inventory sync failed after payment", error));
       }
+      // The server closes the paid token. A table-wide close could affect a new visit.
+      API.post("/waiter/release-lock", {tableNumber:invoice.table,tokenId:invoice.tokenId || null})
+        .catch(error => console.warn("Could not release waiter lock",error));
 
-      const cleanupResults = await Promise.allSettled([
-        API.put(`/restaurant/order/${invoice.table}/pay`),
-        API.put(`/token/close/${invoice.table}`),
-        API.post(`/waiter/release-lock`, {
-          tableNumber: invoice.table,
-          tokenId: invoice.tokenId || null,
-        }),
-      ]);
-
-      cleanupResults.forEach((result) => {
-        if (result.status !== "rejected") return;
-        if (isIgnorablePostPaymentError(result.reason)) return;
-        console.warn("Post-payment cleanup failed", result.reason);
-      });
-
-      window.dispatchEvent(new Event("tokenUpdated"));
       if (typeof onSuccess === "function") onSuccess({ type: "paid", billId: paidBill.id });
 
       setPaymentResult({
@@ -2542,8 +2445,10 @@ const recalculateInvoiceTotals = (items) => {
                       </span>
                       <h3 className="text-[17px] font-bold text-slate-900 sm:text-[23px]">Order Items</h3>
                       <span className="ml-auto rounded-full bg-blue-50 px-2.5 py-0.5 text-[12px] font-bold text-blue-600">
-                        {invoice.items.length} {invoice.items.length === 1 ? "item" : "items"}
+                        {groupedLines.length} {groupedLines.length === 1 ? "product" : "products"}
                       </span>
+                      {duplicateLines && <button type="button" onClick={() => setEditLines(v=>!v)} className="text-xs font-semibold text-blue-700">{editLines ? "Group items" : "Edit lines"}</button>}
+
                     </div>
                     <div className="mt-4 overflow-x-auto">
                       <table className="min-w-full text-left text-[14px]">
@@ -2557,10 +2462,18 @@ const recalculateInvoiceTotals = (items) => {
                           </tr>
                         </thead>
                         <tbody>
-                          {invoice.items.map((item, idx) => {
+                          {lines.map((item, idx) => {
                             const lineTotal = Number(item.qty || 0) * Number(item.rate || 0);
                             return (
-                              <tr key={`${item.id || item.name}-${idx}`} className="border-b border-blue-50/60 last:border-0">
+                              duplicateLines && !editLines ? (
+                                <tr key={idx} className="border-b border-blue-50">
+                                  <td className="py-3 pr-4 font-semibold">{item.name}</td>
+                                  <td className="pr-4 text-center">{item.qty}</td>
+                                  <td className="pr-4 text-right">{formatCurrency(item.rate)}</td>
+                                  <td className="pr-4 text-right font-bold">{formatCurrency(lineTotal)}</td>
+                                  <td />
+                                </tr>
+                              ) : <tr key={`${item.id || item.name}-${idx}`} className="border-b border-blue-50/60 last:border-0">
                                 <td className="py-3 pr-4 font-semibold text-slate-900">{item.name}</td>
                                 <td className="py-3 pr-4">
                                   <div className="flex items-center justify-center gap-1">
@@ -2716,7 +2629,7 @@ const recalculateInvoiceTotals = (items) => {
                       />
                       <button
                         onClick={handleCreateSplitBill}
-                        disabled={submitting || isCurrentBillPaid || isCurrentBillPostedToRoom || (isRoomChargeMode && !selectedChargeRoom)}
+                        disabled={submitting || invoice?.paidAmount > 0 || isCurrentBillPaid || isCurrentBillPostedToRoom || (isRoomChargeMode && !selectedChargeRoom)}
                         className="h-[50px] w-full flex-1 rounded-xl bg-gradient-to-r from-blue-900 via-blue-700 to-sky-500 px-4 text-[15px] font-bold text-white shadow-[0_10px_26px_-10px_rgba(30,64,175,0.55)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 sm:h-[56px] sm:text-[17px]"
                       >
                         {shouldPostSplitToFolio ? "Post To Folio" : "Save Split Bill"}
@@ -2792,7 +2705,7 @@ const recalculateInvoiceTotals = (items) => {
                   <button
                     type="button"
                     onClick={handlePayment}
-                    disabled={submitting || hasCustomerValidationErrors || isCurrentBillPaid || isCurrentBillPostedToRoom}
+                    disabled={submitting || (isRoomChargeMode && invoice?.paidAmount > 0) || hasCustomerValidationErrors || isCurrentBillPaid || isCurrentBillPostedToRoom}
                     className="h-[50px] w-full rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 px-6 text-[15px] font-bold text-white shadow-[0_12px_28px_-10px_rgba(16,185,129,0.55)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-10px_rgba(16,185,129,0.65)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 sm:h-[54px] sm:w-auto sm:min-w-[190px] sm:text-[17px]"
                   >
                     {submitting
@@ -2805,7 +2718,7 @@ const recalculateInvoiceTotals = (items) => {
                             ? "Post To Room Folio"
                             : generatedBill?.id
                               ? "Pay Now"
-                              : "Pay Now & Save Bill"}
+                              : invoice?.paidAmount > 0 ? "Collect balance " + formatCurrency(Math.max(0,computedTotal-invoice.paidAmount)) : "Pay Now & Save Bill"}
                   </button>
                   <button
                     type="button"

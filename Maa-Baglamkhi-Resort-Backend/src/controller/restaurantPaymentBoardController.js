@@ -1,3 +1,4 @@
+const billOverviewFields = require("../utils/restaurantBillFields");
 /**
  * HAG-48 — consolidated restaurant payment-board load.
  *
@@ -46,6 +47,7 @@ const loadBillsSlice = async (req) => {
       SELECT
         b.id,
         b.table_number,
+        ${billOverviewFields},
         b.token_id AS tokenId,
         b.entity_type,
         b.waiter_name,
@@ -80,7 +82,7 @@ const loadActiveTokensSlice = async () => {
   const [tokens] = await db.query(
     `
       SELECT id, token_code AS tokenCode, table_number AS tableNumber,
-             waiter_name AS waiterName, status, created_at
+             waiter_id AS waiterId, waiter_name AS waiterName, status, created_at
       FROM tokens
       WHERE status = ?
       ORDER BY id DESC

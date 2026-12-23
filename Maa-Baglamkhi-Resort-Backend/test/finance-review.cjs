@@ -68,6 +68,27 @@ async function main(){
     const actual=[row.subtotalAmount,row.gstAmount,row.grandTotal,row.balanceDue].map(Number);
     if(expected.some((v,i)=>v!==actual[i])) errors.push({extra,expected,actual});
   }
+  const {csvEscape}=require("../src/utils/reportsSuiteUtils");
+  assert.equal(csvEscape("=1+2"),"'=1+2");
+  assert.equal(csvEscape(-17.5),"-17.5");
+  assert.equal(csvEscape('Tea, "large"'),'"Tea, ""large"""');
+  const reports=[...require("fs").readFileSync("../Maa-Baglamkhi-Resort-frontend/src/pages/reports/ReportsSuite.jsx","utf8").matchAll(/\{ key: "([^"]+)", label:/g)];
+  assert.ok(reports.length>=33);
+  let populated=0;
+  for(const [,key] of reports){
+    const path="reports-suite/"+key+"?from=2031-08-01&to=2031-08-31";
+    const data=await get(path);
+    assert.ok(data.columns.length && Array.isArray(data.rows),key);
+    if(data.rows.length)populated++;
+    const r=await request.get("/api/"+path+"&format=csv").set("Authorization","Bearer "+token);
+    assert.equal(r.status,200,key);
+    assert.match(r.type,/text\/csv/,key);
+    assert.match(r.headers["content-disposition"],/attachment; filename="[^"]+\.csv"/,key);
+    const header=data.columns.map(csvEscape).join(",");
+    assert.ok(r.text.replace(/^\uFEFF/,"").startsWith(header+"\r\n"),key);
+    assert.ok(r.text.endsWith("\r\n"),key);
+  }
+  console.log("PASS backend JSON and CSV",reports.length,"reports",populated,"populated");
   if(errors.length) throw Error("Banquet discrepancies "+JSON.stringify(errors));
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});

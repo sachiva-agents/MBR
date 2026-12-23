@@ -25,7 +25,7 @@ const bundle = await build({
     write: false
   }
 });
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined});
 try {
   const [active] = await db.query("SELECT DISTINCT r.name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.status='active'");
   const roles = active.map(row=>row.name).filter(role=>!process.env.QA_CUSTOM_ONLY || role.startsWith('custom'));
@@ -72,17 +72,18 @@ try {
       });
     });
     p.on('pageerror', e => problems.push(e.message.slice(0, 100)));
-    p.on('response', r => {
+    p.on('response', async r => {
+      if(r.status()>=500){const data=await r.json().catch(()=>null);console.log('Server error',new URL(r.url()).pathname,data?.error?.code,data?.message);}
       if (r.status() >= 400) problems.push(r.status() + ' ' + new URL(r.url()).pathname);
     });
     const url = getRoleHome(role);
     await p.goto(base + url, {
       waitUntil: 'networkidle'
     });
-    if(url==='/profile') await p.waitForSelector('body:not(:empty)');
-    else await p.waitForFunction(() => document.body.innerText.includes('Maa Baglamukhi Resort'), null, {
-      timeout: 6000
-    });
+    await p.locator(url==='/profile'?'h1:visible':role==='admin'?'.dashboard-shell':'.role-hero').first().waitFor({timeout:8000});
+    const pageText = await p.locator('body').innerText();
+    assert(pageText.trim().length>60,role+' empty dashboard '+p.url()+' '+problems.join(', '));
+    console.log('Opened',role,url,problems.join(', '));
     if (await p.getByRole('button', {
       name: 'Refresh',
       exact: true

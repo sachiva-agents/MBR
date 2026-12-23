@@ -28,42 +28,12 @@ const tableExists = async (tableName) => {
   return Number(rows?.[0]?.count || 0) > 0;
 };
 
-const getConnection = () =>
-  new Promise((resolve, reject) => {
-    db.getConnection((err, connection) => {
-      if (err) return reject(err);
-      resolve(connection);
-    });
-  });
-
-const queryWithConnection = (connection, sql, params = []) =>
-  new Promise((resolve, reject) => {
-    connection.query(sql, params, (err, results) => {
-      if (err) return reject(err);
-      resolve(results);
-    });
-  });
-
-const beginTransaction = (connection) =>
-  new Promise((resolve, reject) => {
-    connection.beginTransaction((err) => {
-      if (err) return reject(err);
-      resolve();
-    });
-  });
-
-const commitTransaction = (connection) =>
-  new Promise((resolve, reject) => {
-    connection.commit((err) => {
-      if (err) return reject(err);
-      resolve();
-    });
-  });
-
-const rollbackTransaction = (connection) =>
-  new Promise((resolve) => {
-    connection.rollback(() => resolve());
-  });
+const getConnection = () => db.getConnection();
+const queryWithConnection = async (connection, sql, params = []) =>
+  (await connection.query(sql, params))[0];
+const beginTransaction = connection => connection.beginTransaction();
+const commitTransaction = connection => connection.commit();
+const rollbackTransaction = connection => connection.rollback();
 
 const normalizeNumber = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -82,7 +52,7 @@ const findInventoryItem = async (connection, itemId, itemName) => {
   if (itemId) {
     const byId = await queryWithConnection(
       connection,
-      "SELECT id, name, stock, unit FROM inventory WHERE id = ? LIMIT 1",
+      "SELECT id, name, stock, unit FROM inventory WHERE id = ? LIMIT 1 FOR UPDATE",
       [itemId],
     );
     if (byId.length) return byId[0];
@@ -91,7 +61,7 @@ const findInventoryItem = async (connection, itemId, itemName) => {
   if (itemName) {
     const byName = await queryWithConnection(
       connection,
-      "SELECT id, name, stock, unit FROM inventory WHERE LOWER(name) = LOWER(?) ORDER BY id ASC LIMIT 1",
+      "SELECT id, name, stock, unit FROM inventory WHERE LOWER(name) = LOWER(?) ORDER BY id ASC LIMIT 1 FOR UPDATE",
       [itemName],
     );
     if (byName.length) return byName[0];
@@ -101,14 +71,14 @@ const findInventoryItem = async (connection, itemId, itemName) => {
 };
 
 const getInventoryStock = async (connection, itemId) => {
-  const rows = await queryWithConnection(connection, "SELECT stock FROM inventory WHERE id = ? LIMIT 1", [itemId]);
+  const rows = await queryWithConnection(connection, "SELECT stock FROM inventory WHERE id = ? LIMIT 1 FOR UPDATE", [itemId]);
   return Number(rows?.[0]?.stock || 0);
 };
 
 const getInventoryItemDetails = async (connection, itemId) => {
   const rows = await queryWithConnection(
     connection,
-    "SELECT id, name, stock, unit, price, branch FROM inventory WHERE id = ? LIMIT 1",
+    "SELECT id, name, stock, unit, price, branch FROM inventory WHERE id = ? LIMIT 1 FOR UPDATE",
     [itemId],
   );
   return rows[0] || null;
@@ -149,7 +119,7 @@ const ensureAccountsMirrorSchema = async () => {
       INDEX idx_vendor_payment_date (payment_date),
       INDEX idx_vendor_payment_vendor (vendor_name),
       INDEX idx_vendor_payment_source (source_module, source_id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -169,7 +139,7 @@ const ensureAccountsMirrorSchema = async () => {
       UNIQUE KEY uq_purchase_order_number (po_number),
       INDEX idx_purchase_order_date (order_date),
       INDEX idx_purchase_order_source (source_module, source_id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (await tableExists("vendor_payment_records")) {
@@ -293,7 +263,7 @@ const ensureSchema = async () => {
       branch VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   const inventoryColumns = [
@@ -328,7 +298,7 @@ const ensureSchema = async () => {
       waste_date DATE NULL,
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -344,7 +314,7 @@ const ensureSchema = async () => {
       status VARCHAR(60) NOT NULL DEFAULT 'Draft',
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -360,7 +330,7 @@ const ensureSchema = async () => {
       audit_date DATE NULL,
       audited_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -376,7 +346,7 @@ const ensureSchema = async () => {
       transfer_date DATE NULL,
       notes TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists("inventory_waste_log", "item_id"))) {
@@ -410,7 +380,7 @@ const ensureSchema = async () => {
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists("inventory_vendor_inwards", "batch_no"))) {
@@ -433,7 +403,7 @@ const ensureSchema = async () => {
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -454,7 +424,7 @@ const ensureSchema = async () => {
       remarks TEXT NULL,
       entry_date DATE NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -475,7 +445,7 @@ const ensureSchema = async () => {
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 };
 
@@ -778,7 +748,7 @@ const Inventory = {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1", [id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1 FOR UPDATE", [id]);
       const existing = rows[0];
       if (!existing) {
         const error = new Error("Waste log not found.");
@@ -882,7 +852,7 @@ const Inventory = {
     const connection = await getConnection();
     try {
       await beginTransaction(connection);
-      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1", [id]);
+      const rows = await queryWithConnection(connection, "SELECT * FROM inventory_waste_log WHERE id = ? LIMIT 1 FOR UPDATE", [id]);
       const existing = rows[0];
       if (!existing) {
         const error = new Error("Waste log not found.");
@@ -1025,6 +995,9 @@ const Inventory = {
       await beginTransaction(connection);
       const quantity = normalizeNumber(data.quantity);
       const matchedItem = await findInventoryItem(connection, data.itemId, data.itemName);
+      if (!matchedItem || quantity <= 0 || quantity > await getInventoryStock(connection,matchedItem.id)) {
+        throw Object.assign(Error("Invalid transfer quantity or insufficient stock"), {statusCode:400});
+      }
       const result = await queryWithConnection(
         connection,
         `

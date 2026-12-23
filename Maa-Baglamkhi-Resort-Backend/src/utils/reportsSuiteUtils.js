@@ -5,8 +5,7 @@
 
 const db = require("../config/db");
 
-const round2 = (value) =>
-  Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+const round2 = require("../utils/money").round2;
 
 const safeArray = (rows) => (Array.isArray(rows) ? rows : []);
 
@@ -57,7 +56,8 @@ function csvEscape(value) {
         ? `${y}-${m}-${d}`
         : `${y}-${m}-${d} ${h}:${mi}`;
   }
-  const text = String(value);
+  let text = String(value);
+  if (/^\s*[=+@-]/.test(text) && !/^[+-]?\d+(\.\d+)?$/.test(text)) text = "\x27" + text;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -66,7 +66,7 @@ function toCsv(columns, rows) {
   for (const row of rows) {
     lines.push(columns.map((col) => csvEscape(row[col])).join(","));
   }
-  return lines.join("\n");
+  return lines.join("\r\n");
 }
 
 // Runs a SELECT; returns [] instead of throwing when a table or column the
@@ -101,19 +101,19 @@ const tableExists = async (tableName) => {
 // downloaded file keeps its headline numbers.
 async function sendReport(req, res, { reportKey, columns, rows, summary }) {
   const filename = `${reportKey}_${isoDate(new Date())}.csv`;
-  const csv = toCsv(columns, rows);
   if (String(req.query.format || "").toLowerCase() === "csv") {
-    const header = summary
-      ? Object.entries(summary)
-          .map(([k, v]) => `# ${k}=${v}`)
-          .join("\n")
-      : null;
+    // Keep the header first and all summary rows as wide as the data.
+    const totals = Object.entries(summary || {}).map(([key, value]) =>
+      columns.map((_, i) => i === 0 ? (columns.length === 1 ? key + " = " + value : key) : i === 1 ? value : "")
+        .map(csvEscape).join(",")
+    );
+    const csv = [toCsv(columns, rows), ...totals].join("\r\n");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     // BOM so Excel/Numbers open UTF-8 files (rupee sign, Hindi text, dashes)
     // with the correct encoding.
     const BOM = String.fromCharCode(0xfeff);
-    res.send(BOM + (header ? header + "\n" : "") + csv + "\n");
+    res.send(BOM + csv + "\r\n");
     return;
   }
   res.json({ report: reportKey, columns, rows, summary: summary || null });

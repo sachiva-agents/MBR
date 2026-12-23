@@ -1,8 +1,8 @@
 /**
  * backupRoutes.js
  *
- * Admin Backup & Restore endpoints. Authenticated users may read settings;
- * only admin may write settings, run, list and restore.
+ * Admin Backup & Restore endpoints. Only administrators may read settings,
+ * write settings, run, list and restore.
  */
 
 const express = require("express");
@@ -11,7 +11,7 @@ const backupController = require("../controller/backupController");
 const authMiddleware = require("../middleware/authMiddleware");
 const roleMiddleware = require("../middleware/roleMiddleware");
 
-router.get("/settings", authMiddleware, backupController.getSettings);
+router.get("/settings", authMiddleware, roleMiddleware(["admin"]), backupController.getSettings);
 
 router.put("/settings", authMiddleware, roleMiddleware(["admin"]), backupController.updateSettings);
 

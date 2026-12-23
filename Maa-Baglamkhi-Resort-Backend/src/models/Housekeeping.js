@@ -78,7 +78,8 @@ const syncOperationalStatus = async (roomNo, housekeepingStatus) => {
   }
 };
 
-const ensureSchema = async () => {
+const ensureSchema = require("../utils/onceReady")(initializeSchema);
+async function initializeSchema() {
   await runQuery(`
     CREATE TABLE IF NOT EXISTS housekeeping (
       id INT NOT NULL AUTO_INCREMENT,
@@ -102,7 +103,7 @@ const ensureSchema = async () => {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id),
       UNIQUE KEY unique_roomNo (roomNo)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   const hasRoomNo = await columnExists("housekeeping", "roomNo");
@@ -240,7 +241,7 @@ const ensureSchema = async () => {
       PRIMARY KEY (id),
       KEY idx_room (room_number),
       KEY idx_completed (completed_at)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -255,7 +256,7 @@ const ensureSchema = async () => {
       default_assignee VARCHAR(100) NOT NULL DEFAULT 'No Housekeeper',
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery("INSERT IGNORE INTO hk_parameters (id) VALUES (1)");
@@ -277,7 +278,7 @@ const ensureSchema = async () => {
       INDEX idx_hk_messages_assigned_to (assigned_to),
       INDEX idx_hk_messages_status (status),
       INDEX idx_hk_messages_sent_at (sent_at)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists("hk_messages", "assigned_to"))) {
@@ -313,7 +314,7 @@ const ensureSchema = async () => {
       logged_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -328,7 +329,7 @@ const ensureSchema = async () => {
       notes TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -348,7 +349,7 @@ const ensureSchema = async () => {
       claimed_date DATE NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -359,7 +360,7 @@ const ensureSchema = async () => {
       shift VARCHAR(120) NOT NULL,
       PRIMARY KEY (id),
       UNIQUE KEY uq_hk_shift_roster_staff_date (staff_name, shift_date)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -375,15 +376,30 @@ const ensureSchema = async () => {
       logged_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 };
+
+// Read the layout in one round trip instead of a SHOW per optional column.
+const roomLayout = require("../utils/onceReady")(async () => {
+  const rows = await runQuery(
+    "SELECT TABLE_NAME AS tbl, COLUMN_NAME AS col FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name IN (?)",
+    [["rooms","assignments","hotel_room_inventory","housekeeping","bookings","booking_rooms","booking_guests","guest_profiles"]]
+  );
+  const tables = new Set(rows.map(r=>r.tbl));
+  const fields = new Set(rows.map(r=>r.tbl+"."+r.col.toLowerCase()));
+  return {
+    tableExists: table => tables.has(table),
+    columnExists: (table,field) => fields.has(table+"."+field.toLowerCase())
+  };
+});
 
 const Housekeeping = {
   ensureSchema,
 
   getAllRooms: async (callback) => {
     try {
+      const {tableExists,columnExists} = await roomLayout();
       const hasRooms = await tableExists("rooms");
       const hasAssignments = await tableExists("assignments");
       // Only gate on the columns the SQL actually reads. Requiring guest /

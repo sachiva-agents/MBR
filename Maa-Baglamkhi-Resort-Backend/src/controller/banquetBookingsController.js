@@ -1,3 +1,5 @@
+const atomicWrite = require("../utils/atomicWrite");
+const recordBanquetPayments = require("../utils/banquetPayments");
 /**
  * Booking CRUD and dashboard for the banquet module.
  */
@@ -18,23 +20,29 @@ const {
 const { getBanquetPricingConfig } = require("./banquetPricingController");
 
 // Round to 2 decimals (money math) without float drift.
-const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const round2 = require("../utils/money").round2;
 
 // ---------------------------------------------------------------------------
 // Booking-specific helpers
 // ---------------------------------------------------------------------------
 
 const normalizePaymentStatus = ({ grandTotal, advance, refundAmount, explicitStatus }) => {
-  const normalizedExplicit = String(explicitStatus || "").trim();
   const netReceived = Math.max(0, toNumber(advance) - toNumber(refundAmount));
   const total = Math.max(0, toNumber(grandTotal));
 
-  if (normalizedExplicit.toLowerCase() === "refunded") return "Refunded";
   if (total > 0 && netReceived >= total) return "Paid";
   if (netReceived <= 0 && toNumber(refundAmount) > 0) return "Refunded";
   if (netReceived > 0) return "Partial";
-  return normalizedExplicit || "Pending";
+  return "Pending";
 };
+
+function validAmounts(f) {
+  const charges = [f.hallCharge,f.mealCharge,f.customMenuCharge,f.lightingCharge,f.eventSupportFee,f.decorationFee];
+  return [...charges,f.discount,f.advance,f.refundAmount,f.gstPercent].every(n =>
+    Number.isFinite(n) && n >= 0 && n === round2(n)) &&
+    f.discount <= round2(charges.reduce((sum,n)=>sum+n,0)) &&
+    f.gstPercent <= 100 && f.refundAmount <= f.advance && f.netReceived <= f.grandTotal;
+}
 
 const buildFinancialSnapshot = (payload = {}, existingBooking = null) => {
   const hallCharge =
@@ -75,8 +83,8 @@ const buildFinancialSnapshot = (payload = {}, existingBooking = null) => {
   const advance = payload.advance ?? existingBooking?.advance ?? existingBooking?.advance_paid ?? 0;
   const refundAmount =
     payload.refundAmount ?? payload.refund_amount ?? existingBooking?.refund_amount ?? 0;
-  const netReceived = Math.max(0, toNumber(advance) - toNumber(refundAmount));
-  const balanceDue = Math.max(0, toNumber(grandTotal) - netReceived);
+  const netReceived = round2(Math.max(0, toNumber(advance) - toNumber(refundAmount)));
+  const balanceDue = round2(Math.max(0, toNumber(grandTotal) - netReceived));
   const paymentMode =
     payload.paymentMode ?? payload.payment_mode ?? existingBooking?.payment_mode ?? null;
   const paymentReferenceNo =
@@ -113,9 +121,9 @@ const buildFinancialSnapshot = (payload = {}, existingBooking = null) => {
   };
 };
 
-const checkBookingOverlap = async ({ hallId, date, startTime, endTime, excludeId = null }) => {
+const checkBookingOverlap = async (conn,{ hallId, date, startTime, endTime, excludeId = null }) => {
   // status is an enum of inquiry|confirmed|in_progress|completed|cancelled
-  const [conflicts] = await db.query(
+  const [conflicts] = await conn.query(
     `
     SELECT id, start_time, end_time
     FROM banquet_bookings
@@ -173,9 +181,10 @@ const getBanquetDashboard = async (req, res) => {
         b.hall_charge,
         b.meal_charge,
         b.decoration_fee,
-        b.event_date AS date,
-        b.start_time,
-        b.end_time,
+        DATE_FORMAT(b.event_date,'%Y-%m-%d') AS date,
+        TIME_FORMAT(b.start_time,'%H:%i') AS start_time,
+        TIME_FORMAT(b.end_time,'%H:%i') AS end_time,
+        b.refund_amount,
         b.discount,
         b.gst_percent,
         b.subtotal AS subtotal_amount,
@@ -207,7 +216,7 @@ const getBanquetDashboard = async (req, res) => {
         toNumber(notesMeta.refundAmount)
       );
       const advance = toNumber(b.advance);
-      const balanceDue = Math.max(
+      const balanceDue = b.status === "cancelled" ? 0 : Math.max(
         0,
         toNumber(b.grand_total) - Math.max(0, advance - refundAmount)
       );
@@ -250,6 +259,7 @@ const getBanquetDashboard = async (req, res) => {
         paymentStatus: b.payment_status,
         paymentReferenceNo: b.payment_reference_no,
         billedAt: b.billed_at,
+        meta: notesMeta,
         notes: stripBanquetMeta(b.notes || ""),
         pricingConfig,
       };
@@ -271,7 +281,7 @@ const getBanquetDashboard = async (req, res) => {
 // ---------------------------------------------------------------------------
 
 // POST /banquet
-const createBanquetBooking = async (req, res) => {
+const createBanquetBooking = atomicWrite(async (req, res, {conn}) => {
   try {
     const {
       hallId,
@@ -320,12 +330,12 @@ const createBanquetBooking = async (req, res) => {
       });
     }
 
-    const [hallRows] = await db.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1", [hallId]);
+    const [hallRows] = await conn.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1 FOR UPDATE", [hallId]);
     if (!hallRows.length) {
       return res.status(400).json({ message: "Invalid hallId" });
     }
 
-    const overlapping = await checkBookingOverlap({
+    const overlapping = await checkBookingOverlap(conn,{
       hallId,
       date,
       startTime,
@@ -357,7 +367,8 @@ const createBanquetBooking = async (req, res) => {
       paymentReferenceNo,
     });
 
-    const [result] = await db.query(
+    if (!validAmounts(financials)) return res.status(400).json({message:"Invalid charges, discount, tax or payment amount"});
+    const [result] = await conn.query(
       `
       INSERT INTO banquet_bookings (
         hall_id,
@@ -386,14 +397,14 @@ const createBanquetBooking = async (req, res) => {
         gst_amount,
         total, grand_total,
         advance,
-        balance, balance_due,
+        balance, balance_due, net_received, refund_amount,
         notes,
         status,
         payment_mode,
         payment_status,
         payment_reference_no,
         created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         hallId,
@@ -426,6 +437,7 @@ const createBanquetBooking = async (req, res) => {
         financials.advance,
         financials.balanceDue,
         financials.balanceDue,
+        financials.netReceived, financials.refundAmount,
         notes || null,
         "confirmed",
         financials.paymentMode,
@@ -435,18 +447,19 @@ const createBanquetBooking = async (req, res) => {
       ]
     );
 
+    await recordBanquetPayments(conn,result.insertId,null,financials,req.user?.id);
     res.status(201).json({
       message: "Banquet booking created successfully",
-      id: result.insertId,
+      id: result.insertId, financials,
     });
   } catch (error) {
     console.error("createBanquetBooking error:", error);
     res.status(500).json({ message: "Failed to create booking", error: error.message });
   }
-};
+});
 
 // PUT /banquet/:id
-const updateBanquetBooking = async (req, res) => {
+const updateBanquetBooking = atomicWrite(async (req, res, {conn}) => {
   try {
     const { id } = req.params;
     const {
@@ -518,17 +531,17 @@ const updateBanquetBooking = async (req, res) => {
       return res.status(400).json({ message: "Required fields missing" });
     }
 
-    const existingBooking = await getBookingById(id);
+    const [[existingBooking]] = await conn.query("SELECT * FROM banquet_bookings WHERE id=? FOR UPDATE",[id]);
     if (!existingBooking) {
       return res.status(404).json({ message: "Booking not found" });
     }
 
-    const [hallRows] = await db.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1", [hallId]);
+    const [hallRows] = await conn.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1 FOR UPDATE", [hallId]);
     if (!hallRows.length) {
       return res.status(400).json({ message: "Invalid hallId" });
     }
 
-    const overlapping = await checkBookingOverlap({
+    const overlapping = await checkBookingOverlap(conn,{
       hallId,
       date,
       startTime,
@@ -564,8 +577,9 @@ const updateBanquetBooking = async (req, res) => {
       existingBooking
     );
 
+    if (!validAmounts(financials) || financials.advance < Number(existingBooking.advance || 0) || financials.refundAmount < Number(existingBooking.refund_amount || 0)) return res.status(400).json({message:"Check payment amounts and refresh the booking before editing."});
     const statusClause = statusVal ? ", status = ?" : "";
-    const [result] = await db.query(
+    const [result] = await conn.query(
       `
       UPDATE banquet_bookings
       SET hall_id = ?,
@@ -594,7 +608,7 @@ const updateBanquetBooking = async (req, res) => {
           gst_amount = ?,
           total = ?, grand_total = ?,
           advance = ?,
-          balance = ?, balance_due = ?,
+          balance = ?, balance_due = ?, net_received = ?, refund_amount = ?,
           notes = ?,
           payment_mode = ?,
           payment_status = ?,
@@ -633,6 +647,7 @@ const updateBanquetBooking = async (req, res) => {
         financials.advance,
         financials.balanceDue,
         financials.balanceDue,
+        financials.netReceived, financials.refundAmount,
         notes ?? existingBooking.notes ?? null,
         financials.paymentMode,
         financials.paymentStatus,
@@ -647,15 +662,16 @@ const updateBanquetBooking = async (req, res) => {
       return res.status(404).json({ message: "Booking not found" });
     }
 
+    await recordBanquetPayments(conn,id,existingBooking,financials,req.user?.id);
     res.status(200).json({
-      message: "Booking updated successfully",
+      message: "Booking updated successfully", financials,
       status: statusVal || existingBooking.status,
     });
   } catch (error) {
     console.error("updateBanquetBooking error:", error);
     res.status(500).json({ message: "Failed to update booking", error: error.message });
   }
-};
+});
 
 // PUT /banquet/:id/cancel
 const cancelBanquetBooking = async (req, res) => {
@@ -663,7 +679,10 @@ const cancelBanquetBooking = async (req, res) => {
     const { id } = req.params;
 
     const [result] = await db.query(
-      `UPDATE banquet_bookings SET status = 'cancelled' WHERE id = ?`,
+      `UPDATE banquet_bookings SET status = 'cancelled', balance = 0, balance_due = 0,
+        net_received = GREATEST(COALESCE(advance,0)-COALESCE(refund_amount,0),0),
+        payment_status = CASE WHEN net_received > 0 THEN 'Refund Pending'
+          WHEN refund_amount > 0 THEN 'Refunded' ELSE 'Cancelled' END WHERE id = ?`,
       [id]
     );
 
@@ -684,7 +703,7 @@ const refundBanquetBooking = async (req, res) => {
     const { id } = req.params;
     const requestedRefund = Number(req.body?.refundAmount || 0);
 
-    if (!requestedRefund || requestedRefund <= 0) {
+    if (!requestedRefund || requestedRefund !== round2(requestedRefund) || requestedRefund <= 0) {
       return res.status(400).json({ message: "Valid refundAmount is required" });
     }
 
@@ -713,7 +732,7 @@ const refundBanquetBooking = async (req, res) => {
         toNumber(parseBanquetMeta(booking.notes || "").refundAmount)
       );
       const advancePaid = toNumber(booking.advance);
-      const remainingRefund = Math.max(0, advancePaid - existingRefund);
+      const remainingRefund = round2(Math.max(0, advancePaid - existingRefund));
 
       if (requestedRefund > remainingRefund) {
         await conn.rollback();
@@ -722,25 +741,25 @@ const refundBanquetBooking = async (req, res) => {
         });
       }
 
-      totalRefund = existingRefund + requestedRefund;
+      totalRefund = round2(existingRefund + requestedRefund);
       const notesMeta = parseBanquetMeta(booking.notes || "");
       notesMeta.refundAmount = totalRefund;
 
       // 'Refunded' is not in the status enum (inquiry|confirmed|in_progress|
       // completed|cancelled), so a full refund stays put and is signalled via
       // payment_status + refund_amount instead of overwriting the event state.
-      const grandTotal = Math.max(toNumber(booking.grand_total), toNumber(booking.total), toNumber(booking.total_amount));
+      const grandTotal = toNumber(booking.total ?? booking.grand_total ?? booking.total_amount);
       // M-F08 (HAG-30): `advance` is the cumulative "money received" figure the
       // bill/refund endpoints compute from. The old code overwrote it with
       // netReceived (advance − refund) on every refund, so a concurrent bill
       // (or a second refund) read a shrunken base and silently erased the
       // refund. Refund must subtract from net_received/balance_due only, never
       // from the collected-advance total.
-      netReceived = Math.max(0, advancePaid - totalRefund);
-      balanceDue = Math.max(0, grandTotal - netReceived);
+      netReceived = round2(Math.max(0, advancePaid - totalRefund));
+      balanceDue = booking.status === "cancelled" ? 0 : round2(Math.max(0, grandTotal - netReceived));
       fullyRefunded = advancePaid > 0 && totalRefund >= advancePaid;
       nextEnumStatus = booking.status || "cancelled";
-      nextPaymentStatus = normalizePaymentStatus({
+      nextPaymentStatus = booking.status === "cancelled" && netReceived > 0 ? "Refund Pending" : normalizePaymentStatus({
         grandTotal,
         advance: advancePaid,
         refundAmount: totalRefund,
@@ -751,15 +770,16 @@ const refundBanquetBooking = async (req, res) => {
         `
         UPDATE banquet_bookings
         SET status = ?,
-            balance = ?,
+            balance = ?, balance_due = ?,
             refund_amount = ?,
             net_received = ?,
             payment_status = ?,
             notes = ?
         WHERE id = ?
         `,
-        [nextEnumStatus, balanceDue, totalRefund, netReceived, nextPaymentStatus, buildBanquetNotes(null, notesMeta), id]
+        [nextEnumStatus, balanceDue, balanceDue, totalRefund, netReceived, nextPaymentStatus, buildBanquetNotes(booking.notes, notesMeta), id]
       );
+      await recordBanquetPayments(conn,id,{...booking,refund_amount:existingRefund},{advance:advancePaid,refundAmount:totalRefund,paymentMode:booking.payment_mode},req.user?.id);
       affected = result.affectedRows;
       await conn.commit();
     } catch (txErr) {
@@ -801,6 +821,7 @@ const deleteBanquetBooking = async (req, res) => {
     // so a refunded booking is recognised by payment_status / refund_amount.
     const status = String(booking.status || "").toLowerCase();
     const paymentStatus = String(booking.payment_status || "").toLowerCase();
+    if (Number(booking.advance)>Number(booking.refund_amount || 0)) return res.status(409).json({message:"Resolve outstanding payments before deleting this reservation"});
     const fullyRefunded =
       toNumber(booking.refund_amount) > 0 &&
       toNumber(booking.refund_amount) >= toNumber(booking.advance);
@@ -811,10 +832,14 @@ const deleteBanquetBooking = async (req, res) => {
       });
     }
 
-    await db.query("DELETE FROM banquet_bookings WHERE id = ?", [id]);
+    const [result] = await db.query(
+      "DELETE FROM banquet_bookings WHERE id=? AND NOT EXISTS (SELECT 1 FROM payments WHERE banquet_booking_id=?)",
+      [id,id]);
+    if (!result.affectedRows) return res.status(409).json({message:"Keep reservations with payment history for reconciliation."});
 
     res.status(200).json({ message: "Booking deleted successfully" });
   } catch (error) {
+    if (error.errno===1451) return res.status(409).json({message:"Reservation has linked records"});
     console.error("deleteBanquetBooking error:", error);
     res.status(500).json({ message: "Failed to delete booking" });
   }
@@ -864,8 +889,12 @@ const generateBanquetBill = async (req, res) => {
         return res.status(404).json({ message: "Booking not found" });
       }
       const booking = rows[0];
+      if (booking.status === "cancelled") {
+        await conn.rollback();
+        return res.status(409).json({ message: "Cancelled reservations cannot be billed" });
+      }
 
-      const grandTotal = Math.max(toNumber(booking.grand_total), toNumber(booking.total), toNumber(booking.total_amount));
+      const grandTotal = toNumber(booking.total ?? booking.grand_total ?? booking.total_amount);
       const refundAmount = Math.max(toNumber(booking.refund_amount), toNumber(parseBanquetMeta(booking.notes || "").refundAmount));
       const paymentStatus = normalizePaymentStatus({
         grandTotal,
@@ -874,7 +903,7 @@ const generateBanquetBill = async (req, res) => {
         explicitStatus: booking.payment_status,
       });
       const netReceived = Math.max(0, toNumber(booking.advance) - refundAmount);
-      const balanceDue = Math.max(0, grandTotal - netReceived);
+      const balanceDue = booking.status === "cancelled" ? 0 : round2(Math.max(0, grandTotal - netReceived));
 
       const [result] = await conn.query(
         `

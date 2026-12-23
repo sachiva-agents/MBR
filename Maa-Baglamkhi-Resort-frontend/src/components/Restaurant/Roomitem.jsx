@@ -1,3 +1,4 @@
+import {normalizeBill, closedBill} from "../../utils/restaurantBill";
 import React, {  useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FiFileText, FiHome, FiPlusCircle, FiSearch, FiTrendingUp, FiUser } from "react-icons/fi";
@@ -14,13 +15,11 @@ import {
   todayISO,
 } from "../Dashboard/stayoverUtils";
 
-const ACTIVE_INVOICE_KEY = "restaurant-active-invoice";
-const SAVED_INVOICE_KEY = "restaurant-saved-invoice";
 const ROOM_PAGE_SIZE = 18;
 const normalizeInvoiceStatus = (value) => String(value || "").trim().toLowerCase();
 const isSettledInvoiceStatus = (value) => {
   const normalized = normalizeInvoiceStatus(value);
-  return normalized === "paid" || normalized === "posted to room";
+  return closedBill(normalized);
 };
 const getReusableBill = (bill) => (isSettledInvoiceStatus(bill?.invoiceStatus) ? null : bill);
 const createBillLookupKey = (entityType, tableName, tokenId) =>
@@ -165,7 +164,7 @@ const Roomitem = () => {
       try {
         const response = await API.get("/restaurant/bills");
         const latestByRoom = {};
-        (Array.isArray(response.data) ? response.data : []).forEach((bill) => {
+        (Array.isArray(response.data) ? response.data : []).map(normalizeBill).forEach((bill) => {
           const key = createBillLookupKey(bill.entityType, bill.tableNumber, bill.tokenId);
           if (!latestByRoom[key] || Number(bill.id || 0) > Number(latestByRoom[key].id || 0)) {
             latestByRoom[key] = bill;
@@ -388,6 +387,7 @@ const Roomitem = () => {
       state: {
         entityType: "Room",
         roomData: room,
+        tokenId: tokenSnapshots[roomRef]?.tokenId || null,
         bookingId: activeBooking?.bookingId || null,
         guestName: room.guest || activeBooking?.guestName || "",
         roomId: room.roomId || room.id || null,
@@ -408,6 +408,7 @@ const Roomitem = () => {
     const phone = relatedBill?.phone || activeBooking?.mobile || "";
 
     if (!items.length) {
+      sayRoomService("No active order for room " + roomRef);
       return;
     }
 
@@ -433,6 +434,8 @@ const Roomitem = () => {
       total,
       date: new Date().toISOString(),
       entityType: "Room",
+      paidAmount: Number(relatedBill?.paid_amount || 0),
+      billedTotal: Number(relatedBill?.total || 0),
       billId: relatedBill?.id || null,
       invoiceStatus: relatedBill?.invoiceStatus || null,
       customerName,
@@ -446,25 +449,7 @@ const Roomitem = () => {
       roomData: room,
     };
 
-    try {
-      const response = await restaurantService.createBill({
-        ...invoicePayload,
-        tokenId: snapshot?.tokenId || null,
-        invoiceStatus: "Generated",
-        paymentMethod: null,
-      });
-      const persistedInvoice = {
-        ...invoicePayload,
-        billId: response?.id || invoicePayload.billId || null,
-        invoiceStatus: response?.bill?.invoiceStatus || "Generated",
-      };
-      localStorage.setItem(ACTIVE_INVOICE_KEY, JSON.stringify(persistedInvoice));
-      localStorage.setItem(SAVED_INVOICE_KEY, JSON.stringify(persistedInvoice));
-      window.dispatchEvent(new Event("tokenUpdated"));
-      navigate("/restaurant/payment", { state: persistedInvoice });
-    } catch (error) {
-      alert(error.response?.data?.message || "Invoice could not be created.");
-    }
+    navigate("/restaurant/payment", {state: invoicePayload});
   };
 
   const openPayNow = (room) => {
@@ -499,7 +484,9 @@ const Roomitem = () => {
         total,
         date: relatedBill?.created_at || new Date().toISOString(),
         entityType: "Room",
-        billId: relatedBill?.id || null,
+        paidAmount: Number(relatedBill?.paid_amount || 0),
+      billedTotal: Number(relatedBill?.total || 0),
+      billId: relatedBill?.id || null,
         invoiceStatus: relatedBill?.invoiceStatus || null,
         customerName: relatedBill?.customerName || room.guest || activeBooking?.guestName || "Walk-in Customer",
         phone: relatedBill?.phone || activeBooking?.mobile || "",

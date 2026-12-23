@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 /*
  * CANONICAL FOLIO MONEY CONTRACT — single source of truth for folio / invoice totals.
  *
@@ -93,16 +94,7 @@ const parseAmount = (value) => {
   return Number.isFinite(n) ? Math.abs(n) : 0;
 };
 
-// Math.round over half-way values is biased toward +Infinity, so 1.005 -> 1.01
-// while -1.005 -> -1.01. Rounding the paise *magnitude* first keeps the result
-// symmetric. Number.EPSILON absorbs the classic 1900.0000000000002-style drift
-// that accumulates when MySQL DECIMAL strings are added together as floats.
-exports.round2 = (value) => {
-  if (!isNumberish(value)) return 0;
-  const n = Number(String(value).replace(/,/g, ""));
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(Math.abs(n) * 100 + Number.EPSILON) / 100 * Math.sign(n);
-};
+exports.round2 = require("./money").round2;
 
 // 'Room Charge' | 'room_charge' | 'Room_Charge' | "room - charge" -> 'room_charge'
 exports.canonicalFolioType = (raw) =>
@@ -267,18 +259,15 @@ exports.readRoomRent = async (bookingId) => {
   return exports.round2((rows && rows[0] && rows[0].rent) || 0);
 };
 
-// Money already collected against this booking outside the folio ledger: the
-// advance captured in the payments table. Rows with payment_type = 'refund'
-// are money going OUT, so they are excluded here rather than netted — they
-// belong to the `refunds` bucket, which the contract already subtracts.
-exports.getAdvancePaid = async (bookingId) => {
+// Refunds in payments reduce receipts. Folio credits are accounted for separately.
+exports.getAdvancePaid = async (bookingId, fallback = 0) => {
   if (!isNumberish(bookingId)) return 0;
   if (!(await tableExists("payments"))) return 0;
 
   const rows = await runQuery(
-    `SELECT COALESCE(SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END), 0) AS paid
-       FROM payments WHERE booking_id = ? AND status = 'completed'`,
-    [Number(bookingId)],
+    `SELECT COALESCE(SUM(CASE WHEN payment_type = 'refund' THEN -amount ELSE amount END), ?) AS paid
+       FROM ${completedPayments} p WHERE booking_id = ? AND status = 'completed'`,
+    [Number(fallback) || 0, Number(bookingId)],
   );
   return exports.round2((rows && rows[0] && rows[0].paid) || 0);
 };

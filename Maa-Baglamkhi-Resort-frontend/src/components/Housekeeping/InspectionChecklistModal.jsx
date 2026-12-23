@@ -39,7 +39,7 @@ export default function InspectionChecklistModal({ rooms, onClose, apiBase }) {
 
   // New inspection form
   const [selectedRoom, setSelectedRoom] = useState("");
-  const [inspectorName, setInspectorName] = useState(localStorage.getItem("username") || "");
+  const [inspectorName, setInspectorName] = useState(localStorage.getItem("name") || "");
   const [priority, setPriority] = useState("Normal");
   const [checkedItems, setCheckedItems] = useState({});
   const [overallNotes, setOverallNotes] = useState("");

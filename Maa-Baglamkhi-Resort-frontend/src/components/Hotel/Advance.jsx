@@ -29,6 +29,7 @@ const panelCls =
 const Advance = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [paymentKey] = useState(()=>crypto.randomUUID?.() || String(Date.now()));
 
   const bookingId = location.state?.bookingId || getStoredBookingId();
   const bookingCode = location.state?.bookingCode || getStoredBookingCode();
@@ -126,6 +127,7 @@ const Advance = () => {
 
     try {
       await API.post(`/hotel/advance/${bookingId}`, {
+        idempotencyKey: paymentKey,
         amount: enteredPaidAmount,
         discount: enteredDiscountAmount,
         totalAmount,

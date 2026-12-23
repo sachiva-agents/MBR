@@ -10,22 +10,7 @@ class Tokens {
     try {
       await conn.beginTransaction()
 
-      await conn.query(`CREATE TABLE IF NOT EXISTS \`tokens\` (
-            \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  \`token_code\` VARCHAR(40) NOT NULL UNIQUE,
-  \`table_id\` INT UNSIGNED,
-  \`table_number\` VARCHAR(50),
-  \`waiter_id\` BIGINT UNSIGNED,
-  \`waiter_name\` VARCHAR(191),
-  \`status\` ENUM(\'active\',\'completed\',\'cancelled\',\'expired\') DEFAULT \'active\',
-  \`created_at\` TIMESTAMP,
-  \`updated_at\` TIMESTAMP,
-  PRIMARY KEY (\`id\`),
-  KEY \`idx_code\` (\`token_code\`),
-  KEY \`idx_status\` (\`status\`),
-  KEY \`idx_table\` (\`table_number\`),
-  FOREIGN KEY (\`table_id\`) REFERENCES \`restaurant_tables\`(\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+      await conn.query(require("../utils/tableDefinition")("tokens"))
 
       await conn.commit()
     } catch (err) {

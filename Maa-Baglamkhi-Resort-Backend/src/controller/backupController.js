@@ -4,13 +4,14 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { getDatabaseName } = require("../config/databaseConfig");
 
+const backupDir = process.env.BACKUP_DIR || path.join(require("node:os").homedir(), "mbr-backups");
 const DEFAULTS = {
-  enabled: 0,
-  schedule_type: "none",
+  enabled: 1,
+  schedule_type: "daily",
   daily_time: "03:00",
   weekly_day: 0,
   custom_cron: "",
-  dest_dir: "/tmp/mbr-backups",
+  dest_dir: backupDir,
   last_run_at: null,
   last_run_status: null,
   last_file: null,
@@ -21,12 +22,12 @@ const SCHEDULE_TYPES = ["none", "daily", "weekly", "custom"];
 // Fallbacks keyed by the JS (camelCase) names used in a PUT patch. Every value
 // is a legal non-NULL for its column, so an empty/absent field never writes NULL.
 const JS_DEFAULTS = {
-  enabled: 0,
-  scheduleType: "none",
+  enabled: 1,
+  scheduleType: "daily",
   dailyTime: "03:00",
   weeklyDay: 0,
   customCron: "",
-  destDir: "/tmp/mbr-backups",
+  destDir: backupDir,
 };
 
 // mysqldump/mysql live under XAMPP on most installs, not on a bare shell
@@ -100,9 +101,9 @@ const ensureBackupSettingsRow = async () => {
       last_run_status VARCHAR(255) DEFAULT NULL,
       last_file VARCHAR(255) DEFAULT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
-  await db.query("INSERT IGNORE INTO backup_settings (id) VALUES (1)");
+  await db.query("INSERT IGNORE INTO backup_settings (id,enabled,schedule_type,dest_dir) VALUES (1,1,'daily',?)",[backupDir]);
 };
 
 const readSettings = async () => {
@@ -185,7 +186,7 @@ const { pipeline } = require("node:stream/promises");
 
 // Both the client and the output file must finish before publishing a backup.
 async function transfer(cmd, args, file, dumping) {
-  const child = spawn(cmd, args, { stdio: dumping ? ["ignore", "pipe", "pipe"] : ["pipe", "ignore", "pipe"] });
+  const child = spawn(cmd, ["--host="+(process.env.DB_HOST || "127.0.0.1"), "--port="+(process.env.DB_PORT || 3306), ...args], { env:{...process.env,MYSQL_PWD:dbPassword()}, stdio: dumping ? ["ignore", "pipe", "pipe"] : ["pipe", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(0, 300); });
   const closed = new Promise((resolve, reject) => {
@@ -194,7 +195,7 @@ async function transfer(cmd, args, file, dumping) {
       reject(new Error(path.basename(cmd) + " exited " + code + ": " + stderr)));
   });
   const copied = dumping
-    ? pipeline(child.stdout, fs.createWriteStream(file))
+    ? pipeline(child.stdout, fs.createWriteStream(file,{mode:0o600}))
     : pipeline(fs.createReadStream(file), child.stdin);
   try {
     await Promise.all([closed, copied]);
@@ -207,13 +208,47 @@ const spawnFile = (cmd, args, file) => transfer(cmd, args, file, true);
 const spawnStdin = (cmd, args, file) => transfer(cmd, args, file, false);
 
 // Shared by POST /run and the scheduler so the two paths never diverge.
+// Only rotate files created by this scheduler. Legacy and pre-restore files
+// are never candidates. A failed mirror copy must not prune the local set.
+async function fileDigest(file) {
+  const hash=require("node:crypto").createHash("sha256");
+  for await(const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function publishBackup(dir,name) {
+  const mirror = process.env.BACKUP_MIRROR_DIR;
+  if (mirror) {
+    if (path.resolve(mirror)===path.resolve(dir)) throw Error("Choose a separate backup mirror directory");
+    await fs.promises.mkdir(mirror,{recursive:true,mode:0o700});
+    const source=path.join(dir,name);
+    const staging=path.join(mirror,name+".part");
+    if (await fs.promises.realpath(mirror)===await fs.promises.realpath(dir))
+      throw Error("Backup mirror resolves to the local directory");
+    await fs.promises.copyFile(source,staging,fs.constants.COPYFILE_EXCL);
+    try {
+      if(await fileDigest(source)!==await fileDigest(staging)) throw Error("Backup mirror verification failed");
+      await fs.promises.rename(staging,path.join(mirror,name));
+    } catch(error) {
+      await fs.promises.unlink(staging).catch(()=>{});
+      throw error;
+    }
+  }
+  const keep = Number(process.env.BACKUP_KEEP_FILES || 30);
+  if (!Number.isSafeInteger(keep) || keep < 2) return;
+  const names = (await fs.promises.readdir(dir))
+    .filter(n=>/^backup_mbr_\d{8}_\d{6}_\d+\.sql$/.test(n)).sort().reverse();
+  for (const old of names.slice(keep)) {
+    if (old!==name) await fs.promises.unlink(path.join(dir,old));
+  }
+}
+
 const runBackup = async () => {
   const s = await readSettings();
   fs.mkdirSync(s.destDir, { recursive: true });
-  const base = stamp();
+  const base = stamp().replace("backup_", "backup_mbr_")+"_"+Date.now();
   const partial = path.join(s.destDir, `${base}.part`);
   const args = ["-u", dbUser(), "--databases", getDatabaseName(), "--single-transaction"];
-  if (dbPassword()) args.push(`--password=${dbPassword()}`);
   try {
     await spawnFile(tool("mysqldump"), args, partial);
   } catch (err) {
@@ -223,7 +258,7 @@ const runBackup = async () => {
     // No dump client on PATH (ENOENT): fall back to an in-database clone of
     // the schema, the same fallback the reset tool uses, instead of
     // ENOENT-crashing the whole backup.
-    if (isSpawnNotFound(err)) {
+    if (isSpawnNotFound(err) && !process.env.BACKUP_MIRROR_DIR) {
       const cloneSchema = `mbb_backup_${base.replace(/[^0-9]/g, "")}`;
       await cloneDatabaseInDb(cloneSchema);
       await recordRun(`ok: in-database clone -> ${cloneSchema}`, null);
@@ -233,7 +268,10 @@ const runBackup = async () => {
     throw err;
   }
   const name = `${base}.sql`;
+  if (!fs.statSync(partial).size) throw Error("Empty database dump");
   fs.renameSync(partial, path.join(s.destDir, name));
+  try { await publishBackup(s.destDir,name); }
+  catch (err) { await recordRun("Mirror or retention failed: "+err.message,name); throw err; }
   await recordRun("ok", name);
   const st = fs.statSync(path.join(s.destDir, name));
   return { file: name, sizeBytes: st.size };
@@ -280,7 +318,7 @@ const cronDue = (expr, lastRunAt, now) => {
   // only fire if the last matching slot (today) has not fired yet
   const due = candidates[candidates.length - 1];
   if (!due) return false;
-  const last = lastRunAt ? new Date(String(lastRunAt).replace(" ", "T")) : null;
+  const last = lastRunAt ? new Date(lastRunAt) : null;
   return !last || last.getTime() < due.getTime();
 };
 
@@ -396,10 +434,8 @@ exports.restore = async (req, res) => {
     // safety copy of the live DB before clobbering it
     const safetyName = `pre-restore_${Date.now()}.sql`;
     const dumpArgs = ["-u", dbUser(), "--databases", getDatabaseName(), "--single-transaction"];
-    if (dbPassword()) dumpArgs.push(`--password=${dbPassword()}`);
     await spawnFile(tool("mysqldump"), dumpArgs, path.join(s.destDir, safetyName));
     const mysqlArgs = ["-u", dbUser(), getDatabaseName()];
-    if (dbPassword()) mysqlArgs.push(`--password=${dbPassword()}`);
     await spawnStdin(tool("mysql"), mysqlArgs, target);
     res.json({ ok: true, safetyFile: safetyName, file: name });
   } catch (err) {

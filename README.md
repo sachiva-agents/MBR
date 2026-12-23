@@ -72,7 +72,7 @@ Browser (React SPA, 5173)
 | **Node.js 18+** | npm ships with it |
 | **MariaDB/MySQL 10.4+** | XAMPP on Windows works: `C:\xampp\mysql_start.bat` |
 | **Database** | `resort_management1` (name is per-PC, see `DB_NAME` in the backend `.env`). Bootstraps its own schema on first backend start |
-| **Optional** | ZKTime device (IP in `.env`), Razorpay keys, WhatsApp gateway key, print server on Windows |
+| **Optional** | ZKTime device (IP in `.env`), WhatsApp gateway key, print server on Windows |
 
 ---
 
@@ -125,7 +125,7 @@ From the backend, run `node test/ledger-readonly.cjs` with the approved database
 | `CORS_ORIGINS` | Allowed browser origins |
 | `ALLOW_REGISTER` | Open registration (keep off in production) |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | Online payments |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `CLIENT_URL` | Google OAuth login |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `CLIENT_URL` | Google OAuth login (pending implementation) |
 | `ADMIN_WHATSAPP_NUMBER` | Booking admin notification fallback |
 | `PUBLIC_BASE_URL` | Public base used when sending PDFs over WhatsApp (ngrok) |
 | `wasachiva_key` | WhatsApp gateway bearer key (legacy; `WHATSAPP_API_KEY` overrides) |
@@ -228,3 +228,5 @@ After any reset: restart the backend so sequential KOT numbers
    additively; keep response shapes stable.
 5. **Backups before wipes** — the reset tool refuses to run without a backup
    unless you explicitly pass `--no-backup`.
+
+Razorpay payment integration is pending implementation.

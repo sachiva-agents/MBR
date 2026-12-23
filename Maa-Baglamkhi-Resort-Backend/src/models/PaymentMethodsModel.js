@@ -9,14 +9,7 @@ class PaymentMethods {
   async ensureSchema() {
     const conn = await getConnection()
     try {
-      await conn.query(`CREATE TABLE IF NOT EXISTS \`payment_methods\` (
-            \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  \`name\` VARCHAR(50) NOT NULL UNIQUE,
-  \`code\` VARCHAR(30) NOT NULL UNIQUE,
-  \`is_active\` TINYINT(1) DEFAULT 1,
-  \`icon\` VARCHAR(100),
-  PRIMARY KEY (\`id\`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+      await conn.query(require("../utils/tableDefinition")("payment_methods"))
 
       // The gateway settings form posts more than name/code/is_active. Without
       // these columns every extra field was silently dropped and saving looked

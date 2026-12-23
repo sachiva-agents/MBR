@@ -1,3 +1,4 @@
+const completedPayments = require("../utils/completedPayments");
 const db = require("../config/db");
 
 // Folio ledger reading, entry_type normalisation, the advance lookup and the
@@ -11,7 +12,7 @@ const runQuery = (sql, params = []) =>
     db.query(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
   });
 
-const roundMoney = (value) => Number((Number(value || 0)).toFixed(2));
+const roundMoney = require("../utils/money").round2;
 
 // ─── payment_status normalisation ─────────────────────────────────────────────
 // `invoices.payment_status` is ENUM('unpaid','partial','paid','overdue','refunded')
@@ -70,8 +71,10 @@ const ensureColumn = async (tableName, columnName, definition) => {
 
 const formatDateKey = (value) => {
   if (!value) return "";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+  if (Number.isNaN(date.getTime())) return "";
+  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
 };
 
 const buildInvoiceNo = (bookingId) =>
@@ -103,60 +106,6 @@ const dedupeInvoiceRows = (rows = []) => {
   });
 };
 
-const getLatestInvoiceRow = async (bookingId) => {
-  const rows = await runQuery(
-    `
-      SELECT id, invoice_no, payment_status, payment_mode, status, notes
-      FROM invoices
-      WHERE booking_id = ? OR customer_id = ?
-      ORDER BY updated_at DESC, id DESC
-      LIMIT 1
-    `,
-    [bookingId, bookingId],
-  );
-
-  return rows[0] || null;
-};
-
-const removeDuplicateInvoices = async ({ keepId, bookingId, invoiceNo }) => {
-  const filters = [];
-  const params = [];
-
-  if (Number(bookingId) > 0) {
-    filters.push("booking_id = ?");
-    params.push(Number(bookingId));
-    filters.push("customer_id = ?");
-    params.push(Number(bookingId));
-  }
-
-  if (String(invoiceNo || "").trim()) {
-    filters.push("invoice_no = ?");
-    params.push(String(invoiceNo).trim());
-  }
-
-  if (!filters.length) {
-    return;
-  }
-
-  const duplicateRows = await runQuery(
-    `
-      SELECT id
-      FROM invoices
-      WHERE id <> ?
-        AND (${filters.join(" OR ")})
-    `,
-    [keepId, ...params],
-  );
-
-  if (!duplicateRows.length) {
-    return;
-  }
-
-  const deleteIds = duplicateRows.map((row) => Number(row.id)).filter(Boolean);
-  const placeholders = deleteIds.map(() => "?").join(", ");
-  await runQuery(`DELETE FROM invoices WHERE id IN (${placeholders})`, deleteIds);
-};
-
 const ensureSchema = async () => {
   await runQuery(`
     CREATE TABLE IF NOT EXISTS invoices (
@@ -182,7 +131,7 @@ const ensureSchema = async () => {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id),
       UNIQUE KEY uniq_invoice_no (invoice_no)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await ensureColumn("invoices", "date", "DATE NULL AFTER invoice_no");
@@ -297,7 +246,7 @@ const getBookingInvoiceBase = async (customerId) => {
       LEFT JOIN (
         SELECT booking_id,
                SUM(CASE WHEN payment_type = 'refund' THEN 0 ELSE amount END) AS paidAmount
-        FROM (SELECT * FROM payments WHERE status = 'completed') p
+        FROM ${completedPayments} p
         GROUP BY booking_id
       ) py ON py.booking_id = b.id
       LEFT JOIN (
@@ -440,7 +389,7 @@ const getFolioItems = async (bookingId) => {
     if (FOLIO_CHARGE_TYPES.has(type)) {
       folioCharges += amount;
       chargeItems.push({
-        category: "Hotel",
+        category: /restaurant|food/i.test(row.category || "") ? "Food" : "Hotel",
         name: row.description || row.category || row.entry_type || "Hotel Charge",
         price: amount,
         quantity: 1,
@@ -458,53 +407,14 @@ const getFolioItems = async (bookingId) => {
   };
 };
 
-const getFoodItems = async (roomNumbers = []) => {
-  if (!roomNumbers.length) return [];
-  if (!(await tableExists("room_orders")) || !(await tableExists("room_order_items"))) return [];
-
-  const hasStatus = await columnExists("room_orders", "status");
-  const placeholders = roomNumbers.map(() => "?").join(", ");
-  const statusFilter = hasStatus
-    ? "AND LOWER(COALESCE(ro.status, 'pending')) IN ('served', 'paid', 'completed', 'billed')"
-    : "";
-  const rows = await runQuery(
-    `
-      SELECT
-        ro.roomNumber,
-        ${hasStatus ? "ro.status," : "'paid' AS status,"}
-        roi.name,
-        roi.price,
-        roi.quantity
-      FROM room_orders ro
-      INNER JOIN room_order_items roi ON roi.order_id = ro.id
-      WHERE ro.roomNumber IN (${placeholders})
-      ${statusFilter}
-      ORDER BY ro.id ASC, roi.id ASC
-    `,
-    roomNumbers,
-  );
-
-  return rows
-    .filter((row) => Number(row.quantity || 0) > 0 && Number(row.price || 0) > 0)
-    .map((row) => {
-    const quantity = Number(row.quantity || 1);
-    const price = Number(row.price || 0);
-    return {
-      category: "Food",
-      name: `${row.name} - Room ${row.roomNumber}`,
-      price,
-      quantity,
-      total: roundMoney(price * quantity),
-    };
-    });
-};
-
+const withInvoice = require("../utils/withInvoice");
 const saveGeneratedInvoice = async (payload) => {
   await ensureSchema();
+  return withInvoice(payload.customerId, buildInvoiceNo(payload.customerId), (conn,current,number) =>
+    persistInvoice(payload, (sql,args)=>conn.query(sql,args).then(([rows])=>rows),current,number));
+};
 
-  const current = await getLatestInvoiceRow(payload.customerId);
-
-  const invoiceNo = current?.invoice_no || buildInvoiceNo(payload.customerId);
+const persistInvoice = async (payload, runQuery, current, invoiceNo) => {
   // payment_status must be a valid enum member; the free-text label goes to the
   // VARCHAR `status` column so the UI keeps showing "Pending".
   const statusLabel = current?.status || payload.status || "Pending";
@@ -573,11 +483,6 @@ const saveGeneratedInvoice = async (payload) => {
       `,
       [...values, current.id],
     );
-    await removeDuplicateInvoices({
-      keepId: current.id,
-      bookingId: payload.customerId,
-      invoiceNo,
-    });
     return { id: current.id, invoiceNo, paymentStatus, paymentMode, notes };
   }
 
@@ -596,11 +501,6 @@ const saveGeneratedInvoice = async (payload) => {
     values,
   );
 
-  await removeDuplicateInvoices({
-    keepId: result.insertId,
-    bookingId: payload.customerId,
-    invoiceNo,
-  });
 
   return { id: result.insertId, invoiceNo, paymentStatus, paymentMode, notes };
 };
@@ -629,9 +529,9 @@ const buildInvoicePayload = async (customerId) => {
 
   const roomItems = await getRoomItems(customerId, nights);
   const folioData = await getFolioItems(customerId);
-  const foodItems = await getFoodItems(roomNumbers);
+  const foodItems = folioData.chargeItems.filter(item => item.category === "Food");
 
-  const items = [...roomItems, ...folioData.chargeItems, ...foodItems];
+  const items = [...roomItems, ...folioData.chargeItems];
   const subtotal = roundMoney(items.reduce((sum, item) => sum + Number(item.total || 0), 0));
   const tax = await readRoomTax(customerId);
   // All four buckets are non-negative magnitudes from getFolioItems; the sign is
@@ -644,7 +544,7 @@ const buildInvoicePayload = async (customerId) => {
   // payments (payments table) are separate tables recording different events:
   // folio = charges settled at the desk, advance = captured at booking time.
   // They are additive, not overlapping — take the sum.
-  const advancePaid = await getAdvancePaid(customerId);
+  const advancePaid = await getAdvancePaid(customerId, booking.bookingAdvance);
   const totalPayments = roundMoney(folioPayments + advancePaid);
   const totalRefunds  = folioRefunds;
 
@@ -652,7 +552,7 @@ const buildInvoicePayload = async (customerId) => {
   // the resort had already counted as received, so it reduces what the guest
   // still owes. The previous `+ folioRefunds` here was the sign bug being fixed.
   const totalCharges  = subtotal;
-  const totalDiscount = folioDiscount;
+  const totalDiscount = roundMoney(folioDiscount + Number(booking.advanceDiscount || 0));
   const grossDue  = roundMoney(totalCharges + tax - totalDiscount);
   const netAmount = roundMoney(grossDue - totalRefunds - totalPayments);
   // netAmount > 0  → guest still owes (PAYABLE)
@@ -681,15 +581,11 @@ const buildInvoicePayload = async (customerId) => {
     extraCharge: roundMoney(folioData.chargeItems.reduce((sum, item) => sum + Number(item.total || 0), 0)),
     subtotal,
     tax,
-    // grossDue subtracts ONLY folioDiscount, so store exactly that here. Adding
-    // advanceDiscount (which nothing subtracts from the total) made the stored
-    // display value diverge from the computed net the moment that column was
-    // used. Currently benign only because bookings.discount_amount is 0.00.
-    discount: folioDiscount,
+    discount: totalDiscount,
     totalAmount,
     companyName: booking.companyName || "",
     companyGstin: booking.companyGst || "",
-    paymentMode: Number(booking.paidAmount || 0) > 0 ? "Mixed / Recorded" : "Pending",
+    paymentMode: totalPayments > 0 ? "Mixed / Recorded" : "Pending",
     // totalAmount is already net of discounts, refunds and payments (see above),
     // so compare it against nothing: a positive net means money is still owed.
     paymentStatus: totalAmount > 0 ? "Pending" : "Paid",
@@ -697,10 +593,7 @@ const buildInvoicePayload = async (customerId) => {
     notes: `Auto-generated combined invoice for booking #${customerId}`,
   });
 
-  // Payments already recorded against this booking come from BOTH the folio
-  // ledger and the `payments` table (advance captured at booking time), so
-  // take the larger of the two — they are not additive.
-  const folioPaidTotal = roundMoney(Math.max(folioPayments, Number(booking.paidAmount || 0)));
+  const folioPaidTotal = totalPayments;
 
   return {
     id: saved.id,
@@ -718,7 +611,7 @@ const buildInvoicePayload = async (customerId) => {
     tax,
     // Same figure that grossDue subtracted, so totalCharges + tax − discount
     // − totalRefunds − totalPayments reconciles exactly to totalAmount.
-    discount: folioDiscount,
+    discount: totalDiscount,
     totalAmount,
     // Full transaction picture so the invoice can show each line's effect:
     //   totalCharges + tax − totalDiscount − totalRefunds − totalPayments = netAmount
@@ -780,7 +673,7 @@ const parseInvoiceRow = (row) => ({
   subtotal: Number(row.subtotal || 0),
   tax: Number(row.gst || 0),
   discount: Number(row.discount || 0),
-  paidAmount: Number(row.paidAmount || 0),
+  paidAmount: Number(row.paidAmount ?? row.paid_amount ?? 0),
 });
 
 const createInvoice = (data, callback) => {
@@ -828,8 +721,8 @@ const createInvoice = (data, callback) => {
 
 const getAllInvoices = (callback) => {
   ensureSchema()
-    .then(() => {
-      const hasAdvanceTable = tableExists("advance_payment");
+    .then(async () => {
+      const hasAdvanceTable = await tableExists("advance_payment");
       if (!hasAdvanceTable) {
         return runQuery(`
           SELECT *
@@ -861,7 +754,7 @@ const getInvoiceByBookingId = (bookingId, callback) => {
           `
             SELECT *
             FROM invoices
-            WHERE booking_id = ? OR customer_id = ?
+            WHERE booking_id = ? OR (booking_id IS NULL AND banquet_booking_id IS NULL AND customer_id = ?)
             ORDER BY updated_at DESC, id DESC
             LIMIT 1
           `,
@@ -880,7 +773,7 @@ const getInvoiceByBookingId = (bookingId, callback) => {
       `
         SELECT *
         FROM invoices
-        WHERE booking_id = ? OR customer_id = ?
+        WHERE booking_id = ? OR (booking_id IS NULL AND banquet_booking_id IS NULL AND customer_id = ?)
         ORDER BY updated_at DESC, id DESC
         LIMIT 1
       `,

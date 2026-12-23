@@ -1,3 +1,4 @@
+import {useWaiters,WaiterSelect} from "./WaiterAssignment";
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -97,9 +98,14 @@ const MenuPage = () => {
   const banquetReturnPath = location.state?.returnTo || "/banquet";
   const entityType = location.state?.entityType || "Table";
   const roomData = location.state?.roomData || null;
-  const { menuItems, setSelectedTable } = useContext(RestaurantContext);
+  const { menuItems, setSelectedTable, tokenSnapshots } = useContext(RestaurantContext);
   const actor = getCurrentActor();
- const waiterName = actor?.name || (entityType === "Room" ? "Room Service" : "Waiter");
+  const tableOrder = !banquetMenuPicker && entityType === "Table" && (actor.isWaiter || actor.isReceptionist || actor.isAdmin || actor.isManager);
+  const visit = tokenSnapshots?.[table];
+  const visitId = location.state && "tokenId" in location.state ? location.state.tokenId : visit?.tokenId;
+  const chooseWaiter = tableOrder && !actor.isWaiter && !visitId;
+  const roster = useWaiters(chooseWaiter);
+  const [waiterId,setWaiterId] = useState("");
 
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [qty, setQty] = useState({});
@@ -364,46 +370,16 @@ const MenuPage = () => {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      // A waiter must verify ownership before submitting the order.
-      try {
-        let tokenId = null;
-        try {
-          const tokenRes = await API.get(`/token/table/${table}`);
-          tokenId = tokenRes.data?.id || null;
-        } catch (error) {
-          if (actor.isWaiter || actor.isReceptionist) throw error;
-          tokenId = null;
-        }
-        if (!tokenId) {
-          const createRes = await API.post("/token/create", { tableNumber: String(table), waiter: waiterName });
-          tokenId = createRes.data?.tokenId;
-        }
-        if (tokenId) {
-          await Promise.all(
-            order.map((item) => API.post("/token/item", { tokenId, name: item.name, qty: item.qty, rate: item.rate })),
-          );
-        }
-      } catch (tokenErr) {
-        if (actor.isWaiter || actor.isReceptionist) throw tokenErr;
-        console.warn("[MenuPage] Token save skipped:", tokenErr.message);
+      if (tableOrder || entityType === "Room") {
+        await API.post("/token/table-order",{
+          entityType,bookingId:location.state?.bookingId || null,
+          tableNumber:String(table),tokenId:visitId || null,waiterId:waiterId || null,prepTimeMinutes,
+          items:order.map(item=>({name:item.name,quantity:Number(item.qty),price:Number(item.rate)})),
+        });
+        localStorage.setItem("entityType:"+table,entityType);
+      } else {
+        throw new Error("Choose an active table or checked-in room to submit the order.");
       }
-      await restaurantService.createOrder(
-        table,
-        order.map(({ name, qty: quantity, rate: price }) => ({ name, quantity, price })),
-      );
-      localStorage.setItem(`entityType:${table}`, entityType);
-
-      console.log("[MenuPage] Creating kitchen order...");
-      const kitchenResult = await restaurantService.createKitchenOrder({
-        table,
-        waiter: waiterName,
-        entityType,
-        referenceType: entityType === "Room" ? "room" : "table",
-        bookingId: entityType === "Room" ? (location.state?.bookingId || 0) : (location.state?.bookingId || 0),
-        prepTimeMinutes,
-        items: order.map(({ name, qty: quantity, rate: price }) => ({ name, quantity, price })),
-      });
-      console.log("[MenuPage] Kitchen order created:", kitchenResult);
 
       // Backend (ThermalPrintService) silently prints the KOT on the kitchen
       // printer directly — no browser print dialog needed from the frontend.
@@ -416,7 +392,8 @@ const MenuPage = () => {
 
       window.dispatchEvent(new Event("kitchenUpdated"));
       window.dispatchEvent(new Event("tokenUpdated"));
-      navigate(`/restaurant/edit-token/${table}`, { state: { items: order, entityType, roomData } });
+      if (tableOrder && actor.isReceptionist) navigate("/restaurant");
+      else navigate(`/restaurant/edit-token/${table}`, { state: { items: order, entityType, roomData } });
       setOrder([]);
     } catch (err) {
       console.error("[MenuPage] Submit error:", err);
@@ -817,6 +794,7 @@ const MenuPage = () => {
             {/* Kitchen & Actions */}
             <div className="min-w-0 rounded-[18px] border border-blue-100 bg-white p-4 shadow-sm sm:rounded-[24px] sm:p-5">
               <div className="mb-3 text-xl font-black text-slate-900 sm:mb-4 sm:text-2xl">Kitchen & Actions</div>
+              {chooseWaiter ? <WaiterSelect roster={roster} value={waiterId} onChange={setWaiterId} disabled={isSubmitting}/> : tableOrder && <p className="mb-2 text-sm">Waiter: {visit?.waiterName || actor.name}</p>}
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
                 <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500 sm:text-sm sm:tracking-[0.18em]">Kitchen ETA</div>
                 <select
