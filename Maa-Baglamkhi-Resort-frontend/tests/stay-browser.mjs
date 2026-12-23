@@ -25,7 +25,7 @@ const bundle = await build({
     write: false
   }
 });
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined});
 try {
   const role='admin';
     let [rows] = await db.query('select u.id,u.session_version version,r.name role from users u join roles r on r.id=u.role_id where u.status=\'active\' and r.name=? order by u.id desc', [role]);
@@ -77,6 +77,10 @@ try {
       ]);
       assert.ok(response.ok(),suffix+" "+response.status());
     };
+    if(process.env.QA_REVIEW_EDITS==="1"){
+      await (await import("./review-edits.mjs")).reviewEdits(p,base);
+      assert.deepEqual(problems,[]);
+    } else {
     await p.goto(base+'/hotel/all-bookings',{waitUntil:'networkidle'});
     const api=async(method,url,data)=>{
       const r=await p.evaluate(async({method,url,data,token})=>{
@@ -125,6 +129,17 @@ try {
     }
     const details=()=>api('GET','/api/hotel/booking/'+id);
     await open();
+    await button('Edit',row).click();
+    await field("address").fill("QA Revised Residence");
+    await field("guestEmail").fill("revised@example.invalid");
+    await submit(()=>button("Save Booking").click(),"/full-booking/"+id);
+    await open();
+    await button('Edit',row).click();
+    await field("address").waitFor();
+    assert.equal(await field("address").inputValue(),"QA Revised Residence");
+    assert.equal(await field("guestEmail").inputValue(),"revised@example.invalid");
+    console.log("PASS guest changes persisted");
+    await open();
     await submit(()=>button('Check-In',row).click(),'/check-in/'+id);
     assert.equal((await details()).booking_status,'checked_in');
     require('./src/services/KitchenPrintService').KitchenPrintService.autoPrintKOT=async()=>({skipped:true,error:'Browser QA printer stub'});
@@ -169,6 +184,7 @@ try {
     assert.equal((await details()).booking_status,'checked_out');
     assert.deepEqual(problems,[]);
     console.log('PASS paid checkout',id);
+    }
 } finally {
  await browser.close(); server.close(); await db.end();
 }

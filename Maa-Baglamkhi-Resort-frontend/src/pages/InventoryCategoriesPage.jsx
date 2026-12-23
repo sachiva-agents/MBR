@@ -311,7 +311,7 @@ const InventoryCategoriesPage = () => {
       {/* Categories - Desktop table / Mobile cards */}
       <div
         className="relative bg-white overflow-hidden"
-        style={{ borderRadius: "18px sm:rounded-[22px] md:rounded-[22px]", border: `1px solid ${c.line}`, boxShadow: "0 1px 3px rgba(15,42,92,0.06)" }}
+        style={{ borderRadius: "clamp(18px, 2.4vw, 22px)", border: `1px solid ${c.line}`, boxShadow: "0 1px 3px rgba(15,42,92,0.06)" }}
       >
         {/* Desktop / Tablet table (md and up) */}
         <div className="hidden md:block overflow-x-auto">
@@ -320,13 +320,13 @@ const InventoryCategoriesPage = () => {
               <tr>
                 <th
                   className="text-left font-bold uppercase tracking-[0.05em] py-3 md:py-4 px-4 md:px-6 border-b"
-                  style={{ fontSize: "12px md:text-[13px]", color: "#2563EB", borderColor: c.line }}
+                  style={{ fontSize: "clamp(12px, 2.4vw, 13px)", color: "#2563EB", borderColor: c.line }}
                 >
                   Name
                 </th>
                 <th
                   className="text-left font-bold uppercase tracking-[0.05em] py-3 md:py-4 px-4 md:px-6 border-b w-[120px] md:w-[140px]"
-                  style={{ fontSize: "12px md:text-[13px]", color: "#2563EB", borderColor: c.line }}
+                  style={{ fontSize: "clamp(12px, 2.4vw, 13px)", color: "#2563EB", borderColor: c.line }}
                 >
                   Actions
                 </th>
@@ -335,7 +335,7 @@ const InventoryCategoriesPage = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={2} className="py-10 md:py-14 text-center" style={{ color: c.muted, fontSize: "14px md:text-[15px]" }}>
+                  <td colSpan={2} className="py-10 md:py-14 text-center" style={{ color: c.muted, fontSize: "clamp(14px, 2.4vw, 15px)" }}>
                     Loading…
                   </td>
                 </tr>
@@ -367,11 +367,11 @@ const InventoryCategoriesPage = () => {
                       <div className="flex items-center gap-2.5 sm:gap-3.5">
                         <div
                           className="flex items-center justify-center shrink-0"
-                          style={{ width: "38px sm:w-[44px] md:w-[44px]", height: "38px sm:h-[44px] md:h-[44px]", borderRadius: "11px sm:rounded-[13px] md:rounded-[13px]", background: "#EAF1FF" }}
+                          style={{ width: "clamp(38px, 2.4vw, 44px)", height: "clamp(38px, 2.4vw, 44px)", borderRadius: "clamp(11px, 2.4vw, 13px)", background: "#EAF1FF" }}
                         >
-                          <FaListAlt style={{ color: "#2563EB", fontSize: "16px sm:text-[18px] md:text-[18px]" }} />
+                          <FaListAlt style={{ color: "#2563EB", fontSize: "clamp(16px, 2.4vw, 18px)" }} />
                         </div>
-                        <span className="font-bold break-words min-w-0" style={{ fontSize: "15px sm:text-[17px] md:text-[17px]", color: c.navy }}>
+                        <span className="font-bold break-words min-w-0" style={{ fontSize: "clamp(15px, 2.4vw, 17px)", color: c.navy }}>
                           {cat.name || "-"}
                         </span>
                       </div>
@@ -380,13 +380,13 @@ const InventoryCategoriesPage = () => {
                       <div className="flex gap-2">
                         <button
                           onClick={() => { setEditingCat(cat); setShowForm(true); }}
-                          className={editBtn}
+                          aria-label="Edit" className={editBtn}
                           style={{ background: "#EAF1FF", color: "#2563EB" }}
                         >
                           <FaEdit />
                         </button>
                         <button
-                          onClick={() => setDeletingId(cat.id)}
+                          aria-label="Delete" onClick={() => setDeletingId(cat.id)}
                           className={dangerBtn}
                           style={{ background: "#FEF2F2", color: "#DC2626" }}
                         >

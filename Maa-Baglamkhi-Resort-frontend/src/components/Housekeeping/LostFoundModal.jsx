@@ -184,7 +184,7 @@ export default function LostFoundModal({ rooms, onClose, apiBase }) {
                 <button onClick={fetchItems} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xl font-semibold text-slate-700 hover:bg-slate-50">
                   <FaSyncAlt className="text-xl" />
                 </button>
-                <button onClick={exportCSV} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xl font-semibold text-slate-700 hover:bg-slate-50">
+                <button aria-label="Export CSV" onClick={exportCSV} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xl font-semibold text-slate-700 hover:bg-slate-50">
                   <FaDownload className="text-xl" />
                 </button>
               </div>

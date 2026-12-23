@@ -11,22 +11,20 @@ const parseItems = (raw) => {
 
 // Older tickets have only a name. For current visits also check the account
 // in the write itself, including when two waiters share a display name.
-const visitGuard = `AND (? IS NULL OR entity_type <> 'Table' OR NOT EXISTS (
-  SELECT 1 FROM tokens t WHERE t.table_number=kitchen_orders.table_number
-    AND t.status='active' AND t.created_at<=kitchen_orders.created_at
-    AND t.waiter_id IS NOT NULL AND t.waiter_id<>?
-))`;
+const waiterScope = require("../utils/waiterScope");
 
 const now = () => new Date();
 
 // Add status columns if missing — portable helper works on both MariaDB and
 // plain MySQL ("ADD COLUMN IF NOT EXISTS" is MariaDB-only syntax).
-async function ensureWaiterColumns() {
+const ensureWaiterColumns = require("../utils/onceReady")(initializeWaiterColumns);
+async function initializeWaiterColumns() {
   try {
     await addColumnIfMissing(db, "kitchen_orders", "picked_up_at", "DATETIME NULL AFTER ready_at");
     await addColumnIfMissing(db, "kitchen_orders", "served_at", "DATETIME NULL AFTER picked_up_at");
   } catch {
     // Status columns are best-effort bookkeeping; never block the request.
+    return false;
   }
 }
 
@@ -41,37 +39,17 @@ exports.releaseLock = async (req, res) => {
     await ensureWaiterColumns();
     const { tableNumber, tokenId, orderId } = req.body || {};
     const actor = getRequestActor(req);
+    const scope = waiterScope(actor);
 
-    const updates = [];
-    const params = [];
-
-    if (orderId) {
-      // Reset picked_up_at so the order becomes available for re-pickup.
-      updates.push("picked_up_at = NULL");
-      params.push(Number(orderId));
+    if (orderId || tableNumber || tokenId) {
+      const byTable = !orderId && !!tableNumber;
+      const value = byTable ? String(tableNumber) : Number(orderId || tokenId);
       await db.query(
-        `UPDATE kitchen_orders SET picked_up_at = NULL WHERE id = ?`,
-        params,
+        `UPDATE kitchen_orders SET picked_up_at = NULL WHERE ${byTable ? "table_number" : "id"} = ? AND picked_up_at IS NOT NULL ${scope.sql}`,
+        [value, ...scope.params],
       );
-      return res.json({ success: true, released: { orderId } });
-    }
-
-    if (tableNumber) {
-      // Reset all locks on this table — convenient when the table is closed.
-      updates.push("picked_up_at = NULL");
-      await db.query(
-        `UPDATE kitchen_orders SET picked_up_at = NULL WHERE table_number = ? AND picked_up_at IS NOT NULL`,
-        [String(tableNumber)],
-      );
-      return res.json({ success: true, released: { tableNumber } });
-    }
-
-    if (tokenId) {
-      await db.query(
-        `UPDATE kitchen_orders SET picked_up_at = NULL WHERE id = ?`,
-        [Number(tokenId)],
-      );
-      return res.json({ success: true, released: { tokenId } });
+      const released = orderId ? {orderId} : byTable ? {tableNumber} : {tokenId};
+      return res.json({ success:true, released });
     }
 
     return res.status(400).json({
@@ -94,8 +72,9 @@ exports.getReadyOrders = async (req, res) => {
   try {
     await ensureWaiterColumns();
     const actor = getRequestActor(req);
+    const scope = waiterScope(actor);
     const [rows] = await db.query(
-      `SELECT * FROM kitchen_orders WHERE status = 'Ready' AND (token_status IS NULL OR token_status != 'Closed') ORDER BY created_at ASC`
+      `SELECT * FROM kitchen_orders WHERE status = 'Ready' AND (token_status IS NULL OR token_status != 'Closed') ${scope.sql} ORDER BY created_at ASC`, scope.params
     );
     let result = rows;
     if (isWaiterActor(actor) && actor.name) {
@@ -116,6 +95,7 @@ exports.pickupOrder = async (req, res) => {
   try {
     await ensureWaiterColumns();
     const actor = getRequestActor(req);
+    const scope = waiterScope(actor);
     const waiterName = isWaiterActor(actor) ? actor.name : null;
 
     const { id } = req.params;
@@ -141,8 +121,8 @@ exports.pickupOrder = async (req, res) => {
     const [updated] = await db.query(
       `UPDATE kitchen_orders
        SET status = 'Picked Up', picked_up_at = NOW(), waiter_name = ?
-       WHERE id = ? AND status = 'Ready' AND waiter_name <=> ? ${visitGuard}`,
-      [waiterName || order.waiter_name, id, order.waiter_name, waiterName ? actor.id : null, waiterName ? actor.id : null]
+       WHERE id = ? AND status = 'Ready' AND waiter_name <=> ? ${scope.sql}`,
+      [waiterName || order.waiter_name, id, order.waiter_name, ...scope.params]
     );
 
     if (!updated.affectedRows) {
@@ -181,6 +161,7 @@ exports.markServed = async (req, res) => {
   try {
     await ensureWaiterColumns();
     const actor = getRequestActor(req);
+    const scope = waiterScope(actor);
     const waiterName = isWaiterActor(actor) ? actor.name : null;
 
     const { id } = req.params;
@@ -211,8 +192,8 @@ exports.markServed = async (req, res) => {
     const [updated] = await db.query(
       `UPDATE kitchen_orders
        SET status = 'Served', served_at = NOW(), waiter_name = COALESCE(?, waiter_name)
-       WHERE id = ? AND waiter_name <=> ? ${visitGuard}`,
-      [waiterName || order.waiter_name, id, order.waiter_name, waiterName ? actor.id : null, waiterName ? actor.id : null]
+       WHERE id = ? AND status IN ('Ready','Picked Up') AND waiter_name <=> ? ${scope.sql}`,
+      [waiterName || order.waiter_name, id, order.waiter_name, ...scope.params]
     );
 
     if (!updated.affectedRows) {
@@ -244,20 +225,19 @@ exports.getLiveBoard = async (req, res) => {
   try {
     await ensureWaiterColumns();
     const actor = getRequestActor(req);
-    const currentWaiterName = isWaiterActor(actor) ? actor.name : null;
+    const scope = waiterScope(actor);
+
 
     const [rows] = await db.query(
-      `SELECT * FROM kitchen_orders
+      `SELECT kitchen_orders.*, (1=1 ${scope.sql}) AS owned FROM kitchen_orders
        WHERE COALESCE(token_status, 'Active') != 'Closed'
-       ORDER BY created_at DESC`
+       ORDER BY created_at DESC`,scope.params
     );
 
     const result = rows.map((row) => {
       const normalized = normalizeKitchenOrder(row);
       const ownerName = String(normalized.waiter || "").trim();
-      const isOwned = currentWaiterName
-        ? !ownerName || namesMatch(ownerName, currentWaiterName)
-        : true;
+      const isOwned = Number(row.owned) === 1;
 
       return {
         ...normalized,

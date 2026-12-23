@@ -18,7 +18,7 @@ echo "=== frontend unit (jest) ==="
 
 echo
 echo "=== frontend browser fixtures ==="
-for suite in restaurant-flow banquet-flow waiter-assignment dashboard-layout role-layout screen-layout reports-review; do
+for suite in restaurant-flow banquet-flow waiter-assignment dashboard-layout role-layout screen-layout reports-review forms-review operations-exports; do
   (cd Maa-Baglamkhi-Resort-frontend && node "tests/$suite.mjs") || fail=1
 done
 

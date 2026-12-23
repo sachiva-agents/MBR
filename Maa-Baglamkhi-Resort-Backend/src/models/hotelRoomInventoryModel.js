@@ -44,20 +44,15 @@ const CATEGORY_SLUG = (name) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-const ensureSchema = async () => {
-  if (!(await tableExists("room_categories"))) return;
+const ensureSchema = require("../utils/onceReady")(initializeSchema);
+async function initializeSchema() {
+  if (!(await tableExists("room_categories"))) return false;
 
   // Keep the default room categories present across repeated starts.
-  for (const category of DEFAULT_CATEGORIES) {
-    await runQuery(
-      `INSERT INTO room_categories (name, slug, default_price, unit_label, is_active)
-       VALUES (?, ?, ?, ?, 1)
-       ON DUPLICATE KEY UPDATE
-         default_price = VALUES(default_price),
-         unit_label   = VALUES(unit_label)`,
-      [category.name, CATEGORY_SLUG(category.name), category.defaultPrice, category.unitLabel],
-    );
-  }
+  await runQuery(
+    "INSERT INTO room_categories (name, slug, default_price, unit_label, is_active) VALUES ? ON DUPLICATE KEY UPDATE slug=slug",
+    [DEFAULT_CATEGORIES.map(c => [c.name, CATEGORY_SLUG(c.name), c.defaultPrice, c.unitLabel, 1])],
+  );
 };
 
 // ─── getRoomSetup — returns categories with rooms + status ────────────────────

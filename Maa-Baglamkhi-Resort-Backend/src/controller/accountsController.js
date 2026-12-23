@@ -153,13 +153,13 @@ const ACCOUNT_SEEDS = [
 // INSERT IGNORE on the UNIQUE code is idempotent, so this can safely run on
 // every call: it seeds the missing standard accounts without touching
 // existing rows (real data is never overwritten).
-const ensureChartOfAccounts = async () => {
-  for (const acc of ACCOUNT_SEEDS) {
-    await query(
-      "INSERT IGNORE INTO chart_of_accounts (code, name, type) VALUES (?, ?, ?)",
-      [acc.code, acc.name, acc.type],
-    );
-  }
+let pendingChartSeed;
+const ensureChartOfAccounts = () => {
+  if (!pendingChartSeed) pendingChartSeed = query(
+    "INSERT IGNORE INTO chart_of_accounts (code, name, type) VALUES ?",
+    [ACCOUNT_SEEDS.map(({ code, name, type }) => [code, name, type])],
+  ).finally(() => { pendingChartSeed = undefined; });
+  return pendingChartSeed;
 };
 
 const getAccountByCode = (code) =>
@@ -580,7 +580,19 @@ const getTransactionById = async (req, res) => {
 
 // Shared insert used by addIncome / addExpense / createTransaction.
 // Writes a balanced two-leg journal entry into the v4 ledger.
-const recordLedgerTransaction = async ({
+// Retry only confirmed deadlocks after rollback. Never replay an uncertain commit.
+const recordLedgerTransaction = async input => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await postLedgerTransaction(input);
+    } catch (error) {
+      if (error.code !== "ER_LOCK_DEADLOCK" || attempt >= 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 20 * 2 ** attempt + Math.random() * 20));
+    }
+  }
+};
+
+const postLedgerTransaction = async ({
   date, type, description, amount, paymentMode, department, narration, createdBy, customerName, customerMobile,
 }) => {
   await ensureChartOfAccounts();
@@ -608,7 +620,7 @@ const recordLedgerTransaction = async ({
 
   // Reference type encodes the manual source module so the UI can show it back.
   const referenceType = "accounts-manual";
-  const transactionNo = `TXN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const transactionNo = `TXN-${Date.now()}-${require("node:crypto").randomBytes(8).toString("hex")}`;
 
   return withLedgerTransaction(async connection => {
     const [header] = await connection.query(

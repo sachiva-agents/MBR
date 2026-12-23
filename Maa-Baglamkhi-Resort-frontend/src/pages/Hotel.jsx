@@ -1087,7 +1087,7 @@ const Hotel = () => {
             <Route path="edit-booking"    element={<BookingFlow />} />
             {/* ── Features kept separate from the booking flow (unchanged) ── */}
             <Route path="booking-history"    element={<BookingFlow key="booking-history" />} />
-            <Route path="payment-history"    element={<BookingFlow />} />
+            <Route path="payment-history"    element={<BookingFlow key="payment-history" />} />
             <Route path="folio"              element={<FolioView />} />
             <Route path="room-maintenance"   element={<RoomMaintenance />} />
             <Route path="guest-profile"      element={<GuestProfile />} />

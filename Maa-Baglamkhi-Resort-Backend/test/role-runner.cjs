@@ -15,9 +15,16 @@ const mysql=require("mysql2/promise"),{spawnSync}=require("node:child_process");
    const [role]=await db.query("INSERT INTO roles(name,display_name,is_system) VALUES (?,?,1)",[name,label]);
    await db.query("INSERT INTO users(name,email,password_hash,role_id,status) VALUES(?,?,?,?,'active')",["QA "+name,name+"@resort.com","disabled",role.insertId]);
  }
- const env={...process.env,NODE_ENV:"test",DB_NAME:schema,DB_NAME_TEST:schema,DB_USER:options.user,DB_PASSWORD:options.password,DB_HOST:"127.0.0.1",DB_PORT:"3306",WHATSAPP_OUTBOUND_DISABLED:"1",API_RATE_LIMIT_PER_MINUTE:"50000"};
- for (const file of ["staff-access","finance-review","role-gates","restricted-actions"]){
-   if (file==="role-gates") {
+ const env={...process.env,NODE_ENV:"test",QA_GRANT_MATRIX:process.argv.includes("--permissions")?"1":"0",DB_NAME:schema,DB_NAME_TEST:schema,DB_USER:options.user,DB_PASSWORD:options.password,DB_HOST:"127.0.0.1",DB_PORT:"3306",AUTO_PRINT_ENABLED:"false",WHATSAPP_OUTBOUND_DISABLED:"1",API_RATE_LIMIT_PER_MINUTE:"50000"};
+ const suites=process.argv.includes("--reports") ? ["staff-access","finance-review"]
+   : (process.argv.includes("--stay-browser") || process.argv.includes("--edits")) ? ["browser"]
+   : process.argv.includes("--permissions") ? ["staff-access","role-gates"]
+   : process.argv.includes("--load") ? ["staff-access","concurrent"]
+   : process.argv.includes("--browser") ? ["staff-access","browser"]
+   : process.argv.includes("--workflows") ? ["staff-access","finance-review","role-gates","concurrent"]
+   : ["staff-access","finance-review","role-gates","restricted-actions","concurrent"];
+ for(const file of suites){
+   if ((file==="concurrent" && process.argv.includes("--load")) || file==="role-gates" || file==="browser") {
      const [modules]=await db.query("SELECT module,id FROM permissions WHERE action='read' AND module IN ('dashboard','restaurant','kitchen','bookings','inventory','accounts','reports','housekeeping') ORDER BY module LIMIT 7");
      for(const grant of modules){
        const name="custom_"+grant.module;
@@ -26,9 +33,10 @@ const mysql=require("mysql2/promise"),{spawnSync}=require("node:child_process");
        await db.query("INSERT INTO users(name,email,password_hash,role_id,status) VALUES(?,?,?,?,'active')",[name,name+"@example.invalid","disabled",role.insertId]);
      }
    }
-   const child=spawnSync(process.execPath,["test/"+file+".cjs"],{env,encoding:"utf8",timeout:300000});
-   console.log(child.stdout?.slice(-1100));
-   if(child.status!==0)throw child.error||Error(child.stderr.slice(-850));
+   if(file==="browser") await db.query("INSERT IGNORE INTO payment_methods(name,code) VALUES ('Cash','cash')");
+   const child=file==="browser" ? spawnSync(process.execPath,[(process.argv.includes("--stay-browser") || process.argv.includes("--edits"))?"tests/stay-browser.mjs":"tests/dashboard-roles.mjs"],{cwd:"../Maa-Baglamkhi-Resort-frontend",env:{...env,QA_REVIEW_EDITS:process.argv.includes("--edits")?"1":"0",QA_WORKSPACES:"1",QA_CUSTOM_ONLY:process.argv.includes("--custom-only")?"1":"",QA_ROUTE_REVIEW:""},stdio:["ignore","inherit","pipe"],encoding:"utf8",timeout:300000}) : spawnSync(process.execPath,["test/"+file+".cjs"],{env,encoding:"utf8",timeout:300000});
+   if(child.stdout)console.log(child.stdout.slice(file==="concurrent"?-3500:-1100));
+   if(child.status!==0)throw child.error||Error(child.stderr.slice(-1450));
  }
  }finally{await db.query("DROP DATABASE "+schema);await db.end()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

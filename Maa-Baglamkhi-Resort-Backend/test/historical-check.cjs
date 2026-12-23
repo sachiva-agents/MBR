@@ -103,3 +103,49 @@ assert.equal(total("credit"),total("debit"));
 const result={snapshot:summary.snapshot,scope:"transactions and transaction_entries only. Original records retained in the source dump. Audit links use unique POST within two seconds after IST adjustment.",debitINR:total("debit"),creditINR:total("credit"),excludedDifferenceINR:summary.absoluteDifferenceINR,posted,excluded};
 fs.writeFileSync("../reports/historical-reconciliation.json",JSON.stringify(result,null,2)+"\n");
 console.log("Balanced",result.debitINR, "Excluded",excluded.length);
+
+// Optional independent SQL reconciliation. Only session-local temporary tables are used.
+async function verifySnapshot() {
+  const mysql=require("mysql2/promise");
+  const schema="qa_history_"+require("node:crypto").randomBytes(8).toString("hex");
+  const db=await mysql.createConnection({host:"127.0.0.1",user:process.env.QA_USER||"root",password:process.env.QA_PASSWORD||""});
+  let created=false;
+  try {
+    await db.query("CREATE DATABASE "+schema);
+    created=true;
+    await db.query("USE "+schema);
+    await db.query("CREATE TEMPORARY TABLE qa_snapshot_journals (id INT PRIMARY KEY, journal_date DATE, evidence VARCHAR(50), audit_id INT UNIQUE, http_status INT)");
+    await db.query("CREATE TEMPORARY TABLE qa_snapshot_lines (id INT PRIMARY KEY, journal_id INT, side VARCHAR(10), amount DECIMAL(18,2))");
+    await db.query("INSERT INTO qa_snapshot_journals VALUES ?",[tx.map(t=>{
+      const x=excluded.find(e=>e.transactionId===Number(t.id));
+      return [t.id,t.transaction_date,x?.evidence??null,x?.auditId??null,x?.httpStatus??null];
+    })]);
+    await db.query("INSERT INTO qa_snapshot_lines VALUES ?",[entries.map(e=>[e.id,e.transaction_id,e.entry_type,e.amount])]);
+    const [rows]=await db.query(`SELECT j.id, DATE_FORMAT(j.journal_date,'%Y-%m-%d') AS day,
+      j.evidence,j.audit_id,j.http_status,COUNT(l.id) AS line_count,
+      SUM(IF(l.side='debit',l.amount,0)) AS dr, SUM(IF(l.side='credit',l.amount,0)) AS cr
+      FROM qa_snapshot_journals j LEFT JOIN qa_snapshot_lines l ON l.journal_id=j.id
+      GROUP BY j.id,j.journal_date,j.evidence,j.audit_id,j.http_status ORDER BY j.id`);
+    assert.equal(rows.length,38);
+    assert.equal(rows.reduce((n,r)=>n+r.line_count,0),30);
+    let debit=0,credit=0,difference=0,missing=0,skew=0;
+    const csv=["Journal,Date,Lines,Debit INR,Credit INR,Debit minus credit INR,Classification,Disposition,Evidence,Audit ID,HTTP status"];
+    for(const r of rows){
+      const delta=cents(r.dr)-cents(r.cr);
+      const issue=!r.line_count?"Missing lines":delta?"Unbalanced":"Balanced";
+      assert.equal(Boolean(r.evidence),issue!=="Balanced");
+      if(!r.line_count) missing++;
+      if(delta) skew++;
+      difference+=Math.abs(delta);
+      if(!r.evidence){debit+=cents(r.dr);credit+=cents(r.cr)}
+      csv.push([r.id,r.day,r.line_count,r.dr,r.cr,(delta/100).toFixed(2),issue,
+        r.evidence?"Exclude from adjusted snapshot":"Retain",r.evidence,r.audit_id,r.http_status].join(","));
+    }
+    assert.deepEqual([missing,skew,difference,debit,credit],[23,13,3900000,100000,100000]);
+    fs.writeFileSync("../reports/historical-journal-review.csv",csv.join("\n")+"\n");
+    console.log("PASS temporary SQL reconciliation", {missing,skew,differenceINR:difference/100,adjustedDebitINR:debit/100,adjustedCreditINR:credit/100});
+  } finally {
+    try {if(created) await db.query("DROP DATABASE "+schema)} finally {await db.end()}
+  }
+}
+if(process.argv.includes("--verify-local")) verifySnapshot().catch(err=>{console.error(err.message);process.exitCode=1});

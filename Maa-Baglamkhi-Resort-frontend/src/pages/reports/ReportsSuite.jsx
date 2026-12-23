@@ -330,35 +330,13 @@ export default function ReportsSuite() {
     setPrintAllBusy(false);
   };
 
-  // Prints just the currently selected report. The user then picks "Save as
-  // PDF" (or a printer) in the browser print dialog. Fetches fresh so the
-  // paper copy matches the live data, like printAll.
-  const printCurrent = async () => {
-    setPrintAllBusy(true);
-    setError("");
-    try {
-      const params = {};
-      if (from) params.from = from;
-      if (to) params.to = to;
-      const res = await API.get(`/reports-suite/${current.key}`, { params });
-      const data = res.data || {};
-      setPrintAllData({
-        reports: [
-          {
-            ...current,
-            columns: data.columns || [],
-            rows: data.rows || [],
-            summary: data.summary || null,
-            error: "",
-          },
-        ],
-        from,
-        to,
-      });
-    } catch (err) {
-      setError(err?.response?.data?.message || "Report could not be loaded for this print.");
-    }
-    setPrintAllBusy(false);
+  // Print the same snapshot and filter used for the CSV.
+  const printCurrent = () => {
+    if (loading || error) return;
+    setPrintAllData({
+      reports: [{ ...current, columns, rows: filteredRows, summary: appliedSearch ? null : summary, error: "" }],
+      from, to
+    });
   };
 
   // Fires the browser print dialog once the print-only view is in the DOM.
@@ -379,7 +357,8 @@ export default function ReportsSuite() {
     downloadCsv(`${reportKey}_${from || "all"}_${to || "all"}.csv`, [
       columns,
       ...filteredRows.map(row => columns.map(column => row[column])),
-      ...(!appliedSearch && summary ? Object.entries(summary).map(([key, value]) => [key, value]) : []),
+      ...(!appliedSearch && summary ? Object.entries(summary).map(([key, value]) =>
+        columns.map((_, i) => i === 0 ? (columns.length === 1 ? key + " = " + value : key) : i === 1 ? value : "")) : []),
     ]);
   };
 
@@ -398,7 +377,7 @@ export default function ReportsSuite() {
             <button
               type="button"
               onClick={printCurrent}
-              disabled={printAllBusy || loading}
+              disabled={printAllBusy || loading || !!error}
               className="flex items-center gap-2 rounded-xl bg-[#0f172a] px-4 py-2.5 text-[14px] font-bold text-white shadow-[0_10px_24px_rgba(15,23,42,0.25)] transition-all duration-200 hover:bg-slate-800 disabled:opacity-40 sm:px-5 sm:py-3 sm:text-[15px]"
             >
               <FaPrint size={14} /> {printAllBusy ? "Preparing…" : `Print / Save PDF: ${current.label}`}

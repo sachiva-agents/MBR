@@ -21,7 +21,7 @@ router.delete("/orders/:id", kitchenController.removeOrder);
 router.get("/notifications", chefController.getNotifications);
 router.post("/notifications/:id/read", chefController.markNotificationRead);
 router.post("/notifications/mark-all-read", chefController.markAllNotificationsRead);
-router.post("/notifications", chefController.createKitchenNotification);
+router.post("/notifications", roleMiddleware(["admin", "manager"]), chefController.createKitchenNotification);
 router.delete("/notifications/:id", chefController.deleteNotification);
 
 module.exports = router;

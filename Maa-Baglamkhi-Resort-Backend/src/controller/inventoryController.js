@@ -276,7 +276,16 @@ const writeLedgerEntry = async (connection, entry) => {
   );
 };
 
-const ensureSchema = async () => {
+// Concurrent inventory tabs share initialization. Retry after a failed bootstrap.
+let schemaInit;
+const ensureSchema = () => {
+  if (!schemaInit) schemaInit = initializeInventory().catch(error => {
+    schemaInit = undefined;
+    throw error;
+  });
+  return schemaInit;
+};
+const initializeInventory = async () => {
   try {
     await db.query(`
       CREATE TABLE IF NOT EXISTS inventory (
@@ -318,17 +327,7 @@ const ensureSchema = async () => {
         await db.query(`ALTER TABLE inventory ADD COLUMN ${columnName} ${definition}`);
       }
     } catch (error) {
-      console.error(`ensureSchema inventory column ${columnName} error:`, error);
-    }
-  }
-
-  for (const [columnName, definition] of inventoryColumns) {
-    try {
-      if (!(await columnExists("inventory", columnName))) {
-        await db.query(`ALTER TABLE inventory ADD COLUMN ${columnName} ${definition}`);
-      }
-    } catch (error) {
-      console.error(`ensureSchema inventory column ${columnName} error:`, error);
+      if (error.code !== "ER_DUP_FIELDNAME") throw error;
     }
   }
 
@@ -392,6 +391,7 @@ const ensureSchema = async () => {
       await db.query(sql);
     } catch (error) {
       console.error(`ensureSchema ${tableName} error:`, error);
+      throw error;
     }
   }
 

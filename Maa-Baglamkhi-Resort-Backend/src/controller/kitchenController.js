@@ -135,10 +135,9 @@ exports.getOrders = async (req, res) => {
     let sql = req.query.dashboard === "today"
       ? selectOrders + " WHERE (COALESCE(token_status,'Active') != 'Closed' OR k.created_at >= CURRENT_DATE)"
       : selectOrders + " WHERE COALESCE(token_status,'Active') != 'Closed'";
-    if (isWaiterActor(actor) && actor.name) {
-      sql += " AND LOWER(COALESCE(k.waiter_name, '')) = LOWER(?)";
-      params.push(actor.name);
-    }
+    const scope = require("../utils/waiterScope")(actor,"k");
+    sql += scope.sql;
+    params.push(...scope.params);
     sql += " ORDER BY k.created_at DESC";
     const [rows] = await db.query(sql, params);
     res.json(rows.map(normalizeOrder));

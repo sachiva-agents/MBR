@@ -47,9 +47,9 @@ const normalizePrepTime = (value) => {
 
 exports.getKitchenOrders = async (req, res) => {
   try {
-    // await syncRestaurantOrdersToKitchen();
+    const scope = require("../utils/waiterScope")(getRequestActor(req));
     const [rows] = await db.query(
-      `SELECT * FROM kitchen_orders WHERE COALESCE(token_status, 'Active') != 'Closed' ORDER BY created_at DESC`
+      `SELECT * FROM kitchen_orders WHERE COALESCE(token_status, 'Active') != 'Closed' ${scope.sql} ORDER BY created_at DESC`, scope.params
     );
     res.json(rows.map(normalizeOrder));
   } catch (err) {

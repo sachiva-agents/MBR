@@ -12,6 +12,12 @@ const {app}=require("../src/app");
 const done=(_req,res)=>res.status(204).end();
 const skip=(_req,_res,next)=>next();
 const seen=new Set();
+const observed=new Map();
+function observeAuth(req,res,next){
+  const input={baseUrl:req.baseUrl,path:req.path,method:req.method};
+  observed.set(JSON.stringify(input),input);
+  return auth(req,res,next);
+}
 function isolate(stack){
   for(const layer of stack){
     if(seen.has(layer))continue;
@@ -26,6 +32,12 @@ function isolate(stack){
   }
 }
 isolate(app.router.stack);
+if(process.env.QA_GRANT_MATRIX==="1"){
+  for(const layer of seen){
+    if(layer.handle===auth) layer.handle=observeAuth;
+    for(const h of layer.route?.stack||[])if(h.handle===auth)h.handle=observeAuth;
+  }
+}
 function probe(method,url,token){
   return new Promise((resolve,reject)=>{
     const req=Object.create(app.request);
@@ -36,6 +48,105 @@ function probe(method,url,token){
     const res={status(code){this.code=code;return this},json(){resolve(this.code)},end(){resolve(this.code)}};
     app.router.handle(req,res,err=>reject(err||Error(method+" "+url)));
   });
+}
+// checkAccess only reads grants through includes(). Split on each queried
+// membership and count all unexamined bits at each leaf. This tests the
+// decision logic, not billions of separate database sessions.
+function proveGrantBranches(request,keys) {
+  const assert=require("node:assert/strict");
+  const user={role:"qa_custom",custom:true,configured:true};
+  const evaluate=grants=>{
+    const req={...request};
+    const allow=auth.checkAccess(req,user,grants);
+    return [!!allow,!!req.customGrant];
+  };
+  const defaults=evaluate([]);
+  const singles=keys.map(k=>evaluate([k]));
+  const selected=new Map();
+  function explore(){
+    let unknown;
+    const result=evaluate({includes(key){
+      if(!keys.includes(key))return false;
+      if(!selected.has(key))unknown??=key;
+      return selected.get(key)===true;
+    }});
+    if(unknown!==undefined){
+      selected.set(unknown,false);
+      const left=explore();
+      selected.set(unknown,true);
+      const right=explore();
+      selected.delete(unknown);
+      return left+right;
+    }
+    for(const bit of [0,1]){
+      const predicted=defaults[bit]||singles.some((v,i)=>v[bit]&&selected.get(keys[i]));
+      assert.equal(result[bit],predicted,JSON.stringify(request));
+      if(!result[bit])assert(!singles.some((v,i)=>v[bit]&&!selected.has(keys[i])));
+    }
+    return 2n**BigInt(keys.length-selected.size);
+  }
+  assert.equal(explore(),2n**BigInt(keys.length));
+}
+// Each HTTP operation consults an OR of module/action grants. Exercise each
+// seeded permission by itself, no grants, all grants, and the complement of
+// every grant that could authorize that operation. Controllers remain isolated.
+async function customMatrix(routes) {
+  const assert=require("node:assert/strict");
+  const [catalog]=await db.query("SELECT id,module,action FROM permissions ORDER BY id");
+  assert(catalog.length>=30);
+  const keys=catalog.map(p=>p.module+"."+p.action);
+  const sessions=new Map();
+  async function grant(ids) {
+    const key=ids.join(",");
+    if(!sessions.has(key)){
+      const name="probe_"+sessions.size;
+      const [role]=await db.query("INSERT INTO roles(name,display_name,is_system,permissions_configured) VALUES (?,?,0,1)",[name,name]);
+      if(ids.length)await db.query("INSERT INTO role_permissions(role_id,permission_id) VALUES ?",[ids.map(i=>[role.insertId,catalog[i].id])]);
+      const [u]=await db.query("INSERT INTO users(name,email,password_hash,role_id,status) VALUES(?,?,'disabled',?,'active')",[name,name+"@example.invalid",role.insertId]);
+      sessions.set(key,jwt.sign({id:u.insertId,role:name,version:0},process.env.JWT_SECRET));
+    }
+    return sessions.get(key);
+  }
+  const all=keys.map((_,i)=>i),empty=await grant([]),full=await grant(all);
+  const singles=[];
+  for(const i of all)singles.push(await grant([i]));
+  const shared=/^\/api\/(auth\/(login|me)|users\/(me(\/phone|\/avatar)?|change-password)|attendance\/(me(\/salary)?|mark-own)|notifications?(\/:id\/read|\/mark-all-read)?|settings\/resort-profile)$/;
+  const aliases={employees:"users",employee:"users",hotel:"bookings",booking:"bookings",token:"restaurant",chef:"kitchen",report:"reports","reports-suite":"reports",invoice:"invoices",payment:"payments"};
+  const hits=new Set();
+  let checks=0;
+  const matrix=["method,path,default_access,authorizing_grants"];
+  for(const [method,path,anon] of routes){
+    const url=path.replace(":sectionKey","units").replace(/:\w+/g,"1");
+    const ask=async token=>{
+      const status=await probe(method,url,token);
+      assert([204,403].includes(status),method+" "+path+" "+status);
+      checks++;
+      return status===204;
+    };
+    const [base,max,...results]=await Promise.all([empty,full,...singles].map(ask));
+    if(base)assert(anon===204||shared.test(path),method+" "+path+" open without permission");
+    const winners=all.filter(i=>results[i]&&!base);
+    assert.equal(max,base||!!winners.length,method+" "+path);
+    if(base)assert(results.every(Boolean));
+    const resource=path.split("/")[2];
+    const mod=aliases[resource]||resource;
+    const action=({GET:"read",POST:"create",DELETE:"delete"})[method]||"update";
+    for(const i of winners){
+      const expected=[mod+".manage",mod+"."+action];
+      if(/^\/api\/accounts\/(transactions|income|expense)(\/|$)/.test(path))expected.push("accounts.transactions."+action);
+      assert(expected.includes(keys[i]),keys[i]+" "+method+" "+path);
+      hits.add(keys[i]);
+    }
+    if(!base && method!=="GET" && /^\/api\/(roles|employees|users|attendance|settings|zk|backups|payroll)(\/|$)/.test(path))assert(!max,method+" "+path);
+    if(winners.length)assert.equal(await ask(await grant(all.filter(i=>!winners.includes(i)))),false);
+    matrix.push([method,path,base?"yes":"no",winners.map(i=>keys[i]).join(" ")].join(","));
+  }
+  for(const key of ["bookings.read","accounts.read","kitchen.read","inventory.read","restaurant.read","housekeeping.read","reports.read"])assert(hits.has(key),key);
+  assert(observed.size>500);
+  for(const request of observed.values())proveGrantBranches(request,keys);
+  console.log("Verified grant decision branches for",observed.size,"distinct authenticated request contexts");
+  fs.writeFileSync("../reports/custom-grants.csv",matrix.join("\n")+"\n");
+  console.log("PASS",routes.length,"routes",keys.length,"single grants",checks,"custom checks; no extra access:",keys.filter(k=>!hits.has(k)).join(" "));
 }
 async function main(){
   const [users]=await db.query("SELECT MIN(u.id) id,r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.status='active' GROUP BY r.name ORDER BY r.name");
@@ -97,6 +208,7 @@ async function main(){
       }
     }
   }
+  if(process.env.QA_GRANT_MATRIX==="1") await customMatrix(rows.slice(1));
   fs.writeFileSync("../reports/role-gates-isolated.csv",rows.map(row=>row.join(",")).join("\n")+"\n");
   console.log(rows.length-1,tokens.length,"anonymous pass",rows.filter(row=>row[2]===204).map(row=>row[1]));
   process.exit(0);

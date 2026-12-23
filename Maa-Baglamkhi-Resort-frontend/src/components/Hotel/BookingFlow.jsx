@@ -1359,9 +1359,9 @@ const InvoiceModal = ({
     paid > 0 ? Math.max(invoiceTotal - paid, 0) : invoiceTotal;
 
   // ── Reference-layout variables (used by the on-screen invoice preview) ──
-  const folioNo = booking?.bookingId || booking?.bookingId || "-";
-  const guestAddress = invoice?.address || booking?.address || "BHOPAL";
-  const guestContact = invoice?.phone || booking?.mobile || "9424825679";
+  const folioNo = booking?.bookingId || bookingDetail?.booking_id || "-";
+  const guestAddress = invoice?.address || booking?.address || bookingDetail?.address || "-";
+  const guestContact = invoice?.phone || booking?.mobile || bookingDetail?.mobile || "-";
   const roomNo =
     invoice?.roomNumber ||
     invoice?.room_no ||
@@ -1369,14 +1369,14 @@ const InvoiceModal = ({
     (Array.isArray(rooms) && rooms[0]
       ? rooms[0].room_number || rooms[0].roomNo || rooms[0].room_no
       : null) ||
-    "104";
+    "-";
   const roomType =
     invoice?.roomType ||
     booking?.room_type ||
     (Array.isArray(rooms) && rooms[0]
       ? rooms[0].room_type || rooms[0].category
       : null) ||
-    "Single";
+    "-";
   const noOfNights =
     invoice?.nights ||
     booking?.noOfNights ||
@@ -1394,7 +1394,7 @@ const InvoiceModal = ({
     invoice?.pax ||
     booking?.no_of_guests ||
     booking?.guest_capacity ||
-    "2 Adults, 0";
+    "-";
   const checkInDate =
     invoice?.checkIn || invoice?.check_in || booking?.check_in
       ? formatDate(
@@ -1409,13 +1409,12 @@ const InvoiceModal = ({
           ),
         )
       : "-";
-  const arrivalTime = booking?.arrival || "4:25 pm";
-  const departureTime = booking?.departure || "10:00 am";
+  const arrivalTime = booking?.arrival || "-";
+  const departureTime = booking?.departure || "-";
   const paymentMode =
     invoice?.paymentMode ||
     invoice?.payment_method ||
-    booking?.payment_mode ||
-    "UPI";
+    booking?.payment_mode || bookingDetail?.payment_mode || "-";
   // Whoever is logged in generated this invoice — same source the rest of
   // the app uses for "currentUser" (localStorage "name").
   const generatedBy =
@@ -1488,7 +1487,7 @@ const InvoiceModal = ({
   const rType = String(roomType || "Room").toUpperCase();
   const dayRows = stayDatesArr.map((dt) => ({
     date: formatDate(dt),
-    particulars: `Room Charges - ${rType} - ${rType}`,
+    particulars: `Room Charges - ${rType}`,
     tariff: perNightTaxable,
     disc: 0,
     taxable: perNightTaxable,
@@ -1918,7 +1917,7 @@ const InvoiceModal = ({
     <div className="px-3 py-1.5 text-[10px] leading-snug">
 
       <div className="flex justify-between">
-        <span>{(paymentMode || "UPI").toUpperCase()}</span>
+        <span>{(paymentMode || "-").toUpperCase()}</span>
         <span className="tabular-nums">
           {formatMoney(paid)}
         </span>
@@ -2376,6 +2375,8 @@ const BookingFlow = () => {
     searchParams.get("reset") === "true";
 
   const [view, setView] = useState(() =>
+    location.pathname.endsWith("/booking-history") ? "history" :
+    location.pathname.endsWith("/payment-history") ? "payments" :
     location.pathname.includes("guest") ? "form" : "list",
   );
   const [isEdit, setIsEdit] = useState(false);
@@ -2506,7 +2507,9 @@ const BookingFlow = () => {
       setLoading(true);
       const res = await (initial ? loadBookingPageData("/hotel/all-bookings") : API.get("/hotel/all-bookings"));
       const raw = Array.isArray(res.data) ? res.data : [];
-      setBookings(raw.map(normalizeBooking));
+      const normalized = raw.map(normalizeBooking);
+      setBookings(normalized);
+      if (initial && view === "payments") await fetchAllPayments(normalized);
     } catch (err) {
       console.error("Failed to load bookings:", err);
       showToast(
@@ -2565,10 +2568,10 @@ const BookingFlow = () => {
   // Pulls payment-history for the most recently created bookings and
   // flattens them into one combined, sorted transaction list for the
   // "Payment History" status-bar step (renderPayments).
-  const fetchAllPayments = async () => {
+  const fetchAllPayments = async (source = bookings) => {
     try {
       setPaymentsLoading(true);
-      const recent = [...bookings]
+      const recent = [...source]
         .sort((a, b) => Number(b.bookingId || 0) - Number(a.bookingId || 0))
         .slice(0, 8);
 
@@ -2626,6 +2629,7 @@ const BookingFlow = () => {
 
   useEffect(() => {
     fetchBookings(true);
+    if (view === "history") fetchHistory();
     loadBookingPageData("/hotel/rooms/setup")
       .then(loadCategorySetup)
       .catch((err) => console.error("Failed to load room categories:", err));
@@ -4226,12 +4230,12 @@ const BookingFlow = () => {
       Math.max(finalTotal - effectivePaid, 0);
     const invoiceNo =
       d.invoice_no || d.invoiceNo || b.bookingCode || `INV-${b.bookingId}`;
-    const guestName = d.guest_name || b.guest_name || "AMAR SHARMA";
+    const guestName = d.guest_name || b.guest_name || "Guest";
     const printCompanyName = d.company_name || b.company_name || "";
     const printCompanyGstin = d.company_gst || b.company_gst || "";
     const roomType =
       (Array.isArray(d.rooms) && d.rooms[0] && (d.rooms[0].roomType || d.rooms[0].room_type)) ||
-      d.room_type || b.room_type || b.roomType || "Single";
+      d.room_type || b.room_type || b.roomType || "-";
     const roomNo =
       d.room_no ||
       d.roomNumber ||
@@ -4244,14 +4248,14 @@ const BookingFlow = () => {
       (Array.isArray(b.rooms) && b.rooms[0]
         ? b.rooms[0].room_number || b.rooms[0].roomNo || b.rooms[0].room_no
         : null) ||
-      "104";
+      "-";
     const noOfNights =
       d.no_of_nights || b.no_of_nights || b.nights || d.nights || 1;
     const pax =
-      d.no_of_guests || d.guest_capacity || b.no_of_guests || "2 Adults, 0";
-    const guestAddress = d.address || b.address || "BHOPAL";
+      d.no_of_guests || d.guest_capacity || b.no_of_guests || "-";
+    const guestAddress = d.address || b.address || "-";
     const guestContact =
-      d.mobile || d.contact_no || b.mobile || b.contact_no || "9424825679";
+      d.mobile || d.contact_no || b.mobile || b.contact_no || "-";
     const folioNo = b.bookingId || d.booking_id || "-";
     const invoiceDate = formatDate(d.invoice_date || new Date());
     const checkInDate =
@@ -4262,11 +4266,11 @@ const BookingFlow = () => {
       d.check_out || b.check_out
         ? formatDate(new Date(d.check_out || b.check_out))
         : "-";
-    const arrivalTime = d.arrival_time || d.arrival || "4:25 pm";
-    const departureTime = d.departure_time || d.departure || "10:00 am";
+    const arrivalTime = d.arrival_time || d.arrival || "-";
+    const departureTime = d.departure_time || d.departure || "-";
     const amountInWords = toWords(finalTotal);
     const paymentMode =
-      d.payment_mode || d.paymentMode || b.payment_mode || "UPI";
+      d.payment_mode || d.paymentMode || b.payment_mode || b.paymentMode || "-";
     // Whoever is logged in generated this invoice — same source the rest of
     // the app uses for the current user (localStorage "name").
     const generatedBy =
@@ -4334,7 +4338,7 @@ const BookingFlow = () => {
 
     const dayRows = stayDates.map((dt) => ({
       date: formatDate(dt),
-      particulars: `Room Charges - ${(roomType || "Room").toUpperCase()} - ${(roomType || "Room").toUpperCase()}`,
+      particulars: `Room Charges - ${(roomType || "Room").toUpperCase()}`,
       tariff: perNightTaxable,
       disc: perNightDisc,
       taxable: perNightTaxable,
@@ -4885,7 +4889,7 @@ const BookingFlow = () => {
 
     <div class="payment-content">
       <div class="row">
-        <span>${(paymentMode || "UPI").toUpperCase()}</span>
+        <span>${(paymentMode || "-").toUpperCase()}</span>
         <span>${fmtMoney(effectivePaid)}</span>
       </div>
 
@@ -6990,7 +6994,7 @@ const BookingFlow = () => {
           ) : null}
           <button
             type="button"
-            onClick={fetchAllPayments}
+            onClick={() => fetchAllPayments()}
             disabled={paymentsLoading}
             className={ghostBtn}
           >

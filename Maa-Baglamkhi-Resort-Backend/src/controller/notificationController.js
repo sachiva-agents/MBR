@@ -16,7 +16,7 @@ exports.listNotifications = async (req, res) => {
       // Without the 'all' term, the row matches no non-admin query and every
       // non-admin role's bell stays empty.
       [rows] = await db.query(
-        `SELECT * FROM notifications WHERE user_id = ? OR user_role IN (?) OR user_role = 'all' ORDER BY created_at DESC LIMIT 200`,
+        `SELECT * FROM notifications WHERE user_id = ? OR (user_id IS NULL AND (user_role IN (?) OR user_role = 'all')) ORDER BY created_at DESC LIMIT 200`,
         [userId, visibleRoles]
       );
     }
@@ -38,7 +38,7 @@ exports.markAsRead = async (req, res) => {
     } else {
       // HAG-31 BUG-A: 'all' broadcasts are markable by every non-admin role too.
       await db.query(
-        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND (user_id = ? OR user_role IN (?) OR user_role = 'all')",
+        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND (user_role IN (?) OR user_role = 'all')))",
         [req.params.id, userId, visibleRoles]
       );
     }
@@ -60,7 +60,7 @@ exports.markAllAsRead = async (req, res) => {
     } else {
       // HAG-31 BUG-A: 'all' broadcasts are markable by every non-admin role too.
       await db.query(
-        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE is_read = 0 AND (user_id = ? OR user_role IN (?) OR user_role = 'all')",
+        "UPDATE notifications SET is_read = 1, read_at = NOW() WHERE is_read = 0 AND (user_id = ? OR (user_id IS NULL AND (user_role IN (?) OR user_role = 'all')))",
         [userId, visibleRoles]
       );
     }
@@ -105,7 +105,12 @@ exports._createNotification = insertNotification;
 
 exports.deleteNotification = async (req, res) => {
   try {
-    await db.query("DELETE FROM notifications WHERE id = ?", [req.params.id]);
+    const manage = ["admin","manager"].includes(req.user.role);
+    const [deleted] = await db.query(
+      "DELETE FROM notifications WHERE id = ?" + (manage ? "" : " AND user_id = ?"),
+      manage ? [req.params.id] : [req.params.id, req.user.id]
+    );
+    if (!deleted.affectedRows) return res.status(404).json({message:"Notification not found"});
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ message: "Failed to delete", error: error.message });

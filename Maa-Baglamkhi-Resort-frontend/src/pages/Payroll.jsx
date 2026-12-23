@@ -11,6 +11,22 @@ import {
 import API from "../api";
 import {  localMonth } from "../utils/localDate";
 
+const grantNotes = {
+  "users.update": "Only admins can edit other users. Profile edits use self-service access.",
+  "settings.update": "Only admins can change resort settings.",
+  "invoices.delete": "There is no invoice deletion endpoint.",
+  "invoices.pdf": "Customer invoice PDFs use invoices.read. This option does not grant separate PDF access.",
+  "attendance.manage": "Attendance administration also requires an eligible built-in role.",
+  "payments.update": "There is no general payment update endpoint.",
+  "payments.delete": "There is no general payment deletion endpoint.",
+  "backups.manage": "Backups require the admin role.",
+  "settings.connectors": "Connector settings require admin access.",
+  "zk.manage": "Device administration requires the admin role.",
+  "notifications.manage": "Broadcasts require admin or manager access. Personal inbox access is automatic.",
+  "reports.financial": "Financial reports use reports.read or accounts.read, depending on the endpoint."
+};
+
+
 const STATUS_BADGE = {
   paid: "bg-emerald-100 text-emerald-700",
   approved: "bg-blue-100 text-blue-700",
@@ -806,7 +822,9 @@ function PermissionEditor({ role, close, saved }) {
                 return <label key={id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 p-3">
                   <input type="checkbox" checked={selected.includes(id)} onChange={() =>
                     setSelected(ids => ids.includes(id) ? ids.filter(i=>i!==id) : [...ids,id])} />
-                  {p.action}
+                  <span className="min-w-0 break-words">{p.action}
+                    {grantNotes[module+"."+p.action] && <small className="mt-1 block text-xs leading-5 text-slate-600">{grantNotes[module+"."+p.action]}</small>}
+                  </span>
                 </label>;
               })}
             </div>

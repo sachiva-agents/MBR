@@ -10,7 +10,8 @@ async function columnExists(tableName, columnName) {
   return Array.isArray(rows) && rows.length > 0;
 }
 
-async function ensureSchema() {
+const ensureSchema = require("../utils/onceReady")(initializeSchema);
+async function initializeSchema() {
   await db.query(`
     CREATE TABLE IF NOT EXISTS ${TABLE_NAME} (
       id INT NOT NULL AUTO_INCREMENT,

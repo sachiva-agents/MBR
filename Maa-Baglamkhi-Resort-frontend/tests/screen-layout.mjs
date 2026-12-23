@@ -39,6 +39,20 @@ try{
     for(const width of [390,768,1440]){
       await page.setViewportSize({width,height:820});
       await page.waitForTimeout(190);
+      if(process.env.QA_SCREEN_DIR){
+        const dir=process.env.QA_SCREEN_DIR;
+        fs.mkdirSync(dir,{recursive:true});
+        const name=path.slice(1).replaceAll("/","_");
+        await page.screenshot({path:dir+"/"+name+"-"+width+".jpg",quality:70,animations:"disabled"});
+        if(width===1440){
+          const controls=await page.locator(".resort-content").first().evaluate(el=>({
+            forms:el.querySelectorAll("form").length,
+            inputs:el.querySelectorAll("input,select,textarea").length,
+            buttons:[...new Set([...el.querySelectorAll("button")].map(b=>b.innerText.trim()||b.title).filter(Boolean))]
+          }));
+          fs.writeFileSync(dir+"/"+name+".json",JSON.stringify(controls));
+        }
+      }
       const overflow=await page.evaluate(()=>["html",".resort-content"].filter(s=>{const e=document.querySelector(s);return e && e.scrollWidth>e.clientWidth+2}));
       if(overflow.length) errors.push([path,width,overflow,await page.evaluate(()=>{
         const el=document.querySelector(".resort-content");

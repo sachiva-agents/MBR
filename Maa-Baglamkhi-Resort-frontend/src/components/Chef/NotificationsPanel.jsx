@@ -164,8 +164,7 @@ const NotificationsPanel = ({ notifications, onMarkRead, onMarkAllRead, onDelete
                         {formatTime(notification.created_at)}
                       </div>
                     </div>
-                    {/* Delete button */}
-                    <button
+                    {notification.user_id != null && <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -177,7 +176,7 @@ const NotificationsPanel = ({ notifications, onMarkRead, onMarkAllRead, onDelete
                       title="Delete"
                     >
                       <FiTrash2 className="text-[13px]" />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );
