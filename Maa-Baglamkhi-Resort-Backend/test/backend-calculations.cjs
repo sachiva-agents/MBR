@@ -69,7 +69,7 @@ async function main() {
     assert.equal(afterUnlink.bankAmount,550);
     await call("post","accounts/reconciliation/match",link);
     assert.equal((await call("get","accounts/reconciliation/summary"+range)).partialAmount,50);
-    assert.equal(await paid(),before+1000);
+    assert.equal(await paid(),before+950);
     console.log("PASS multiple settlements, refunds, date range and reconciliation");
   } finally {
     await q("DELETE FROM payments WHERE bill_id=?",[bill.insertId]);

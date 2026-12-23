@@ -1,3 +1,5 @@
+const atomicWrite = require("../utils/atomicWrite");
+const recordBanquetPayments = require("../utils/banquetPayments");
 /**
  * Booking CRUD and dashboard for the banquet module.
  */
@@ -18,7 +20,7 @@ const {
 const { getBanquetPricingConfig } = require("./banquetPricingController");
 
 // Round to 2 decimals (money math) without float drift.
-const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const round2 = require("../utils/money").round2;
 
 // ---------------------------------------------------------------------------
 // Booking-specific helpers
@@ -119,9 +121,9 @@ const buildFinancialSnapshot = (payload = {}, existingBooking = null) => {
   };
 };
 
-const checkBookingOverlap = async ({ hallId, date, startTime, endTime, excludeId = null }) => {
+const checkBookingOverlap = async (conn,{ hallId, date, startTime, endTime, excludeId = null }) => {
   // status is an enum of inquiry|confirmed|in_progress|completed|cancelled
-  const [conflicts] = await db.query(
+  const [conflicts] = await conn.query(
     `
     SELECT id, start_time, end_time
     FROM banquet_bookings
@@ -279,7 +281,7 @@ const getBanquetDashboard = async (req, res) => {
 // ---------------------------------------------------------------------------
 
 // POST /banquet
-const createBanquetBooking = async (req, res) => {
+const createBanquetBooking = atomicWrite(async (req, res, {conn}) => {
   try {
     const {
       hallId,
@@ -328,12 +330,12 @@ const createBanquetBooking = async (req, res) => {
       });
     }
 
-    const [hallRows] = await db.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1", [hallId]);
+    const [hallRows] = await conn.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1 FOR UPDATE", [hallId]);
     if (!hallRows.length) {
       return res.status(400).json({ message: "Invalid hallId" });
     }
 
-    const overlapping = await checkBookingOverlap({
+    const overlapping = await checkBookingOverlap(conn,{
       hallId,
       date,
       startTime,
@@ -366,7 +368,7 @@ const createBanquetBooking = async (req, res) => {
     });
 
     if (!validAmounts(financials)) return res.status(400).json({message:"Invalid charges, discount, tax or payment amount"});
-    const [result] = await db.query(
+    const [result] = await conn.query(
       `
       INSERT INTO banquet_bookings (
         hall_id,
@@ -445,6 +447,7 @@ const createBanquetBooking = async (req, res) => {
       ]
     );
 
+    await recordBanquetPayments(conn,result.insertId,null,financials,req.user?.id);
     res.status(201).json({
       message: "Banquet booking created successfully",
       id: result.insertId, financials,
@@ -453,10 +456,10 @@ const createBanquetBooking = async (req, res) => {
     console.error("createBanquetBooking error:", error);
     res.status(500).json({ message: "Failed to create booking", error: error.message });
   }
-};
+});
 
 // PUT /banquet/:id
-const updateBanquetBooking = async (req, res) => {
+const updateBanquetBooking = atomicWrite(async (req, res, {conn}) => {
   try {
     const { id } = req.params;
     const {
@@ -528,17 +531,17 @@ const updateBanquetBooking = async (req, res) => {
       return res.status(400).json({ message: "Required fields missing" });
     }
 
-    const existingBooking = await getBookingById(id);
+    const [[existingBooking]] = await conn.query("SELECT * FROM banquet_bookings WHERE id=? FOR UPDATE",[id]);
     if (!existingBooking) {
       return res.status(404).json({ message: "Booking not found" });
     }
 
-    const [hallRows] = await db.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1", [hallId]);
+    const [hallRows] = await conn.query("SELECT id FROM banquet_halls WHERE id = ? LIMIT 1 FOR UPDATE", [hallId]);
     if (!hallRows.length) {
       return res.status(400).json({ message: "Invalid hallId" });
     }
 
-    const overlapping = await checkBookingOverlap({
+    const overlapping = await checkBookingOverlap(conn,{
       hallId,
       date,
       startTime,
@@ -574,9 +577,9 @@ const updateBanquetBooking = async (req, res) => {
       existingBooking
     );
 
-    if (!validAmounts(financials) || financials.refundAmount < Number(existingBooking.refund_amount || 0)) return res.status(400).json({message:"Check payment amounts and refresh the booking before editing."});
+    if (!validAmounts(financials) || financials.advance < Number(existingBooking.advance || 0) || financials.refundAmount < Number(existingBooking.refund_amount || 0)) return res.status(400).json({message:"Check payment amounts and refresh the booking before editing."});
     const statusClause = statusVal ? ", status = ?" : "";
-    const [result] = await db.query(
+    const [result] = await conn.query(
       `
       UPDATE banquet_bookings
       SET hall_id = ?,
@@ -659,6 +662,7 @@ const updateBanquetBooking = async (req, res) => {
       return res.status(404).json({ message: "Booking not found" });
     }
 
+    await recordBanquetPayments(conn,id,existingBooking,financials,req.user?.id);
     res.status(200).json({
       message: "Booking updated successfully", financials,
       status: statusVal || existingBooking.status,
@@ -667,7 +671,7 @@ const updateBanquetBooking = async (req, res) => {
     console.error("updateBanquetBooking error:", error);
     res.status(500).json({ message: "Failed to update booking", error: error.message });
   }
-};
+});
 
 // PUT /banquet/:id/cancel
 const cancelBanquetBooking = async (req, res) => {
@@ -775,6 +779,7 @@ const refundBanquetBooking = async (req, res) => {
         `,
         [nextEnumStatus, balanceDue, balanceDue, totalRefund, netReceived, nextPaymentStatus, buildBanquetNotes(booking.notes, notesMeta), id]
       );
+      await recordBanquetPayments(conn,id,{...booking,refund_amount:existingRefund},{advance:advancePaid,refundAmount:totalRefund,paymentMode:booking.payment_mode},req.user?.id);
       affected = result.affectedRows;
       await conn.commit();
     } catch (txErr) {
@@ -827,10 +832,14 @@ const deleteBanquetBooking = async (req, res) => {
       });
     }
 
-    await db.query("DELETE FROM banquet_bookings WHERE id = ?", [id]);
+    const [result] = await db.query(
+      "DELETE FROM banquet_bookings WHERE id=? AND NOT EXISTS (SELECT 1 FROM payments WHERE banquet_booking_id=?)",
+      [id,id]);
+    if (!result.affectedRows) return res.status(409).json({message:"Keep reservations with payment history for reconciliation."});
 
     res.status(200).json({ message: "Booking deleted successfully" });
   } catch (error) {
+    if (error.errno===1451) return res.status(409).json({message:"Reservation has linked records"});
     console.error("deleteBanquetBooking error:", error);
     res.status(500).json({ message: "Failed to delete booking" });
   }

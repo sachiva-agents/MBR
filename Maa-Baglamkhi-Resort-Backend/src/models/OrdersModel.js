@@ -10,30 +10,7 @@ class Orders {
     try {
       await conn.beginTransaction()
 
-      await conn.query(`CREATE TABLE IF NOT EXISTS \`orders\` (
-            \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  \`table_id\` INT UNSIGNED,
-  \`table_number\` VARCHAR(50) NOT NULL,
-  \`token_id\` BIGINT UNSIGNED,
-  \`waiter_id\` BIGINT UNSIGNED,
-  \`waiter_name\` VARCHAR(191),
-  \`entity_type\` ENUM(\'Table\',\'Room\',\'Token\',\'Takeaway\') DEFAULT \'Table\',
-  \`entity_ref_id\` BIGINT UNSIGNED,
-  \`status\` ENUM(\'pending\',\'confirmed\',\'preparing\',\'ready\',\'served\',\'completed\',\'cancelled\') DEFAULT \'pending\',
-  \`subtotal\` DECIMAL(12,2) DEFAULT 0,
-  \`tax_amount\` DECIMAL(12,2) DEFAULT 0,
-  \`discount_amount\` DECIMAL(12,2) DEFAULT 0,
-  \`total_amount\` DECIMAL(12,2) DEFAULT 0,
-  \`notes\` TEXT,
-  \`created_at\` TIMESTAMP,
-  \`updated_at\` TIMESTAMP,
-  PRIMARY KEY (\`id\`),
-  KEY \`idx_table\` (\`table_number\`),
-  KEY \`idx_token\` (\`token_id\`),
-  KEY \`idx_status\` (\`status\`),
-  KEY \`idx_created\` (\`created_at\`),
-  FOREIGN KEY (\`waiter_id\`) REFERENCES \`users\`(\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+      await conn.query(require("../utils/tableDefinition")("orders"))
 
       await conn.commit()
     } catch (err) {

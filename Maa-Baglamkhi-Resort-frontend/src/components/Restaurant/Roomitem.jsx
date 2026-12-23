@@ -387,6 +387,7 @@ const Roomitem = () => {
       state: {
         entityType: "Room",
         roomData: room,
+        tokenId: tokenSnapshots[roomRef]?.tokenId || null,
         bookingId: activeBooking?.bookingId || null,
         guestName: room.guest || activeBooking?.guestName || "",
         roomId: room.roomId || room.id || null,

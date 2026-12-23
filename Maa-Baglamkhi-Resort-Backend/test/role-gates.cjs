@@ -57,7 +57,7 @@ async function main(){
     // Compare browser requests against the direct middleware probes above.
     // This app has isolated handlers. No business actions are executed.
     const {chromium}=require("../../Maa-Baglamkhi-Resort-frontend/node_modules/playwright");
-    const browser=await chromium.launch();
+    const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_PATH||undefined});
     app.get("/qa-gates",(_req,res)=>res.send("<title>Role verification</title>"));
     const server=app.listen(0,"127.0.0.1");
     await new Promise(resolve=>server.once("listening",resolve));
@@ -97,7 +97,7 @@ async function main(){
       }
     }
   }
-  fs.writeFileSync("../reports/role-gates.csv",rows.map(row=>row.join(",")).join("\n")+"\n");
+  fs.writeFileSync("../reports/role-gates-isolated.csv",rows.map(row=>row.join(",")).join("\n")+"\n");
   console.log(rows.length-1,tokens.length,"anonymous pass",rows.filter(row=>row[2]===204).map(row=>row[1]));
   process.exit(0);
 }

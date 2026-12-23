@@ -87,7 +87,7 @@ const centerText = (text, maxChars = THERMAL_CHARS_PER_LINE) => {
 const divider = (char = "-", maxChars = THERMAL_CHARS_PER_LINE) => char.repeat(maxChars);
 
 const padRight = (text, width) => String(text || "").slice(0, width).padEnd(width);
-const round2 = (value) => Number((Number(value || 0)).toFixed(2));
+const round2 = require("../utils/money").round2;
 
 // ─── Receipt Builders ────────────────────────────────────────────────────────
 

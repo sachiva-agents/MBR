@@ -38,7 +38,7 @@ const formatINR = (value) => {
   return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-const round2 = (value) => Number((Number(value || 0)).toFixed(2));
+const round2 = require("../utils/money").round2;
 
 const INR = "₹";
 
@@ -228,7 +228,7 @@ exports.sendBanquetInvoiceWhatsApp = async (req, res) => {
     const eventLabel = bookingRow.event_title || bookingRow.event_type || "Banquet Event";
     const totalFormatted = formatINR(grandTotal);
 
-    const resort = await resortProfiles.invoiceProfile();
+    const resort = await resortProfiles.forPrint();
     const defaultCustomerMessage =
       `Dear ${guestName},\n\n` +
       `Thank you for choosing ${resort.name} for your event.\n\n` +

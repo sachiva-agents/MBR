@@ -1,3 +1,4 @@
+const income = require("../utils/income");
 const db = require("../config/db");
 
 const tableExists = async (tableName) => {
@@ -26,23 +27,6 @@ const columnExists = async (tableName, columnName) => {
 const getCount = async (sql, params = []) => {
   const [rows] = await db.query(sql, params);
   return Number(rows?.[0]?.count || 0);
-};
-
-const getTotal = async (sql, params = []) => {
-  const [rows] = await db.query(sql, params);
-  return Number(rows?.[0]?.total || 0);
-};
-
-const detectDateColumn = async (table, candidates) => {
-  const [rows] = await db.query(
-    "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?",
-    [table],
-  );
-  const present = new Set((Array.isArray(rows) ? rows : []).map((row) => row.column_name));
-  for (const col of candidates) {
-    if (present.has(col)) return col;
-  }
-  return null;
 };
 
 const formatDateKey = (value) => {
@@ -177,198 +161,6 @@ const isRoomOccupied = (status, roomNumber, inHouse) => {
 };
 
 
-const getTodayRevenue = async () => {
-  let total = 0;
-
-  // 1. Invoices generated today — authoritative billing (room + food + GST − discount)
-  if (await tableExists("invoices")) {
-    const dateColumn = await detectDateColumn("invoices", [
-      "created_at", "createdAt", "date", "invoice_date", "invoiceDate",
-      "generated_at", "generatedAt", "issued_at", "issuedAt", "bill_date", "billDate",
-    ]);
-    if (dateColumn) {
-      const hasTotalAmount = await columnExists("invoices", "total_amount");
-      const hasFinalTotal = await columnExists("invoices", "final_total");
-      const amountCol = hasTotalAmount ? "total_amount" : hasFinalTotal ? "final_total" : null;
-
-      if (amountCol) {
-        total += await getTotal(`
-          SELECT COALESCE(SUM(${amountCol}), 0) AS total
-          FROM invoices
-          WHERE DATE(${dateColumn}) = CURDATE()
-            AND ${amountCol} > 0
-        `);
-      }
-    }
-  }
-
-  // 2. Restaurant / shop sales today
-  const salesSource = await resolveBillSource((createdColumn) =>
-    `DATE(${createdColumn}) = CURDATE()`,
-  );
-  if (salesSource) {
-    total += await getTotal(`
-      SELECT COALESCE(SUM(${salesSource.totalColumn}), 0) AS total
-      FROM ${salesSource.tableName}
-      WHERE DATE(${salesSource.createdColumn}) = CURDATE()
-        AND ${salesSource.totalColumn} IS NOT NULL
-        AND ${salesSource.totalColumn} > 0
-    `);
-  }
-
-  // 3. Banquet bookings happening today
-  if (await tableExists("banquet_bookings") && await tableExists("banquet_halls")) {
-    const hasStartTime = await columnExists("banquet_bookings", "start_time");
-    const hasEventDate = await columnExists("banquet_bookings", "event_date");
-    const hasCreatedAt = await columnExists("banquet_bookings", "created_at");
-
-    if (hasStartTime) {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(
-          COALESCE(h.rate_per_hour, 0)
-          * GREATEST(1, CEIL(TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time) / 60))
-          + COALESCE(b.decoration_fee, 0)
-        ),
-          0
-        ) AS total
-        FROM banquet_bookings b
-        LEFT JOIN banquet_halls h ON h.id = b.hall_id
-        WHERE DATE(b.start_time) = CURDATE()
-          AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-      `);
-    } else if (hasEventDate) {
-      const hasRatePerHour = await columnExists("banquet_halls", "rate_per_hour");
-      const hasRatePerHourCamel = await columnExists("banquet_halls", "ratePerHour");
-      const rateCol = hasRatePerHour ? "rate_per_hour" : hasRatePerHourCamel ? "ratePerHour" : null;
-
-      if (rateCol) {
-        total += await getTotal(`
-          SELECT COALESCE(SUM(
-            COALESCE(h.${rateCol}, 0)
-            * GREATEST(1, COALESCE(b.duration_hours, 1))
-            + COALESCE(b.decoration_fee, 0)
-          ),
-            0
-          ) AS total
-          FROM banquet_bookings b
-          LEFT JOIN banquet_halls h ON h.id = b.hall_id
-          WHERE DATE(b.event_date) = CURDATE()
-            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-        `);
-      } else {
-        total += await getTotal(`
-          SELECT COALESCE(SUM(COALESCE(b.decoration_fee, 0)), 0) AS total
-          FROM banquet_bookings b
-          WHERE DATE(b.event_date) = CURDATE()
-            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-        `);
-      }
-    } else if (hasCreatedAt) {
-      const hasRatePerHour = await columnExists("banquet_halls", "rate_per_hour");
-      const hasRatePerHourCamel = await columnExists("banquet_halls", "ratePerHour");
-      const rateCol = hasRatePerHour ? "rate_per_hour" : hasRatePerHourCamel ? "ratePerHour" : null;
-
-      if (rateCol) {
-        total += await getTotal(`
-          SELECT COALESCE(SUM(
-            COALESCE(h.${rateCol}, 0)
-            * GREATEST(1, COALESCE(b.duration_hours, 1))
-            + COALESCE(b.decoration_fee, 0)
-          ),
-            0
-          ) AS total
-          FROM banquet_bookings b
-          LEFT JOIN banquet_halls h ON h.id = b.hall_id
-          WHERE DATE(b.created_at) = CURDATE()
-            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-        `);
-      } else {
-        total += await getTotal(`
-          SELECT COALESCE(SUM(COALESCE(b.decoration_fee, 0)), 0) AS total
-          FROM banquet_bookings b
-          WHERE DATE(b.created_at) = CURDATE()
-            AND LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-        `);
-      }
-    }
-  }
-
-  // 4. Hotel bookings with check-in today (room revenue for today). The
-  // booking row carries check_in; guest_profiles is an identity table with no
-  // booking dates, so a direct join is not an option.
-  if (await tableExists("bookings") && await tableExists("room_tariff")) {
-    if (await columnExists("bookings", "check_in")) {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(rt.total), 0) AS total
-        FROM bookings g
-        INNER JOIN room_tariff rt ON rt.booking_id = g.id
-        WHERE DATE(g.check_in) = CURDATE()
-          AND LOWER(IFNULL(g.status, 'confirmed')) <> 'cancelled'
-          AND rt.total IS NOT NULL AND rt.total > 0
-      `);
-    } else if (await columnExists("bookings", "check_in_date")) {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(rt.total), 0) AS total
-        FROM bookings g
-        INNER JOIN room_tariff rt ON rt.booking_id = g.id
-        WHERE DATE(g.check_in_date) = CURDATE()
-          AND LOWER(IFNULL(g.status, 'confirmed')) <> 'cancelled'
-          AND rt.total IS NOT NULL AND rt.total > 0
-      `);
-    }
-  }
-
-  // 5. Accounts income entries posted today, including manual income records.
-  if (await tableExists("accounts_transactions")) {
-    total += await getTotal(`
-      SELECT COALESCE(SUM(amount), 0) AS total
-      FROM accounts_transactions
-      WHERE DATE(date) = CURDATE()
-        AND type = 'Income'
-        AND is_deleted = 0
-        AND amount > 0
-    `);
-  }
-
-  // 6. Payment history incomes today that are not already covered by paid invoices.
-  if (await tableExists("payment_history")) {
-    const hasInvoiceTable = await tableExists("invoices");
-    const hasInvoiceBookingId = hasInvoiceTable && (await columnExists("invoices", "booking_id"));
-    const hasPaymentStatus = hasInvoiceTable && (await columnExists("invoices", "payment_status"));
-    const hasStatus = hasInvoiceTable && (await columnExists("invoices", "status"));
-
-    if (hasInvoiceTable && hasInvoiceBookingId) {
-      const paidStatusExpr = hasPaymentStatus && hasStatus
-        ? "LOWER(COALESCE(i.payment_status, i.status, 'pending'))"
-        : hasPaymentStatus
-          ? "LOWER(COALESCE(i.payment_status, 'pending'))"
-          : hasStatus
-            ? "LOWER(COALESCE(i.status, 'pending'))"
-            : "'pending'";
-
-      total += await getTotal(`
-        SELECT COALESCE(SUM(COALESCE(ph.amount, 0)), 0) AS total
-        FROM payment_history ph
-        LEFT JOIN invoices i
-          ON i.booking_id = ph.booking_id
-          AND ${paidStatusExpr} = 'paid'
-        WHERE DATE(ph.created_at) = CURDATE()
-          AND COALESCE(ph.amount, 0) > 0
-          AND i.id IS NULL
-      `);
-    } else {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(COALESCE(ph.amount, 0)), 0) AS total
-        FROM payment_history ph
-        WHERE DATE(ph.created_at) = CURDATE()
-          AND COALESCE(ph.amount, 0) > 0
-      `);
-    }
-  }
-
-  return total;
-};
-
 const getGuestStayRows = async () => {
   if (await tableExists("bookings")) {
     const hasBookingCode = await columnExists("bookings", "booking_code");
@@ -477,115 +269,18 @@ const getArrivalMetrics = async () => {
   };
 };
 
-const getTotalRevenueGenerated = async () => {
-  let total = 0;
-
-  // 1. Invoices — authoritative billing totals (room + food + GST − discount)
-  if (await tableExists("invoices")) {
-    const hasTotalAmount = await columnExists("invoices", "total_amount");
-    const hasFinalTotal = await columnExists("invoices", "final_total");
-    if (hasTotalAmount) {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(total_amount), 0) AS total
-        FROM invoices
-        WHERE total_amount > 0
-      `);
-    } else if (hasFinalTotal) {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(final_total), 0) AS total
-        FROM invoices
-        WHERE final_total > 0
-      `);
-    }
-  }
-
-  // 2. Hotel bookings via guest_profiles + room_tariff (only bookings NOT already
-  //    covered by an invoice to avoid double-counting)
-  if (await tableExists("guest_profiles") && await tableExists("room_tariff")) {
-    const hasInvoices = await tableExists("invoices");
-    let excludeClause = "";
-    let params = [];
-
-    if (hasInvoices) {
-      const [invoiceBookingRows] = await db.query(
-      "SELECT DISTINCT booking_id FROM invoices WHERE booking_id IS NOT NULL AND booking_id > 0",
-    );
-      const invoiceIds = invoiceBookingRows
-        .map((r) => Number(r.booking_id))
-        .filter(Boolean);
-      if (invoiceIds.length > 0) {
-        const placeholders = invoiceIds.map(() => "?").join(",");
-        excludeClause = `AND gp.id NOT IN (${placeholders})`;
-        params = invoiceIds;
-      }
-    }
-
-    total += await getTotal(
-      `
-      SELECT COALESCE(SUM(rt.total), 0) AS total
-      FROM guest_profiles gp
-      INNER JOIN room_tariff rt ON rt.booking_id = gp.id
-      WHERE rt.total IS NOT NULL AND rt.total > 0
-      ${excludeClause}
-    `,
-      params,
-    );
-  }
-
-  // 3. Restaurant bills
-  const salesSource = await resolveBillSource(() => "1 = 1");
-  if (salesSource) {
-    total += await getTotal(`
-      SELECT COALESCE(SUM(${salesSource.totalColumn}), 0) AS total
-      FROM ${salesSource.tableName}
-      WHERE ${salesSource.totalColumn} IS NOT NULL AND ${salesSource.totalColumn} > 0
-    `);
-  }
-
-  // 4. Banquet bookings — rate × hours + decoration fee
-  if (await tableExists("banquet_bookings") && await tableExists("banquet_halls")) {
-    const hasRatePerHour = await columnExists("banquet_halls", "rate_per_hour");
-    const hasRatePerHourCamel = await columnExists("banquet_halls", "ratePerHour");
-    if (hasRatePerHour || hasRatePerHourCamel) {
-      const rateCol = hasRatePerHour ? "rate_per_hour" : "ratePerHour";
-      total += await getTotal(`
-        SELECT COALESCE(SUM(
-          COALESCE(h.${rateCol}, 0)
-          * GREATEST(1, CEIL(TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time) / 60))
-          + COALESCE(b.decoration_fee, 0)
-        ),
-          0
-        ) AS total
-        FROM banquet_bookings b
-        LEFT JOIN banquet_halls h ON h.id = b.hall_id
-        WHERE LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-      `);
-    } else {
-      total += await getTotal(`
-        SELECT COALESCE(SUM(COALESCE(b.decoration_fee, 0)), 0) AS total
-        FROM banquet_bookings b
-        WHERE LOWER(IFNULL(b.status, 'confirmed')) <> 'cancelled'
-      `);
-    }
-  }
-
-  return total;
-};
-
 exports.getMetrics = async (_req, res) => {
   try {
     const [
       totalRooms,
       occupiedRooms,
-      todayRevenue,
-      totalRevenueGenerated,
+      {today:todayRevenue,lifetime:totalRevenueGenerated},
       arrivalMetrics,
     ] =
       await Promise.all([
         getTotalRooms(),
         getOccupiedRooms(),
-        getTodayRevenue(),
-        getTotalRevenueGenerated(),
+        income.dashboard(),
         getArrivalMetrics(),
       ]);
 
@@ -621,46 +316,10 @@ const getMonthlyRevenueChart = async () => {
 
   const monthMap = new Map(months.map((item) => [item.key, item]));
 
-  // v4: guest_profiles is an identity table with no check_in column. Booking
-  // dates and status live on bookings.
-  if (await tableExists("bookings")) {
-    const [hotelRows] = await db.query(`
-      SELECT
-        DATE_FORMAT(b.check_in, '%Y-%m') AS monthKey,
-        COALESCE(SUM(rt.total), 0) AS total
-      FROM bookings b
-      LEFT JOIN room_tariff rt ON rt.booking_id = b.id
-      WHERE b.check_in >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
-        AND LOWER(COALESCE(b.status, 'confirmed')) NOT IN ('cancelled')
-      GROUP BY DATE_FORMAT(b.check_in, '%Y-%m')
-    `);
-
-    hotelRows.forEach((row) => {
-      const target = monthMap.get(String(row.monthKey || ""));
-      if (target) target.Online = Number(row.total || 0);
-    });
+  for (const row of await income.monthly()) {
+    const month=monthMap.get(row.monthKey);
+    if (month) month[Number(row.digital) ? "Online" : "Offline"]=Number(row.total);
   }
-
-  const salesSource = await resolveBillSource(
-    (createdColumn) =>
-      `${createdColumn} >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)`,
-  );
-  if (salesSource) {
-    const [restaurantRows] = await db.query(`
-      SELECT
-        DATE_FORMAT(${salesSource.createdColumn}, '%Y-%m') AS monthKey,
-        COALESCE(SUM(${salesSource.totalColumn}), 0) AS total
-      FROM ${salesSource.tableName}
-      WHERE ${salesSource.createdColumn} >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
-      GROUP BY DATE_FORMAT(${salesSource.createdColumn}, '%Y-%m')
-    `);
-
-    restaurantRows.forEach((row) => {
-      const target = monthMap.get(String(row.monthKey || ""));
-      if (target) target.Offline = Number(row.total || 0);
-    });
-  }
-
   return months;
 };
 

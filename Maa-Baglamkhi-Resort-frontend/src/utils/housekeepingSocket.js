@@ -75,6 +75,7 @@ export const getHousekeepingSocket = async () => {
       if (!ioFactory) return null;
       socketInstance = ioFactory(getSocketServerURL(), {
         path: "/socket.io",
+        auth: callback => callback({token: localStorage.getItem("token")}),
         transports: ["websocket", "polling"],
         withCredentials: false,
         forceNew: true,

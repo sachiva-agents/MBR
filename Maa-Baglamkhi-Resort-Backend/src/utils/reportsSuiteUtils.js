@@ -5,8 +5,7 @@
 
 const db = require("../config/db");
 
-const round2 = (value) =>
-  Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+const round2 = require("../utils/money").round2;
 
 const safeArray = (rows) => (Array.isArray(rows) ? rows : []);
 

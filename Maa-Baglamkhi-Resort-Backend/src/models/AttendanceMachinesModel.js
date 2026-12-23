@@ -1,5 +1,13 @@
 const { pool, getConnection } = require('../utils/poolPromise')
 
+async function hashPassword(value) {
+  const text=String(value ?? "").trim()
+  if (!text || text==="00000000" || Buffer.byteLength(text)>72) {
+    throw Object.assign(new Error("Enter a non-default device password up to 72 bytes"),{statusCode:400})
+  }
+  return require("bcryptjs").hash(text,12)
+}
+
 class AttendanceMachines {
   constructor() {
     this.pool = pool
@@ -17,7 +25,7 @@ class AttendanceMachines {
         \`port\` SMALLINT UNSIGNED NOT NULL DEFAULT 4380,
         \`machine_ip\` VARCHAR(45) NOT NULL,
         \`machine_port\` SMALLINT UNSIGNED NOT NULL DEFAULT 4380,
-        \`machine_password\` VARCHAR(16) NOT NULL DEFAULT '00000000',
+        \`machine_password\` VARCHAR(100) NOT NULL,
         \`status\` ENUM('active','inactive') NOT NULL DEFAULT 'active',
         \`day_shift_start\` TIME NOT NULL DEFAULT '09:00:00',
         \`day_shift_end\` TIME NOT NULL DEFAULT '18:30:00',
@@ -94,7 +102,7 @@ class AttendanceMachines {
         Number(data.port || 4380),
         data.machineIp || data.machine_ip || data.ip,
         Number(data.machinePort || data.machine_port || 4380),
-        String(data.machinePassword || data.machine_password || '00000000'),
+        await hashPassword(data.machinePassword ?? data.machine_password),
         data.status === 'inactive' ? 'inactive' : 'active',
         data.dayShiftStart || data.day_shift_start || '09:00:00',
         data.dayShiftEnd || data.day_shift_end || '18:30:00',
@@ -120,7 +128,7 @@ class AttendanceMachines {
         Number(data.port ?? machine.port),
         data.machineIp || data.machine_ip || machine.machine_ip,
         Number(data.machinePort || data.machine_port || machine.machine_port),
-        String(data.machinePassword || data.machine_password || machine.machine_password),
+        (data.machinePassword || data.machine_password) ? await hashPassword(data.machinePassword || data.machine_password) : machine.machine_password,
         data.status === 'inactive' ? 'inactive' : 'active',
         data.dayShiftStart || data.day_shift_start || machine.day_shift_start,
         data.dayShiftEnd || data.day_shift_end || machine.day_shift_end,

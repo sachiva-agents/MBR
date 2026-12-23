@@ -162,61 +162,56 @@ exports.getItems = async (req, res) => {
   }
 };
 
-exports.updateItem = async (req, res) => {
-  const actor = getRequestActor(req);
+const atomicWrite = require("../utils/atomicWrite");
 
-  try {
-    const [rows] = await db.query(
-      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_id, t.waiter_name, t.status AS token_status FROM token_items ti INNER JOIN tokens t ON t.id = ti.token_id WHERE ti.id = ? LIMIT 1`,
-      [req.body?.id]
-    );
-    const row = rows[0] || null;
-    if (!row) {
-      return res.status(404).json({ message: "Token item not found" });
+function changeItem(remove) {
+  return atomicWrite(async (req, res, {query, afterCommit}) => {
+    const id = remove ? req.params.id : req.body.id;
+    const [row] = await query(
+      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_id, t.waiter_name,
+       t.status AS token_status, t.created_at AS opened FROM token_items ti
+       JOIN tokens t ON t.id=ti.token_id WHERE ti.id=? FOR UPDATE`, [id]);
+    if (!row) return res.status(404).json({message:"Token item not found"});
+    if (denyIfNotOwnedByServer(row, getRequestActor(req), "You can edit only your own items", res)) return;
+    if (row.token_status !== TOKEN_OPEN_STATUS) return res.status(409).json({message:"Token is settled"});
+    const qty = Number(req.body?.qty);
+    const rate = Number(req.body?.rate ?? row.rate);
+    if (!remove && (!Number.isSafeInteger(qty) || qty < 1 || !Number.isFinite(rate) || rate < 0))
+      return res.status(400).json({message:"Invalid quantity or price"});
+    const bills = await query("SELECT id FROM bills WHERE token_id=? LIMIT 1 FOR UPDATE",[row.token_id]);
+    if (bills.length) return res.status(409).json({message:"Reopen the bill before changing items"});
+    const tickets = await query(
+      "SELECT id,items,status FROM kitchen_orders WHERE table_number=? AND created_at>=? FOR UPDATE",
+      [row.table_number,row.opened]);
+    for (const ticket of tickets) {
+      const lines = Array.isArray(ticket.items) ? ticket.items : JSON.parse(ticket.items || "[]");
+      const index = lines.findIndex(i => Number(i.tokenId) === Number(row.token_id) && Number(i.tokenItemId) === Number(row.id));
+      if (index < 0) continue;
+      if (ticket.status !== "Pending") return res.status(409).json({message:"Kitchen has already processed this item"});
+      const line = lines[index];
+      if (line.orderItemId) {
+        const [item] = await query(`SELECT oi.id,oi.order_id FROM order_items oi JOIN orders o ON o.id=oi.order_id
+          WHERE oi.id=? AND o.token_id=? AND o.status='pending' FOR UPDATE`,[line.orderItemId,row.token_id]);
+        if (!item) return res.status(409).json({message:"Order changed. Refresh before editing"});
+        if (remove) await query("DELETE FROM order_items WHERE id=?",[item.id]);
+        else await query("UPDATE order_items SET quantity=?,unit_price=?,total=ROUND(?*?,2) WHERE id=?",[qty,rate,qty,rate,item.id]);
+        await query(`UPDATE orders SET subtotal=COALESCE((SELECT SUM(total) FROM order_items WHERE order_id=?),0),
+          total_amount=subtotal+COALESCE(tax_amount,0) WHERE id=?`,[item.order_id,item.order_id]);
+      }
+      if (remove) lines.splice(index,1);
+      else Object.assign(line,{quantity:qty,price:rate});
+      const status = lines.length ? ticket.status : "Cancelled";
+      await query("UPDATE kitchen_orders SET items=?,status=? WHERE id=?",[JSON.stringify(lines),status,ticket.id]);
+      afterCommit(()=>global.io?.emit("kitchen-order-updated",{id:ticket.id,items:lines,status}));
     }
-    if (denyIfNotOwnedByServer(row, actor, "You can update only your own token items", res)) return;
+    if (remove) await query("DELETE FROM token_items WHERE id=?",[id]);
+    else await query("UPDATE token_items SET qty=?,rate=? WHERE id=?",[qty,rate,id]);
+    res.json({message:remove ? "Item deleted" : "Item updated"});
+  });
+}
 
-    // M-F06 (HAG-30): a settled token's revenue is already (or will be)
-    // journaled to accounts at close; mutating the settled item rows would
-    // silently move money. Block updates on non-open tokens.
-    if (String(row.token_status || "").toLowerCase() !== TOKEN_OPEN_STATUS) {
-      return res.status(409).json({ message: "Token is settled — items can no longer be updated" });
-    }
-
-    await db.query(`UPDATE token_items SET qty = ?, rate = ? WHERE id = ?`, [req.body?.qty, req.body?.rate, req.body?.id]);
-    res.json({ message: "Item updated" });
-  } catch (err) {
-    res.status(500).json(err);
-  }
-};
-
-exports.deleteItem = async (req, res) => {
-  const actor = getRequestActor(req);
-  const id = req.params.id;
-
-  try {
-    const [rows] = await db.query(
-      `SELECT ti.*, t.id AS token_row_id, t.table_number, t.waiter_id, t.waiter_name, t.status AS token_status FROM token_items ti INNER JOIN tokens t ON t.id = ti.token_id WHERE ti.id = ? LIMIT 1`,
-      [id]
-    );
-    const row = rows[0] || null;
-    if (!row) {
-      return res.status(404).json({ message: "Token item not found" });
-    }
-    if (denyIfNotOwnedByServer(row, actor, "You can delete only your own token items", res)) return;
-
-    // M-F06 (HAG-30): settled token revenue is journaled to accounts at close;
-    // deleting an item row after that would remove money with no reversal.
-    if (String(row.token_status || "").toLowerCase() !== TOKEN_OPEN_STATUS) {
-      return res.status(409).json({ message: "Token is settled — items can no longer be deleted" });
-    }
-
-    await db.query(`DELETE FROM token_items WHERE id = ?`, [id]);
-    res.json({ message: "Item deleted" });
-  } catch (err) {
-    res.status(500).json(err);
-  }
-};
+exports.updateItem = changeItem(false);
+exports.deleteItem = changeItem(true);
 
 exports.closeTokenByTable = async (req, res) => {
   const actor = getRequestActor(req);

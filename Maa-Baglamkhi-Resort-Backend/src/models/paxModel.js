@@ -14,7 +14,7 @@ const ensureSchema = async () => {
       adults INT NOT NULL DEFAULT 1,
       children INT NOT NULL DEFAULT 0,
       meal_plan VARCHAR(100) DEFAULT NULL
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 };
 

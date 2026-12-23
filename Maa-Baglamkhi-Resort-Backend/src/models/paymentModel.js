@@ -41,7 +41,7 @@ const ensureSchema = async () => {
         total DECIMAL(10,2) NOT NULL DEFAULT 0,
         paymentMethod VARCHAR(50) DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   } catch (error) {
     if (Number(error.errno) === 1813 || String(error.message || "").includes("Tablespace")) {

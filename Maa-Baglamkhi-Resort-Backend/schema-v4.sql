@@ -627,6 +627,7 @@ CREATE TABLE IF NOT EXISTS `bills` (
   KEY `idx_table` (`table_number`),
   KEY `idx_status` (`payment_status`),
   KEY `idx_created` (`created_at`),
+  KEY `idx_bills_token_entity` (`token_id`, `entity_type`),
   KEY `idx_booking` (`room_booking_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -805,6 +806,8 @@ CREATE TABLE IF NOT EXISTS `payment_methods` (
   `code` VARCHAR(30) NOT NULL UNIQUE,
   `is_active` TINYINT(1) DEFAULT 1,
   `icon` VARCHAR(100),
+  department VARCHAR(100), provider_name VARCHAR(255), upi_id VARCHAR(255),
+  account_holder_name VARCHAR(255), bank_name VARCHAR(255), qr_image_url LONGTEXT, notes TEXT,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -829,6 +832,9 @@ CREATE TABLE IF NOT EXISTS `payments` (
   KEY `idx_booking` (`booking_id`),
   KEY `idx_bill` (`bill_id`),
   KEY `idx_invoice` (`invoice_id`),
+  KEY `idx_payments_reference_no` (`reference_no`),
+  KEY `idx_payments_booking_type` (`booking_id`, `payment_type`),
+  KEY `idx_payments_banquet` (`banquet_booking_id`),
   KEY `idx_method` (`payment_method_id`),
   KEY `idx_status` (`status`),
   KEY `idx_created` (`created_at`)
@@ -1563,4 +1569,32 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliation_matches` (
   PRIMARY KEY (`id`),
   KEY `idx_reco_match_source` (`source_type`, `source_id`),
   KEY `idx_reco_match_bank` (`bank_ledger_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `token_items` (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      token_id BIGINT UNSIGNED NOT NULL,
+      item_name VARCHAR(191) NOT NULL,
+      qty INT NOT NULL DEFAULT 1,
+      rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY idx_token_id (token_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `restaurant_split_bills` (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      bill_id BIGINT UNSIGNED DEFAULT NULL,
+      table_number VARCHAR(50) NOT NULL,
+      entity_type VARCHAR(30) DEFAULT 'Table',
+      split_label VARCHAR(80) NOT NULL,
+      split_no INT NOT NULL,
+      split_count INT NOT NULL,
+      subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
+      gst DECIMAL(10,2) NOT NULL DEFAULT 0,
+      total DECIMAL(10,2) NOT NULL DEFAULT 0,
+      payment_method VARCHAR(50) DEFAULT NULL,
+      items_json LONGTEXT DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

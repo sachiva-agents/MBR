@@ -58,13 +58,11 @@ const io = new Server(server, {
   cors: corsOptions,
 });
 
-global.io = io;
+global.io = require("./middleware/socketAccess").install(io);
 
 app.disable("etag");
 
-io.on("connection", () => {
-  console.log("User connected");
-});
+
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -79,6 +77,13 @@ app.use(
   }),
 );
 app.use(cors(corsOptions));
+app.use("/api", require("express-rate-limit")({
+  windowMs: 60000,
+  limit: Math.max(1,Number(process.env.API_RATE_LIMIT_PER_MINUTE)||1200),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many requests. Please retry shortly." },
+}));
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));

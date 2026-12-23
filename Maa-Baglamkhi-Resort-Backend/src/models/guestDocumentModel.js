@@ -39,7 +39,7 @@ const ensureSchema = async () => {
       notes TEXT DEFAULT NULL,
       uploaded_by VARCHAR(255) DEFAULT NULL,
       uploaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await ensureColumn("booking_id", "INT NOT NULL AFTER id");

@@ -83,7 +83,19 @@ exports.createOrder = async (req, res) => {
       return res.status(403).json({ message: "This table is assigned to another waiter" });
     }
     const createdWaiter = isTableOrderActor(actor) ? actor.name || waiter || "Waiter" : waiter || "Waiter";
-    const ticket = await exports.insertKitchenTicket(db,req.body,createdWaiter);
+    const conn = await db.getConnection();
+    let ticket;
+    try {
+      await conn.beginTransaction();
+      const lines = items.map(({orderItemId,...line})=>line);
+      ticket = await exports.insertKitchenTicket(conn,{...req.body,items:lines},createdWaiter);
+      await conn.commit();
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
+    }
     await exports.publishKitchenTicket(ticket);
     const {result,kot,prepMinutes,expectedAt}=ticket;
     res.json({
@@ -298,14 +310,13 @@ exports.removeOrder = async (req, res) => {
   }
 };
 
-exports.insertKitchenTicket = async (conn,{table,items,prepTimeMinutes,entityType,kotNo},createdWaiter) => {
+exports.insertKitchenTicket = async (conn,{table,items,prepTimeMinutes,entityType},createdWaiter) => {
   const itemsJson   = JSON.stringify(Array.isArray(items) ? items : []);
   const prepMinutes = normalizePrepTime(prepTimeMinutes);
   const expectedAt  = formatMySqlDateTime(new Date(Date.now() + prepMinutes * 60000));
   // KOT numbers are sequential (KOT-0001, KOT-0002, ...) driven by the
   // kitchen order's own id, so after a data reset the first KOT is KOT-0001.
-  // A client-supplied kotNo (re-print / manual) still wins when provided.
-  let kot = kotNo || null;
+  let kot = null;
 
     const [result] = await conn.query(
       `INSERT INTO kitchen_orders
@@ -313,13 +324,14 @@ exports.insertKitchenTicket = async (conn,{table,items,prepTimeMinutes,entityTyp
         VALUES (?, ?, ?, 'Pending', 'Active', ?, ?, ?, ?)`,
       [createdWaiter, String(table || ""), itemsJson, kot, entityType || "Table", prepMinutes, expectedAt]
     );
-    // Sequential KOT from the row's own id: a brand-new order (no client
-    // kotNo) becomes KOT-0001, then KOT-0002, ... After a data reset the
-    // counter starts at 1. Backfill because the insert ran with a NULL KOT.
-    if (!kot) {
-      kot = `KOT-${String(result.insertId).padStart(4, "0")}`;
-      await conn.query("UPDATE kitchen_orders SET kot_no = ? WHERE id = ?", [kot, result.insertId]);
+    const base = "KOT-" + String(result.insertId).padStart(4,"0");
+    kot = base;
+    for (let suffix = 2; ; suffix++) {
+      const [existing] = await conn.query("SELECT id FROM kitchen_orders WHERE kot_no=? LIMIT 1",[kot]);
+      if (!existing.length) break;
+      kot = base + "-" + suffix;
     }
+    await conn.query("UPDATE kitchen_orders SET kot_no=? WHERE id=?", [kot,result.insertId]);
   return {table,items,entityType,prepMinutes,expectedAt,kot,result,createdWaiter};
 };
 

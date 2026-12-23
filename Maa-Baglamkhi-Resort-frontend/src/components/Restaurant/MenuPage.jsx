@@ -106,7 +106,6 @@ const MenuPage = () => {
   const chooseWaiter = tableOrder && !actor.isWaiter && !visitId;
   const roster = useWaiters(chooseWaiter);
   const [waiterId,setWaiterId] = useState("");
-  const waiterName = actor?.name || (entityType === "Room" ? "Room Service" : "Waiter");
 
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [qty, setQty] = useState({});
@@ -371,51 +370,15 @@ const MenuPage = () => {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      if (tableOrder) {
+      if (tableOrder || entityType === "Room") {
         await API.post("/token/table-order",{
+          entityType,bookingId:location.state?.bookingId || null,
           tableNumber:String(table),tokenId:visitId || null,waiterId:waiterId || null,prepTimeMinutes,
           items:order.map(item=>({name:item.name,quantity:Number(item.qty),price:Number(item.rate)})),
         });
+        localStorage.setItem("entityType:"+table,entityType);
       } else {
-        try {
-          let tokenId = null;
-          try {
-            const tokenRes = await API.get(`/token/table/${table}`);
-            tokenId = tokenRes.data?.id || null;
-          } catch (error) {
-            if (actor.isWaiter || actor.isReceptionist) throw error;
-            tokenId = null;
-          }
-          if (!tokenId) {
-            const createRes = await API.post("/token/create", { tableNumber: String(table), waiter: waiterName });
-            tokenId = createRes.data?.tokenId;
-          }
-          if (tokenId) {
-            await Promise.all(
-              order.map((item) => API.post("/token/item", { tokenId, name: item.name, qty: item.qty, rate: item.rate })),
-            );
-          }
-        } catch (tokenErr) {
-          if (actor.isWaiter || actor.isReceptionist) throw tokenErr;
-          console.warn("[MenuPage] Token save skipped:", tokenErr.message);
-        }
-        await restaurantService.createOrder(
-          table,
-          order.map(({ name, qty: quantity, rate: price }) => ({ name, quantity, price })),
-        );
-        localStorage.setItem(`entityType:${table}`, entityType);
-
-        console.log("[MenuPage] Creating kitchen order...");
-        const kitchenResult = await restaurantService.createKitchenOrder({
-          table,
-          waiter: waiterName,
-          entityType,
-          referenceType: entityType === "Room" ? "room" : "table",
-          bookingId: entityType === "Room" ? (location.state?.bookingId || 0) : (location.state?.bookingId || 0),
-          prepTimeMinutes,
-          items: order.map(({ name, qty: quantity, rate: price }) => ({ name, quantity, price })),
-        });
-        console.log("[MenuPage] Kitchen order created:", kitchenResult);
+        throw new Error("Choose an active table or checked-in room to submit the order.");
       }
 
       // Backend (ThermalPrintService) silently prints the KOT on the kitchen

@@ -53,14 +53,14 @@ const THEME = {
 
 const profiles = require("../models/ResortProfilesModel");
 
-const INR = "₹";
+const INR = "Rs.";
 
 const formatINR = (value) => {
   const num = Number(value || 0);
   return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-const round2 = (value) => Number((Number(value || 0)).toFixed(2));
+const round2 = require("../utils/money").round2;
 
 // ─── Layout helpers ───────────────────────────────────────────────────────────
 const PAGE = { width: 595.28, height: 841.89, margin: 36 };
@@ -79,7 +79,7 @@ const gradientFill = (doc, x, y, w, h, colorTop, colorBottom) => {
     const g = Math.round(hexToRgb(colorTop)[1] * (1 - t) + hexToRgb(colorBottom)[1] * t);
     const b = Math.round(hexToRgb(colorTop)[2] * (1 - t) + hexToRgb(colorBottom)[2] * t);
     doc.save();
-    doc.rect(x, y + (h * i) / steps, w, h / steps + 0.5).fillColor(`rgb(${r},${g},${b})`).fill();
+    doc.rect(x, y + (h * i) / steps, w, h / steps + 0.5).fillColor([r,g,b]).fill();
     doc.restore();
   }
 };
@@ -141,7 +141,7 @@ const generateRestaurantInvoicePdf = async (bill) => {
   const gstPercent = subtotal > 0 ? round2((gst / subtotal) * 100) : 2.5;
   const discount = round2(bill.discountAmount || bill.discount || 0);
   const serviceCharge = round2(bill.serviceCharge || 0);
-  const grandTotal = round2(subtotal + gst + serviceCharge - discount);
+  const grandTotal = round2(bill.total ?? (subtotal + gst + serviceCharge - discount));
   const items = groupBillItems(bill.items);
   const isPaid = String(paymentStatus).toLowerCase() === "paid";
   const isPosted = String(paymentStatus).toLowerCase() === "posted to room";
@@ -376,7 +376,7 @@ const generateRestaurantInvoicePdf = async (bill) => {
     doc.font("Helvetica-Bold")
       .fontSize(22)
       .fillColor(THEME.primary)
-      .text(String(items.length), CONTENT.x, cursorY + 18);
+      .text(String(items.reduce((sum,line)=>sum+Number(line.qty ?? line.quantity ?? 1),0)), CONTENT.x, cursorY + 18);
 
     const totalsStartY = cursorY;
 
@@ -384,7 +384,7 @@ const generateRestaurantInvoicePdf = async (bill) => {
       { label: "Subtotal", value: subtotal, bold: false },
       { label: `SGST (${gstPercent / 2}%)`, value: sgst, bold: false },
       { label: `CGST (${gstPercent / 2}%)`, value: cgst, bold: false },
-      { label: "Ser.Charges @5.00%", value: serviceCharge, bold: false, hidden: serviceCharge === 0 },
+      { label: "Service charge", value: serviceCharge, bold: false, hidden: serviceCharge === 0 },
       { label: "Discount", value: -discount, bold: false, muted: discount > 0 },
     ];
 

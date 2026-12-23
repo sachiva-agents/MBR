@@ -1417,13 +1417,12 @@ const InvoiceModal = ({
     booking?.payment_mode ||
     "UPI";
   // Whoever is logged in generated this invoice — same source the rest of
-  // the app uses for "currentUser" (localStorage "name"/"username").
+  // the app uses for "currentUser" (localStorage "name").
   const generatedBy =
     invoice?.generatedBy ||
     booking?.generated_by ||
     booking?.staff_name ||
     localStorage.getItem("name") ||
-    localStorage.getItem("username") ||
     "";
   const paymentNoteText = "Thanks Pl Visit Again!!!";
 
@@ -4269,12 +4268,11 @@ const BookingFlow = () => {
     const paymentMode =
       d.payment_mode || d.paymentMode || b.payment_mode || "UPI";
     // Whoever is logged in generated this invoice — same source the rest of
-    // the app uses for the current user (localStorage "name"/"username").
+    // the app uses for the current user (localStorage "name").
     const generatedBy =
       b.generated_by ||
       b.staff_name ||
       localStorage.getItem("name") ||
-      localStorage.getItem("username") ||
       "";
 
     // Build per-day line items (one row per night of stay), exactly like

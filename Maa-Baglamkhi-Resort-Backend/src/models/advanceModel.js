@@ -23,7 +23,7 @@ const ensureSchema = async () => {
       transaction_details TEXT NULL,
       remarks TEXT NULL,
       refund_amount DECIMAL(10,2) NOT NULL DEFAULT 0
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   const columns = await runQuery("SHOW COLUMNS FROM advance_payment LIKE 'discount_amount'");

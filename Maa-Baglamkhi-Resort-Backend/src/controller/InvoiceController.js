@@ -1,11 +1,12 @@
+const withInvoice = require("../utils/withInvoice");
 const db = require("../config/db");
 // The money contract is shared with the folio. Everything downstream of the
 // bucket sums — net, refunds subtracting, the advance being included — is
 // computed here so the generated invoice and the folio page cannot diverge.
 const {
+  bucketForType, readFolioRowsForBooking,
   readRoomTax,
   sumFolioEntries,
-  readRoomRent,
   getAdvancePaid,
   computeNetAmount,
 } = require("../utils/folioTotals");
@@ -92,7 +93,7 @@ const ensureInvoiceSchema = async () => {
       UNIQUE KEY uniq_invoice_no (invoice_no),
       KEY idx_booking (booking_id),
       KEY idx_status (payment_status)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   const v4Columns = [
@@ -201,7 +202,7 @@ const lineTypeFromItem = (item) => {
   return "other";
 };
 
-const insertInvoiceLines = async (invoiceId, items) => {
+const insertInvoiceLines = async (invoiceId, items, conn = db) => {
   const list = Array.isArray(items) ? items : [];
   if (!invoiceId || !list.length) return;
 
@@ -232,7 +233,7 @@ const insertInvoiceLines = async (invoiceId, items) => {
   });
 
   const placeholders = values.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
-  await db.query(
+  await conn.query(
     `INSERT INTO invoice_lines
        (invoice_id, line_type, description, reference_id, reference_type,
         quantity, unit_price, amount, tax_percent, tax_amount)
@@ -489,6 +490,7 @@ exports.generateCustomerInvoice = async (req, res) => {
         b.status AS bookingStatus,
         b.total_amount AS bookingTotal,
         b.advance_amount AS advanceAmount,
+        b.discount_amount AS bookingDiscount,
         b.balance_amount AS balanceAmount,
         COALESCE(
           (SELECT TRIM(CONCAT_WS(' ', bg.first_name, bg.last_name))
@@ -521,16 +523,6 @@ exports.generateCustomerInvoice = async (req, res) => {
       return res.json({});
     }
 
-    const nights = (() => {
-      if (booking.checkIn && booking.checkOut) {
-        const d1 = new Date(booking.checkIn);
-        const d2 = new Date(booking.checkOut);
-        const diff = Math.round((d2 - d1) / 86400000);
-        return diff > 0 ? diff : 1;
-      }
-      return 1;
-    })();
-
     // Room items (v4: booking_rooms + rooms + room_categories)
     const [roomRows] = await db.query(
       `SELECT
@@ -538,7 +530,7 @@ exports.generateCustomerInvoice = async (req, res) => {
          COALESCE(c.name, 'Room Charge') AS roomType,
          COALESCE(NULLIF(br.nights, 0), 1) AS nights,
          COALESCE(br.rate_per_night, 0) AS ratePerNight,
-         COALESCE(NULLIF(br.gst_percent, 0), 5) AS gstPercent,
+         COALESCE(br.gst_percent, 5) AS gstPercent,
          COALESCE(br.room_charge, 0) AS roomCharge,
          COALESCE(br.extra_charges, 0) AS extraCharges,
          COALESCE(br.total, 0) AS total
@@ -568,66 +560,20 @@ exports.generateCustomerInvoice = async (req, res) => {
 
     });
 
-    // Folio items (v4: hotel_folio_entries)
-    const [folioRows] = await db.query(
-      `SELECT entry_type, category, description, amount
-       FROM hotel_folio_entries
-       WHERE booking_id = ?
-       ORDER BY entry_date ASC, id ASC`,
-      [customerId],
-    );
-    const folioChargeItems = [];
-    let folioDiscount = 0;
-    folioRows.forEach((row) => {
-      const amount = Number(Number(row.amount || 0).toFixed(2));
-      const entryType = String(row.entry_type || "");
-      if (entryType.toLowerCase() === "discount") {
-        folioDiscount += Math.abs(amount);
-        return;
-      }
-      if (["Payment", "Refund"].includes(entryType)) return;
-      if (["Room Charge", "Extra Charge", "Adjustment"].includes(entryType)) {
-        folioChargeItems.push({
-          category: "Hotel",
-          lineType: entryType === "Extra Charge" ? "extra_charge" : "room_charge",
-          name: row.description || row.category || entryType || "Hotel Charge",
-          price: Math.abs(amount),
-          quantity: 1,
-          total: Math.abs(amount),
-        });
-      }
+    // Only charges posted to this stay belong on its invoice. Room numbers are reused.
+    const folioRows = await readFolioRowsForBooking(customerId);
+    const folioChargeItems = folioRows.filter(row => bucketForType(row.entry_type)==="charges").map(row => {
+      const food = /restaurant|food/i.test(row.category || "");
+      const amount = Math.abs(Number(row.amount));
+      return {
+        category: food ? "Food" : "Hotel",
+        lineType: food ? "food" : "extra_charge",
+        name: row.description || row.category || row.entry_type,
+        quantity: 1, price: amount, total: amount,
+      };
     });
-
-    // Food items (v4: room_orders.roomNumber matching the booked room numbers)
-    const foodItems = [];
-    if (roomNumbers.length) {
-      const placeholders = roomNumbers.map(() => "?").join(", ");
-      const [foodRows] = await db.query(
-        `SELECT ro.roomNumber, roi.name, roi.price, roi.quantity
-         FROM room_orders ro
-         INNER JOIN room_order_items roi ON roi.order_id = ro.id
-         WHERE ro.roomNumber IN (${placeholders})
-           AND LOWER(COALESCE(ro.status, 'pending')) IN ('served', 'paid', 'completed', 'billed')
-         ORDER BY ro.id ASC, roi.id ASC`,
-        roomNumbers,
-      );
-      foodRows.forEach((row) => {
-        const qty = Number(row.quantity || 0);
-        const price = Number(row.price || 0);
-        if (qty > 0 && price > 0) {
-          foodItems.push({
-            category: "Food",
-            lineType: "food",
-            name: `${row.name} - Room ${row.roomNumber}`,
-            price,
-            quantity: qty,
-            total: Number((price * qty).toFixed(2)),
-          });
-        }
-      });
-    }
-
-    const items = [...roomItems, ...folioChargeItems, ...foodItems];
+    const foodItems = folioChargeItems.filter(item=>item.category==="Food");
+    const items = [...roomItems, ...folioChargeItems];
     const subtotal = Number(items.reduce((sum, item) => sum + Number(item.total || 0), 0).toFixed(2));
     const tax = await readRoomTax(customerId);
     const roomCharge = Number(
@@ -639,13 +585,11 @@ exports.generateCustomerInvoice = async (req, res) => {
     // only lifted discounts and dropped refunds and payments from the totals
     // entirely, which is why the invoice disagreed with the folio.
     const folioBuckets = sumFolioEntries(folioRows);
+    folioBuckets.discounts += Number(booking.bookingDiscount || 0);
     // Room rent lives outside the folio ledger, and the advance lives in the
     // payments table — both must be added, exactly as the folio does.
-    const roomRent = await readRoomRent(customerId);
-    const advance = await getAdvancePaid(customerId);
+    const advance = await getAdvancePaid(customerId, booking.advanceAmount);
 
-    // folioPayments includes the folio-ledger payments PLUS the advance, because
-    // they describe overlapping views of money received and must not be summed.
     const folioPayments = folioBuckets.payments + advance;
 
     // netAmount = charges + tax − discounts − refunds − payments.
@@ -662,125 +606,109 @@ exports.generateCustomerInvoice = async (req, res) => {
     // Total the invoice has billed the guest, before any money comes back in.
     const totalAmount = Number((subtotal + tax - folioBuckets.discounts - folioBuckets.refunds).toFixed(2));
 
-    // Amount already settled: folio payments and the advance are overlapping
-    // views, so take the larger rather than summing them.
-    const paymentsPaid = folioPayments;
-    const paidAmount = paymentsPaid > 0 ? paymentsPaid : Number(booking.advanceAmount || 0);
-    // balanceDue keeps its historical meaning (gross billed − received) so the
-    // saved row's balance column stays interpretable; netAmount is the signed
-    // figure the folio and invoice both reconcile on.
+    const paidAmount = Number(folioPayments.toFixed(2));
     const balanceDue = Number((totalAmount - paidAmount).toFixed(2));
-
-    // Check for an existing invoice row for this booking
-    const [existingRows] = await db.query(
-      `SELECT * FROM invoices
-        WHERE booking_id = ? OR customer_id = ?
-        ORDER BY updated_at DESC, id DESC
-        LIMIT 1`,
-      [customerId, customerId],
-    );
-    const existing = existingRows[0];
-
-    const buildInvoiceNo = () =>
-      `HOTINV-${today().replace(/-/g, "")}-${String(customerId).padStart(4, "0")}`;
-    const invoiceNo = existing?.invoice_no || buildInvoiceNo();
-    const invoiceType =
-      roomItems.length && foodItems.length ? "combined" : foodItems.length ? "restaurant" : "room";
-    const paymentStatus = existing?.payment_status === "refunded" ? "refunded" : normalizePaymentStatus(
-      balanceDue <= 0 ? "paid" : paidAmount > 0 ? "partial" : "unpaid",
-    );
-    const paymentMode = existing?.payment_mode || (paidAmount > 0 ? "Mixed / Recorded" : null);
-    const invoiceDate = today();
-
-    let invoiceId = existing?.id;
-    if (existing) {
-      await db.query(
-        `UPDATE invoices SET
-          invoice_no = ?, invoice_type = ?, invoice_date = ?,
-          subtotal = ?, tax_amount = ?, discount_amount = ?,
-          total = ?, paid_amount = ?, balance = ?,
-          payment_mode = ?, payment_status = ?, booking_id = ?, customer_id = ?
-         WHERE id = ?`,
-        [
-          invoiceNo,
-          invoiceType,
-          invoiceDate,
-          subtotal,
-          tax,
-          discount,
-          totalAmount,
-          paidAmount,
-          balanceDue,
-          paymentMode,
-          paymentStatus,
-          customerId,
-          customerId,
-          existing.id,
-        ],
+    const base = "HOTINV-" + today().replace(/-/g, "") + "-" + String(customerId).padStart(4,"0");
+    const response = await withInvoice(customerId,base,async (conn,existing,invoiceNo) => {
+      const invoiceType =
+        roomItems.length && foodItems.length ? "combined" : foodItems.length ? "restaurant" : "room";
+      const paymentStatus = existing?.payment_status === "refunded" ? "refunded" : normalizePaymentStatus(
+        balanceDue <= 0 ? "paid" : paidAmount > 0 ? "partial" : "unpaid",
       );
-      await db.query(`DELETE FROM invoice_lines WHERE invoice_id = ?`, [existing.id]);
-    } else {
-      const [insertResult] = await db.query(
-        `INSERT INTO invoices
-          (invoice_no, invoice_type, invoice_date, subtotal, tax_amount,
-           discount_amount, total, paid_amount, balance, payment_mode,
-           payment_status, booking_id, customer_id, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          invoiceNo,
-          invoiceType,
-          invoiceDate,
-          subtotal,
-          tax,
-          discount,
-          totalAmount,
-          paidAmount,
-          balanceDue,
-          paymentMode,
-          paymentStatus,
-          customerId,
-          customerId,
-          req.user?.id ?? null,
-        ],
-      );
-      invoiceId = insertResult.insertId;
-    }
+      const paymentMode = existing?.payment_mode || (paidAmount > 0 ? "Mixed / Recorded" : null);
+      const invoiceDate = today();
 
-    if (invoiceId && items.length) {
-      await insertInvoiceLines(invoiceId, items);
-    }
+      let invoiceId = existing?.id;
+      if (existing) {
+        await conn.query(
+          `UPDATE invoices SET
+            invoice_no = ?, invoice_type = ?, invoice_date = ?,
+            subtotal = ?, tax_amount = ?, discount_amount = ?,
+            total = ?, paid_amount = ?, balance = ?,
+            payment_mode = ?, payment_status = ?, booking_id = ?, customer_id = ?
+           WHERE id = ?`,
+          [
+            invoiceNo,
+            invoiceType,
+            invoiceDate,
+            subtotal,
+            tax,
+            discount,
+            totalAmount,
+            paidAmount,
+            balanceDue,
+            paymentMode,
+            paymentStatus,
+            customerId,
+            customerId,
+            existing.id,
+          ],
+        );
+        await conn.query(`DELETE FROM invoice_lines WHERE invoice_id = ?`, [existing.id]);
+      } else {
+        const [insertResult] = await conn.query(
+          `INSERT INTO invoices
+            (invoice_no, invoice_type, invoice_date, subtotal, tax_amount,
+             discount_amount, total, paid_amount, balance, payment_mode,
+             payment_status, booking_id, customer_id, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            invoiceNo,
+            invoiceType,
+            invoiceDate,
+            subtotal,
+            tax,
+            discount,
+            totalAmount,
+            paidAmount,
+            balanceDue,
+            paymentMode,
+            paymentStatus,
+            customerId,
+            customerId,
+            req.user?.id ?? null,
+          ],
+        );
+        invoiceId = insertResult.insertId;
+      }
 
-    res.json({
-      id: invoiceId,
-      customerId: Number(customerId),
-      bookingId: Number(customerId),
-      invoiceNo,
-      customerName: booking.customerName || "Walk-in Guest",
-      phone: booking.phone || "",
-      roomNumber: roomNumbers.join(", "),
-      roomNumbers: roomNumbers.join(", "),
-      companyName: "",
-      companyGstin: "",
-      items,
-      subtotal,
-      tax,
-      discount,
-      totalAmount,
-      paidAmount,
-      balanceDue,
-      // Signed net after refunds: charges + tax − discount − refunds − payments.
-      // This is the same figure the folio page reports, so the two reconcile.
-      netAmount,
-      refunds: Number(folioBuckets.refunds.toFixed(2)),
-      date: invoiceDate,
-      checkIn: booking.checkIn || "",
-      checkOut: booking.checkOut || "",
-      paymentMode: paymentMode || "",
-      paymentStatus,
-      roomCharge,
-      foodCharge,
-      bookingStatus: booking.bookingStatus || "Confirmed",
+      if (invoiceId && items.length) {
+        await insertInvoiceLines(invoiceId, items, conn);
+      }
+
+      return {
+        id: invoiceId,
+        customerId: Number(customerId),
+        bookingId: Number(customerId),
+        invoiceNo,
+        customerName: booking.customerName || "Walk-in Guest",
+        phone: booking.phone || "",
+        roomNumber: roomNumbers.join(", "),
+        roomNumbers: roomNumbers.join(", "),
+        companyName: "",
+        companyGstin: "",
+        items,
+        subtotal,
+        tax,
+        discount,
+        totalAmount,
+        paidAmount,
+        balanceDue,
+        // Signed net after refunds: charges + tax − discount − refunds − payments.
+        // This is the same figure the folio page reports, so the two reconcile.
+        netAmount,
+        refunds: Number(folioBuckets.refunds.toFixed(2)),
+        date: invoiceDate,
+        checkIn: booking.checkIn || "",
+        checkOut: booking.checkOut || "",
+        paymentMode: paymentMode || "",
+        paymentStatus,
+        roomCharge,
+        foodCharge,
+        bookingStatus: booking.bookingStatus || "Confirmed",
+      };
     });
+    res.json(response);
   } catch (error) {
     const status = String(error.message || "").includes("not found") ? 404 : 500;
     res.status(status).json({ error: error.message || "Failed to generate invoice" });

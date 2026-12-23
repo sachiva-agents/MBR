@@ -1,20 +1,12 @@
 const request = require("supertest");
 
-// Jest forces NODE_ENV=test before any test module loads, and under that flag
-// databaseConfig resolves DB_NAME_TEST (hotel_management_test) instead of the
-// DB_NAME the app actually runs against. This box has no such database, so the
-// suite would fail at connect; a stale DB_NAME_TEST pointing elsewhere would be
-// worse, because several table names collide and every write would silently
-// land in the wrong schema. Both are reset here so this suite hits the real
-// local db (resort_management) as HAG-34 requires. The auth rate limiter
-// skips this local request on any non-"test" NODE_ENV, so logins are not
-// throttled.
-process.env.NODE_ENV = "production";
-process.env.DB_NAME_TEST = process.env.DB_NAME || "resort_management";
+if (!/^qa_dates_[0-9a-f]{16}$/.test(process.env.DB_NAME_TEST || "") || process.env.NODE_ENV!=="test") {
+  throw Error("Start this suite through npm run test:dates");
+}
 
 const db = require("../src/config/db");
 const payrollRoutes = require("../src/routes/payrollRoutes");
-const authRoutes = require("../src/routes/authRoutes");
+
 
 // HAG-34: 4dc3440 replaced `MONTH(date)=? AND YEAR(date)=?` with half-open date
 // ranges at three call sites. The bound only holds if the upper edge lands on the
@@ -22,17 +14,13 @@ const authRoutes = require("../src/routes/authRoutes");
 // range is paid; every row outside must be excluded. Driven over real MySQL so
 // the boundary can only be observed, not reasoned about.
 //
-// Routes are mounted directly rather than via src/app: app.js pulls in
-// middleware/auditLogger.js, where `inferModule` is declared twice. Node accepts
-// the duplicate, but jest's babel transform does not, so anything that requires
-// src/app fails at load time. That defect is out of scope for this test.
 const express = require("express");
 const http = express();
 http.use(express.json());
-http.use("/api/auth", authRoutes);
+
 http.use("/api/payroll", payrollRoutes);
 
-const ADMIN = { email: "admin@resort.com", password: "password" };
+
 const BASE_SALARY = 31000;
 const MARKER = "__hag34_month__";
 
@@ -62,11 +50,7 @@ beforeAll(async () => {
   // patched on the connection config that every pooled connection inherits.
   db.pool.config.connectionConfig.dateStrings = true;
 
-  const { body, status } = await request(http)
-    .post("/api/auth/login")
-    .send({ email: ADMIN.email, password: ADMIN.password });
-  expect(status).toBe(200);
-  token = body.token;
+  token = require("jsonwebtoken").sign({id:1,role:"admin",roleId:1},process.env.JWT_SECRET,{expiresIn:"5m"});
 
   // The employee is inserted directly rather than through POST /api/employees.
   // That endpoint reads its new row back with LIST_QUERY and, when the

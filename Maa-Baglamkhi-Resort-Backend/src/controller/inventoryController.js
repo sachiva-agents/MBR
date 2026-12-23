@@ -149,7 +149,7 @@ const ensureAccountsMirrorSchema = async () => {
       PRIMARY KEY (id),
       INDEX idx_vendor_payment_date (payment_date),
       INDEX idx_vendor_payment_source (source_module, source_id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await db.query(`
@@ -169,7 +169,7 @@ const ensureAccountsMirrorSchema = async () => {
       UNIQUE KEY uq_purchase_order_number (po_number),
       INDEX idx_purchase_order_date (order_date),
       INDEX idx_purchase_order_source (source_module, source_id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (await tableExists("vendor_payment_records")) {
@@ -292,7 +292,7 @@ const ensureSchema = async () => {
         branch VARCHAR(120) NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   } catch (error) {
     console.error("ensureSchema inventory table error:", error);
@@ -345,7 +345,7 @@ const ensureSchema = async () => {
       waste_date DATE NULL,
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`],
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
     [`inventory_purchase_orders`, `CREATE TABLE IF NOT EXISTS inventory_purchase_orders (
       id INT AUTO_INCREMENT PRIMARY KEY,
       po_number VARCHAR(120) NOT NULL,
@@ -358,7 +358,7 @@ const ensureSchema = async () => {
       status VARCHAR(60) NOT NULL DEFAULT 'Draft',
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`],
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
     [`inventory_stock_audit`, `CREATE TABLE IF NOT EXISTS inventory_stock_audit (
       id INT AUTO_INCREMENT PRIMARY KEY,
       item_id INT NULL,
@@ -371,7 +371,7 @@ const ensureSchema = async () => {
       audit_date DATE NULL,
       audited_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`],
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
     [`inventory_transfers`, `CREATE TABLE IF NOT EXISTS inventory_transfers (
       id INT AUTO_INCREMENT PRIMARY KEY,
       item_id INT NULL,
@@ -384,7 +384,7 @@ const ensureSchema = async () => {
       transfer_date DATE NULL,
       notes TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci`],
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`],
   ];
 
   for (const [tableName, sql] of schemaChecks) {
@@ -409,7 +409,7 @@ const ensureSchema = async () => {
       inward_date DATE NULL,
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await db.query(`
@@ -423,7 +423,7 @@ const ensureSchema = async () => {
       notes TEXT NULL,
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await db.query(`
@@ -440,7 +440,7 @@ const ensureSchema = async () => {
       notes TEXT NULL,
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await db.query(`
@@ -457,7 +457,7 @@ const ensureSchema = async () => {
       returned_at TIMESTAMP NULL,
       remarks TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists("inventory_waste_log", "item_id"))) {
@@ -494,7 +494,7 @@ const ensureSchema = async () => {
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists("inventory_vendor_inwards", "batch_no"))) {
@@ -517,7 +517,7 @@ const ensureSchema = async () => {
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await db.query(`
@@ -538,7 +538,7 @@ const ensureSchema = async () => {
       remarks TEXT NULL,
       entry_date DATE NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await db.query(`
@@ -559,7 +559,7 @@ const ensureSchema = async () => {
       created_by VARCHAR(120) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 };
 

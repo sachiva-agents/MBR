@@ -142,7 +142,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_bank_ledger_date (entry_date),
       INDEX idx_bank_ledger_bank (bank_name)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await ensureColumn("account_bank_ledgers", "bank_account", "VARCHAR(255) NULL AFTER bank_name");
@@ -170,7 +170,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_reco_match_source (source_type, source_id),
       INDEX idx_reco_match_bank (bank_ledger_id)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -221,7 +221,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_petty_cash_date (entry_date),
       INDEX idx_petty_cash_type (entry_type)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -240,7 +240,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_gst_period (filing_period),
       INDEX idx_gst_status (status)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -257,7 +257,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_vendor_payment_date (payment_date),
       INDEX idx_vendor_payment_vendor (vendor_name)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -274,7 +274,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       UNIQUE KEY uq_purchase_order_number (po_number),
       INDEX idx_purchase_order_date (order_date)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -293,7 +293,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_payroll_month (payroll_month),
       INDEX idx_payroll_staff (staff_name)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -308,7 +308,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_profit_center_name (center_name),
       INDEX idx_profit_center_date (entry_date)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await runQuery(`
@@ -328,7 +328,7 @@ async function ensureSchema() {
       PRIMARY KEY (id),
       INDEX idx_payment_gateway_mode (payment_mode),
       INDEX idx_payment_gateway_department (department)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 }
 

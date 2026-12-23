@@ -337,7 +337,7 @@ exports.addMenuItem = async (req, res) => {
           description TEXT DEFAULT NULL,
           sort_order INT DEFAULT 0,
           is_active TINYINT(1) DEFAULT 1
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
       await db.query(
         "INSERT IGNORE INTO menu_categories (id, name, sort_order) VALUES (1, 'Others', 0)"
@@ -1505,79 +1505,12 @@ exports.reviewItemActionRequest = async (req, res) => {
 };
 
 exports.createSplitBill = async (req, res) => {
-  if (req.body.batch) {
-    try {
-      if (req.body.paymentMethod === "Charge To Room") failBill("Select a room to charge");
-      return res.status(201).json(await saveRestaurantBill(req.body, false, true));
-    } catch (err) {
-      return res.status(err.statusCode || 500).json({message: err.statusCode ? err.message : "Split save failed"});
-    }
-  }
-  const traceId = `csb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  console.log(`[createSplitBill ${traceId}] request body keys:`, Object.keys(req.body || {}));
-  console.log(`[createSplitBill ${traceId}] tableNumber:`, req.body?.tableNumber, "splitLabel:", req.body?.splitLabel, "splitNo:", req.body?.splitNo, "splitCount:", req.body?.splitCount);
-
-  const {
-    tableNumber,
-    entityType,
-    splitLabel,
-    splitNo,
-    splitCount,
-    subtotal,
-    gst,
-    total,
-    paymentMethod,
-    items,
-    billId,
-  } = req.body || {};
-
-  if (!tableNumber || !splitLabel || !splitNo || !splitCount) {
-    return res.status(400).json({ message: "Missing split bill fields" });
-  }
-
-  // M-F09 (HAG-30): client-supplied split totals were unchecked JS floats, so a
-  // 3-way split could store 999.99 against a 1000.00 parent, and a client
-  // could store a negative total. Recompute total = subtotal + gst on the
-  // server (2dp) and reject negative amounts.
-  const round2Local = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
-  const subNum = round2Local(subtotal);
-  const gstNum = round2Local(gst);
-  if (subNum < 0 || gstNum < 0) {
-    return res.status(400).json({ message: "Split bill subtotal and gst cannot be negative" });
-  }
-  const serverTotal = round2Local(subNum + gstNum);
-
-  console.log(`[createSplitBill ${traceId}] inserting split bill`);
-  const startTime = Date.now();
-
   try {
-    const [result] = await db.query(
-      `
-        INSERT INTO restaurant_split_bills
-        (bill_id, table_number, entity_type, split_label, split_no, split_count, subtotal, gst, total, payment_method, items_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-      [
-        billId || null,
-        tableNumber,
-        entityType || "Table",
-        splitLabel,
-        splitNo,
-        splitCount,
-        subNum,
-        gstNum,
-        serverTotal,
-        paymentMethod || null,
-        JSON.stringify(items || []),
-      ],
-    );
-    const elapsed = Date.now() - startTime;
-    console.log(`[createSplitBill ${traceId}] success after ${elapsed}ms, insertId:`, result?.insertId);
-    res.json({ message: "Split bill saved", id: result.insertId });
+    if (req.body.batch !== true) failBill("Submit all splits together. Refresh the payment board.");
+    if (req.body.paymentMethod === "Charge To Room") failBill("Select a room to charge");
+    return res.status(201).json(await saveRestaurantBill(req.body, false, true));
   } catch (err) {
-    const elapsed = Date.now() - startTime;
-    console.error(`[createSplitBill ${traceId}] ERROR after ${elapsed}ms:`, err.message);
-    res.status(500).json({ message: "Failed to create split bill", error: err.message });
+    return res.status(err.statusCode || 500).json({message: err.statusCode ? err.message : "Split save failed"});
   }
 };
 

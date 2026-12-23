@@ -52,7 +52,7 @@ const MIME = {
 };
 
 const isProxyPath = (p) =>
-  p === "/api" || p.startsWith("/api/") || p === "/socket.io" || p.startsWith("/socket.io/");
+  p === "/uploads" || p.startsWith("/uploads/") || p === "/api" || p.startsWith("/api/") || p === "/socket.io" || p.startsWith("/socket.io/");
 
 function serveFile(res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
@@ -106,14 +106,20 @@ function proxyUpgrade(req, socket, head, targetPath) {
     method: "GET",
     headers: { ...req.headers, "x-forwarded-for": req.socket.remoteAddress, host: `127.0.0.1:${PORT_API}` },
   });
-  upstream.on("upgrade", (code, headers, upstreamSocket) => {
+  upstream.on("upgrade", (response, upstreamSocket, upstreamHead) => {
+    const {statusCode:code,headers,statusMessage} = response;
     const lines = [
-      `HTTP/1.1 ${code} ${headers.statusMessage || "Upgrade"}`,
+      `HTTP/1.1 ${code} ${statusMessage || "Switching Protocols"}`,
     ];
     for (const [k, v] of Object.entries(headers)) {
       lines.push(`${k}: ${Array.isArray(v) ? v.join(", ") : v}`);
     }
     socket.write(lines.join("\r\n") + "\r\n\r\n");
+    if (upstreamHead.length) socket.write(upstreamHead);
+    socket.on("error",()=>upstreamSocket.destroy());
+    upstreamSocket.on("error",()=>socket.destroy());
+    socket.on("close",()=>upstreamSocket.destroy());
+    upstreamSocket.on("close",()=>socket.destroy());
     if (head && head.length) upstreamSocket.write(head);
     upstreamSocket.pipe(socket);
     socket.pipe(upstreamSocket);
@@ -122,12 +128,15 @@ function proxyUpgrade(req, socket, head, targetPath) {
     console.error(`[ws-proxy] ${targetPath} -> ${e.message}`);
     socket.end();
   });
-  req.pipe(upstream);
+  upstream.on("response",res=>{res.resume();socket.destroy()});
+  upstream.end();
 }
 
 const server = http.createServer((req, res) => {
   const parsed = url.parse(req.url);
-  const pathname = decodeURIComponent(parsed.pathname || "/");
+  let pathname;
+  try { pathname = decodeURIComponent(parsed.pathname || "/"); }
+  catch {res.writeHead(400);return res.end();}
 
   if (isProxyPath(pathname)) {
     const targetPath = req.url; // keep query string
@@ -136,7 +145,7 @@ const server = http.createServer((req, res) => {
 
   // Static: resolve inside DIST, fall back to index.html for SPA routes.
   let filePath = path.join(DIST, pathname === "/" ? "index.html" : pathname);
-  if (!filePath.startsWith(DIST)) {
+  if (filePath !== DIST && !filePath.startsWith(DIST + path.sep)) {
     res.statusCode = 403;
     return res.end("Forbidden");
   }
@@ -152,11 +161,13 @@ const server = http.createServer((req, res) => {
 // WebSocket /socket.io upgrade.
 server.on("upgrade", (req, socket, head) => {
   const targetPath = req.url;
+  if (!/^\/socket\.io(?:[/?]|$)/.test(targetPath)) return socket.destroy();
   proxyUpgrade(req, socket, head, targetPath);
 });
 
-server.listen(PORT_FRONTEND, HOST_BIND, () => {
+module.exports=server;
+if (require.main===module) server.listen(PORT_FRONTEND, HOST_BIND, () => {
   console.log(`[frontend] static server on http://${HOST_BIND}:${PORT_FRONTEND}`);
   console.log(`[frontend] serving ${DIST}`);
-  console.log(`[frontend] proxying /api + /socket.io -> http://127.0.0.1:${PORT_API}`);
+  console.log(`[frontend] proxying /api + /uploads + /socket.io -> http://127.0.0.1:${PORT_API}`);
 });

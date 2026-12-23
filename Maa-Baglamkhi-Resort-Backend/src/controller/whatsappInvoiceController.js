@@ -16,7 +16,7 @@ const WhatsAppService = require("../services/whatsappService");
 const UserModel = require("../models/UsersModel");
 const db = require("../config/db");
 
-const round2 = (value) => Number((Number(value || 0)).toFixed(2));
+const round2 = require("../utils/money").round2;
 const withTimeout = (promise, milliseconds, message) =>
   Promise.race([
     promise,
@@ -155,7 +155,7 @@ exports.sendInvoiceWhatsApp = async (req, res) => {
       const bookingTypeMap = { "walk-in": "Walk-in", via: "Via", online: "Online" };
       const bookingTypeStr = bookingTypeMap[rawBookingType.trim().toLowerCase()] || rawBookingType || "Walk-in";
 
-      const resort = await resortProfiles.invoiceProfile();
+      const resort = await resortProfiles.forPrint();
       const message =
         `🏨 *${resort.name}*\n` +
         `📍 ${resort.address}\n\n` +
@@ -396,28 +396,22 @@ exports.sendInvoiceWhatsApp = async (req, res) => {
     // The complete invoice breakdown is included in the WhatsApp/SMS message.
     // 2. Resolve admin number: request body → DB lookup (prefer admin WITH phone) → env fallback → empty
     let adminNumber = req.body?.adminNumber || "";
-    console.log("[send-whatsapp] adminNumber from request body:", adminNumber || "(empty)");
     if (!adminNumber && !hasFrontendInvoice) {
       try {
         // findAdminWithPhone is async (returns rows[]) — await it, do not
         // pass a callback. (HAG-15)
         const adminRows = await UserModel.findAdminWithPhone();
         adminNumber = adminRows?.[0]?.phone || "";
-        console.log("[send-whatsapp] adminNumber from DB:", adminNumber || "(empty — no admin has phone set)", "adminId:", adminRows?.[0]?.id || "null");
       } catch (err) {
         console.error("[send-whatsapp] DB lookup for admin phone failed:", err.message);
       }
-    } else {
-      console.log("[send-whatsapp] Using admin number from request body:", adminNumber);
     }
 
     // Last-resort fallback: env-defined ADMIN_WHATSAPP_NUMBER so the admin
     // still receives the invoice even if no one has filled Profile yet.
     if (!adminNumber && process.env.ADMIN_WHATSAPP_NUMBER) {
       adminNumber = process.env.ADMIN_WHATSAPP_NUMBER;
-      console.log("[send-whatsapp] using ADMIN_WHATSAPP_NUMBER from env:", adminNumber);
     }
-    console.log("[send-whatsapp] Final adminNumber passed to service:", adminNumber || "(empty)");
 
     // 4. Use the high-level helper to send to customer + admin (WhatsApp + SMS).
     // Text-only by design: no PDF attachment, no ngrok dependency — the

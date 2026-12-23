@@ -24,7 +24,7 @@ const DEFAULT_FORM = {
   port: 4380,
   machineIp: "",
   machinePort: "",
-  machinePassword: "00000000",
+  machinePassword: "",
   status: "active",
   dayShiftStart: "09:00:00",
   dayShiftEnd: "18:30:00",
@@ -143,7 +143,7 @@ const ZkAttendance = () => {
       port: machine.port,
       machineIp: machine.machineIp,
       machinePort: machine.machinePort,
-      machinePassword: machine.machinePassword || "00000000",
+      machinePassword: "",
       status: machine.status,
       dayShiftStart: String(machine.dayShiftStart || "09:00:00").slice(0, 5),
       dayShiftEnd: String(machine.dayShiftEnd || "18:30:00").slice(0, 5),
@@ -166,7 +166,7 @@ const ZkAttendance = () => {
       port: Number(form.port) || 4380,
       machineIp: form.machineIp || form.ip,
       machinePort: Number(form.machinePort) || Number(form.port) || 4380,
-      machinePassword: form.machinePassword || "00000000",
+      machinePassword: form.machinePassword || undefined,
       dayShiftStart: form.dayShiftStart,
       dayShiftEnd: form.dayShiftEnd,
       nightShiftStart: form.nightShiftStart,
@@ -449,7 +449,7 @@ const ZkAttendance = () => {
               <input type="number" value={form.machinePort} onChange={setField("machinePort")} placeholder="defaults to port" style={inputStyle} />
             </label>
             <label>Communication key
-              <input type="password" value={form.machinePassword} onChange={setField("machinePassword")} placeholder="00000000" style={inputStyle} />
+              <input type="password" value={form.machinePassword} onChange={setField("machinePassword")} required={!editing} placeholder={editing ? "Leave blank to keep current password" : "Device password"} style={inputStyle} />
             </label>
             <label>Day shift start<input type="time" value={form.dayShiftStart} onChange={setField("dayShiftStart")} style={inputStyle} /></label>
             <label>Day shift end<input type="time" value={form.dayShiftEnd} onChange={setField("dayShiftEnd")} style={inputStyle} /></label>

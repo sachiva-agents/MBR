@@ -1,14 +1,11 @@
 const request = require("supertest");
 
-// Jest forces NODE_ENV=test before any test module loads, and under that flag
-// databaseConfig resolves DB_NAME_TEST instead of the DB_NAME the app runs
-// against. Reset both so this suite hits the real local db, same as
-// month-boundary.test.js.
-process.env.NODE_ENV = "production";
-process.env.DB_NAME_TEST = process.env.DB_NAME || "resort_management";
+if (!/^qa_dates_[0-9a-f]{16}$/.test(process.env.DB_NAME_TEST || "") || process.env.NODE_ENV!=="test") {
+  throw Error("Start this suite through npm run test:dates");
+}
 
 const db = require("../src/config/db");
-const authRoutes = require("../src/routes/authRoutes");
+
 const restaurantRoutes = require("../src/routes/restaurantRoutes");
 
 // buildBillDateFilter is not exported from restaurantController.js, so it is
@@ -16,16 +13,13 @@ const restaurantRoutes = require("../src/routes/restaurantRoutes");
 // bills straddle 2026-10-01 so the midnight edge is observable: two of them
 // fall on 2026-10-01 and one on 2026-10-02.
 //
-// Routes are mounted directly rather than via src/app: app.js pulls in
-// middleware/auditLogger.js, where `inferModule` is declared twice, which jest's
-// babel transform rejects at load time.
 const express = require("express");
 const http = express();
 http.use(express.json());
-http.use("/api/auth", authRoutes);
+
 http.use("/api/restaurant", restaurantRoutes);
 
-const ADMIN = { email: "admin@resort.com", password: "password" };
+
 const MARKER = "HAG34-BILL";
 
 const SEED = [
@@ -47,12 +41,12 @@ beforeAll(async () => {
     );
   }
 
-  const { body } = await request(http).post("/api/auth/login").send(ADMIN);
-  token = body.token;
+  token = require("jsonwebtoken").sign({id:1,role:"admin",roleId:1},process.env.JWT_SECRET,{expiresIn:"5m"});
 });
 
 afterAll(async () => {
   await db.execute("DELETE FROM bills WHERE table_number LIKE ?", ["HAG34-%"]);
+  await db.end();
 });
 
 const billsBetween = async (from, to) => {

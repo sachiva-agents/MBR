@@ -16,6 +16,11 @@ await b.runBackup();await b.runBackup();const backup=await b.runBackup();
 assert.ok(backup.sizeBytes>0);
 assert.equal(fs.readdirSync(dir).filter(x=>x.endsWith('.sql')).length,2);
 assert.ok(fs.existsSync(path.join(dir,'mirror',backup.file)));
+// Restore only from the copy retrieved from the mirror.
+const local=path.join(dir,backup.file);
+const remote=path.join(dir,"mirror",backup.file);
+fs.unlinkSync(local);
+fs.copyFileSync(remote,local);
 await db.query("UPDATE fixture SET n=33");
 await b.restore({body:{file:backup.file}},{json:console.log,status(n){console.log(n);return this}});
 assert.equal((await db.query("SELECT n FROM fixture"))[0][0].n,42);

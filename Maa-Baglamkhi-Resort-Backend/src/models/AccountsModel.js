@@ -1,9 +1,6 @@
 const db = require("../config/db");
 
-const runQuery = (sql, params = []) =>
-  new Promise((resolve, reject) => {
-    db.query(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
-  });
+const runQuery = async (sql,params=[]) => (await db.query(sql,params))[0];
 
 const tableExists = async (tableName) => {
   const rows = await runQuery("SHOW TABLES LIKE ?", [tableName]);
@@ -176,7 +173,7 @@ const ensureSchema = async () => {
       created_by INT NULL,
       updated_by INT NULL,
       is_deleted TINYINT(1) NOT NULL DEFAULT 0
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await ensureColumn(
@@ -324,21 +321,8 @@ const getTransactions = async (callback) => {
 
     const rows = await runQuery(sql);
 
-    // Deduplicate: prefer payment_history entries over accounts_transactions
-    // entries that were auto-created from the same payment
-    const seen = new Map();
-    const deduped = [];
-    for (const row of rows) {
-      const dedupKey = `${row.description || ''}|${row.amount || 0}|${row.date || ''}`;
-      if (seen.has(dedupKey)) {
-        // Skip if we already have this entry (from payment_history, which comes first in UNION)
-        continue;
-      }
-      seen.set(dedupKey, true);
-      deduped.push(row);
-    }
-
-    callback(null, deduped);
+    // Amount, date and description cannot establish payment identity.
+    callback(null, rows);
   } catch (error) {
     callback(error);
   }

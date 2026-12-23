@@ -29,7 +29,7 @@ export default function LostFoundModal({ rooms, onClose, apiBase }) {
   const [form, setForm] = useState({
     foundDate: localDate(),
     foundRoom: "",
-    foundBy: localStorage.getItem("username") || "",
+    foundBy: localStorage.getItem("name") || "",
     category: "Electronics",
     description: "",
     guestName: "",

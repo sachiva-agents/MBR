@@ -34,29 +34,12 @@ const assignMissingVisitCodes = async () => {
 };
 
 const ensureSchema = async () => {
-  await runQuery(`
-    CREATE TABLE IF NOT EXISTS tokens (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      tableNumber VARCHAR(50) NOT NULL,
-      waiter VARCHAR(191) DEFAULT NULL,
-      status VARCHAR(30) NOT NULL DEFAULT 'active',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-  `);
+  await runQuery(require("../utils/tableDefinition")("tokens"));
 
-  await runQuery(`
-    CREATE TABLE IF NOT EXISTS token_items (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      token_id INT NOT NULL,
-      item_name VARCHAR(191) NOT NULL,
-      qty INT NOT NULL DEFAULT 1,
-      rate DECIMAL(10,2) NOT NULL DEFAULT 0,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-  `);
+  await runQuery(require("../utils/tableDefinition")("token_items"));
 
   await ensureColumn("tokens", "token_code", "VARCHAR(40) DEFAULT NULL AFTER id");
-  await ensureIndex("tokens", "idx_tokens_table", "INDEX idx_tokens_table (tableNumber)");
+  await ensureIndex("tokens", "idx_tokens_table", "INDEX idx_tokens_table (table_number)");
   await ensureIndex("tokens", "idx_tokens_status", "INDEX idx_tokens_status (status)");
   await ensureIndex("tokens", "uniq_tokens_token_code", "UNIQUE KEY uniq_tokens_token_code (token_code)");
   await assignMissingVisitCodes();
@@ -65,7 +48,7 @@ const ensureSchema = async () => {
 const getActiveTokenByTable = (tableNumber, callback) => {
   const sql = `
     SELECT * FROM tokens
-    WHERE tableNumber = ? AND status='active'
+    WHERE table_number = ? AND status='active'
     ORDER BY id DESC
     LIMIT 1
   `;
@@ -108,7 +91,7 @@ const createToken = (data, callback) => {
         }
 
         await runQuery(
-          "UPDATE tokens SET status='closed' WHERE id = ? AND status='active'",
+          "UPDATE tokens SET status='completed' WHERE id = ? AND status='active'",
           [activeToken.id],
         );
       }
@@ -116,7 +99,7 @@ const createToken = (data, callback) => {
       const nextTokenCode = buildVisitCode();
       const result = await runQuery(
         `
-          INSERT INTO tokens (token_code, tableNumber, waiter, status)
+          INSERT INTO tokens (token_code, table_number, waiter_name, status)
           VALUES (?, ?, ?, 'active')
         `,
         [nextTokenCode, data.tableNumber, data.waiter],
@@ -135,7 +118,7 @@ const createToken = (data, callback) => {
 const getTokenByTable = (table, callback) => {
   const sql = `
     SELECT * FROM tokens
-    WHERE tableNumber = ? AND status='active'
+    WHERE table_number = ? AND status='active'
   `;
   db.query(sql, [table], (err, result) => {
     callback(err, result[0]);
@@ -166,8 +149,8 @@ const getTokenItemWithToken = (itemId, callback) => {
     SELECT
       ti.*,
       t.id AS token_row_id,
-      t.tableNumber,
-      t.waiter,
+      t.table_number AS tableNumber,
+      t.waiter_name AS waiter,
       t.status AS token_status
     FROM token_items ti
     INNER JOIN tokens t ON t.id = ti.token_id
@@ -195,8 +178,8 @@ const deleteTokenItem = (id, callback) => {
 const closeActiveToken = (tableNumber, callback) => {
   const sql = `
     UPDATE tokens
-    SET status='closed'
-    WHERE tableNumber=? AND status='active'
+    SET status='completed'
+    WHERE table_number=? AND status='active'
   `;
   db.query(sql, [tableNumber], callback);
 };

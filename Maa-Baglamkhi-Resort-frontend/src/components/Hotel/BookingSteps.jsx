@@ -42,8 +42,8 @@ const BookingSteps = () => {
 
   return (
     <div className="mx-auto flex w-full max-w-full flex-col gap-4 xl:flex-row xl:items-center xl:gap-4 2xl:gap-5">
-      <div className="min-w-0 xl:flex-none">
-         <div className="flex flex-nowrap items-center gap-3 overflow-x-auto whitespace-nowrap xl:gap-4 2xl:gap-5">
+      <div className="min-w-0 max-w-full xl:flex-auto">
+         <div className="flex flex-nowrap items-center gap-3 overflow-x-auto whitespace-nowrap xl:flex-wrap xl:gap-4 2xl:gap-5">
           {WIZARD_STEPS.map((step) => (
             <NavLink
               key={step.path}
@@ -57,7 +57,7 @@ const BookingSteps = () => {
         </div>
       </div>
 
-      <div className="flex flex-nowrap items-center justify-center gap-2 border-y border-slate-100 py-4 xl:mx-auto xl:border-y-0 xl:border-x xl:px-4 xl:py-0">
+      <div className="flex flex-nowrap items-center justify-center gap-2 xl:shrink-0 border-y border-slate-100 py-4 xl:mx-auto xl:border-y-0 xl:border-x xl:px-4 xl:py-0">
         <button
           type="button"
           onClick={() =>
@@ -84,8 +84,8 @@ const BookingSteps = () => {
         </button>
       </div>
 
-      <div className="min-w-0 xl:flex-none">
-          <div className="flex flex-nowrap items-center gap-3 overflow-x-auto whitespace-nowrap xl:justify-end xl:gap-4 2xl:gap-5">
+      <div className="min-w-0 max-w-full xl:flex-auto">
+          <div className="flex flex-nowrap items-center gap-3 overflow-x-auto whitespace-nowrap xl:flex-wrap xl:justify-end xl:gap-4 2xl:gap-5">
           {MGMT_LINKS.map((link) => (
            <NavLink key={link.path} to={link.path} state={location.state} className={linkClassName}>
               {link.name}

@@ -28,7 +28,7 @@ function maskSensitive(value) {
   }
 
   return Object.entries(value).reduce((acc, [key, currentValue]) => {
-    acc[key] = SENSITIVE_KEYS.has(key) ? "[REDACTED]" : maskSensitive(currentValue);
+    acc[key] = SENSITIVE_KEYS.has(key) || /password|secret|token|authorization/i.test(key) ? "[REDACTED]" : maskSensitive(currentValue);
     return acc;
   }, {});
 }
@@ -84,20 +84,6 @@ function inferModule(req) {
   return "unknown";
 }
 
-function inferModule(req) {
-  const path = String(req.originalUrl || req.path || "").split("?")[0];
-  const segments = path.split("/").filter(Boolean);
-
-  if (segments.length >= 2 && segments[0] === "api") {
-    const module = String(segments[1] || "").toLowerCase();
-    if (module) return module;
-  }
-
-  if (path === "/api/health") return "system";
-
-  return "unknown";
-}
-
 function getClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
   if (typeof forwarded === "string" && forwarded.trim()) {
@@ -115,30 +101,6 @@ function getClientIp(req) {
 function shouldSkip(req) {
   if (!req.originalUrl) return true;
   return req.originalUrl.startsWith("/uploads") || req.originalUrl === "/api/health";
-}
-
-async function ensureAuditLogSchema() {
-  const [rows] = await db.query(`
-    CREATE TABLE IF NOT EXISTS \`${TABLE_NAME}\` (
-      \`id\` BIGINT NOT NULL AUTO_INCREMENT,
-      \`user_id\` BIGINT NULL,
-      \`action\` VARCHAR(100) NOT NULL,
-      \`endpoint\` VARCHAR(255) NOT NULL,
-      \`http_method\` VARCHAR(10) NOT NULL,
-      \`request_data\` JSON NULL,
-      \`response_status\` INT NOT NULL,
-      \`ip_address\` VARCHAR(64) NULL,
-      \`old_value\` JSON NULL,
-      \`new_value\` JSON NULL,
-      \`response_body\` JSON NULL,
-      \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (\`id\`),
-      INDEX \`idx_audit_user_id\` (\`user_id\`),
-      INDEX \`idx_audit_action\` (\`action\`),
-      INDEX \`idx_audit_endpoint\` (\`endpoint\`),
-      INDEX \`idx_audit_created_at\` (\`created_at\`)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-  `);
 }
 
 async function createAuditLog(entry) {
@@ -163,8 +125,8 @@ async function createAuditLog(entry) {
   await db.query(
     `
       INSERT INTO ${TABLE_NAME}
-        (user_id, user_name, user_role, action, module, endpoint, http_method, request_data, response_status, ip_address, old_value, new_value, response_body)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (user_id, user_name, user_role, action, module, endpoint, http_method, request_data, response_status, ip_address, old_value, new_value, response_body, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
     `,
     [
       payload.user_id,

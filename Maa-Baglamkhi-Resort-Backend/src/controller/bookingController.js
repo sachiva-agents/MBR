@@ -45,7 +45,7 @@ const fireWhatsAppInvoice = async (bookingId) => {
     const fileUrl = publicBase + require("../utils/uploadLinks").signedUpload("/uploads/invoices/" + pdf.fileName, 86400);
     const filePath = pdf.filePath;
     const guestName = invoice.customerName || "Valued Guest";
-    const resort = await resortProfiles.invoiceProfile();
+    const resort = await resortProfiles.forPrint();
     const message = `Dear ${guestName},\n\nThank you for staying at ${resort.name}.\n\nYour invoice ${invoice.invoiceNo || ""} is attached.\nTotal: ₹${invoice.totalAmount?.toFixed(2) || "0.00"}\n\nRegards,\n${resort.name}`;
     const customer = WhatsAppService.normalizePhoneNumber(invoice.phone);
     if (customer) {
@@ -921,7 +921,7 @@ exports.createGuest = atomicWrite(async (req, res, {query,conn,booking:locked,af
           const bookingTypeMap = { "walk-in": "Walk-in", via: "Via", online: "Online" };
           const bookingTypeStr = bookingTypeMap[rawBookingType.trim().toLowerCase()] || rawBookingType || "Walk-in";
 
-          const resort = await resortProfiles.invoiceProfile();
+          const resort = await resortProfiles.forPrint();
           const customerMessage =
             `🏨 *${resort.name}*\n` +
             `📍 ${resort.address}\n\n` +
@@ -2284,12 +2284,15 @@ exports.deleteBooking = async (req, res) => {
   const id = req.params.id;
 
   try {
-    // v4: bookings cascades into booking_rooms / booking_guests / payments.
-    await query("DELETE FROM bookings WHERE id = ?", [id]);
+    const result = await query(
+      "DELETE FROM bookings WHERE id=? AND NOT EXISTS (SELECT 1 FROM payments WHERE booking_id=?)",
+      [id,id]);
+    if (!result.affectedRows) return res.status(409).json({message:"Booking is unavailable or has payment history. Keep the cancelled record for reconciliation."});
 
     res.json({ message: "Booking Deleted" });
   } catch (error) {
-    res.status(500).json(error);
+    if (error.errno===1451) return res.status(409).json({message:"Booking has linked records"});
+    res.status(500).json({message:"Unable to delete booking"});
   }
 };
 

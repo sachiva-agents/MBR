@@ -10,15 +10,7 @@ class MenuCategories {
     try {
       await conn.beginTransaction()
 
-      await conn.query(`CREATE TABLE IF NOT EXISTS \`menu_categories\` (
-            \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  \`name\` VARCHAR(120) NOT NULL,
-  \`description\` TEXT,
-  \`sort_order\` INT DEFAULT 0,
-  \`is_active\` TINYINT(1) DEFAULT 1,
-  PRIMARY KEY (\`id\`),
-  KEY \`idx_active\` (\`is_active\`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+      await conn.query(require("../utils/tableDefinition")("menu_categories"))
 
       await conn.commit()
     } catch (err) {

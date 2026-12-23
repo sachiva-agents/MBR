@@ -51,10 +51,26 @@ exports.submit = transaction(async (conn,{body,user}) => {
   if (!table || !Array.isArray(items) || !items.length || items.some(i=>typeof i?.name !== "string" || !i.name.trim() ||
       !Number.isSafeInteger(i.quantity) || i.quantity<1 || !Number.isFinite(i.price) || i.price<0))
     fail(400,"Check the table, items and quantities");
-  const [[floor]] = await conn.query("SELECT id FROM restaurant_tables WHERE number=? AND is_active=1 FOR UPDATE",[table]);
-  if (!floor) fail(409,"Table unavailable");
+  const room = body.entityType === "Room";
+  let prefix = "VIS-";
+  if (room) {
+    const [matches] = await conn.query(
+      "SELECT b.id FROM bookings b JOIN booking_rooms br ON br.booking_id=b.id JOIN rooms r ON r.id=br.room_id WHERE b.status='checked_in' AND r.room_number=? FOR UPDATE",[table]);
+    if (matches.length!==1 || (body.bookingId && Number(body.bookingId)!==Number(matches[0].id)))
+      fail(409,"Select the currently checked-in guest for this room");
+    prefix = "RM-"+matches[0].id+"-";
+  } else {
+    const [[floor]] = await conn.query("SELECT id FROM restaurant_tables WHERE number=? AND is_active=1 FOR UPDATE",[table]);
+    if (!floor) fail(409,"Table unavailable");
+  }
   const [[active]] = await conn.query("SELECT * FROM tokens WHERE table_number=? AND status='active' ORDER BY id DESC LIMIT 1 FOR UPDATE",[table]);
   if (Number(body.tokenId || 0)!==Number(active?.id || 0)) fail(409,"Table changed. Reopen the table before ordering.");
+  if (active && (room ? !active.token_code.startsWith(prefix) : active.token_code.startsWith("RM-")))
+    fail(409,"An order for another visit is active. Settle it before continuing.");
+  if (active) {
+    const [[bill]]=await conn.query("SELECT id FROM bills WHERE token_id=? LIMIT 1 FOR UPDATE",[active.id]);
+    if (bill) fail(409,"An invoice already exists. Review the bill before adding items.");
+  }
   let tokenId = active?.id;
   let waiter;
   if (active) {
@@ -65,21 +81,27 @@ exports.submit = transaction(async (conn,{body,user}) => {
   } else {
     waiter = await owner(conn,user.role==="waiter" ? user.id : body.waiterId);
     const [visit] = await conn.query("INSERT INTO tokens (token_code,table_number,waiter_id,waiter_name) VALUES (?,?,?,?)",
-      ["VIS-"+randomUUID().slice(0,12),table,waiter.id,waiter.name]);
+      [prefix+randomUUID().slice(0,12),table,waiter.id,waiter.name]);
     tokenId = visit.insertId;
   }
-  const [[pending]] = await conn.query("SELECT id FROM orders WHERE table_number=? AND status='pending' AND (token_id=? OR token_id IS NULL) ORDER BY id DESC LIMIT 1 FOR UPDATE",[table,tokenId]);
+  const [[pending]] = await conn.query("SELECT id FROM orders WHERE table_number=? AND status='pending' AND token_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE",[table,tokenId]);
   let orderId = pending?.id;
   if (!orderId) {
     const [order] = await conn.query("INSERT INTO orders (table_number,token_id,waiter_id,waiter_name,status) VALUES (?,?,?,?,'pending')",[table,tokenId,waiter.id,waiter.name]);
     orderId = order.insertId;
   }
-  await conn.query("INSERT INTO token_items (token_id,item_name,qty,rate) VALUES ?",[items.map(i=>[tokenId,i.name,i.quantity,i.price])]);
-  await conn.query("INSERT INTO order_items (order_id,name,quantity,unit_price,tax_percent,tax_amount,total) VALUES ?",[items.map(i=>[orderId,i.name,i.quantity,i.price,0,0,Math.round(i.price*i.quantity*100)/100])]);
+  const linked = [];
+  for (const item of items) {
+    const [tokenLine] = await conn.query("INSERT INTO token_items (token_id,item_name,qty,rate) VALUES (?,?,?,?)",
+      [tokenId,item.name,item.quantity,item.price]);
+    const [orderLine] = await conn.query("INSERT INTO order_items (order_id,name,quantity,unit_price,tax_percent,tax_amount,total) VALUES (?,?,?,?,0,0,?)",
+      [orderId,item.name,item.quantity,item.price,Math.round(item.price*item.quantity*100)/100]);
+    linked.push({...item,tokenId,tokenItemId:tokenLine.insertId,orderItemId:orderLine.insertId});
+  }
   await conn.query(`UPDATE orders SET token_id=?,waiter_id=?,waiter_name=?,
     subtotal=(SELECT SUM(total) FROM order_items WHERE order_id=?),total_amount=subtotal+COALESCE(tax_amount,0) WHERE id=?`,
     [tokenId,waiter.id,waiter.name,orderId,orderId]);
-  const ticket = await insertKitchenTicket(conn,{table,items,prepTimeMinutes:body.prepTimeMinutes,entityType:"Table"},waiter.name);
+  const ticket = await insertKitchenTicket(conn,{table,items:linked,prepTimeMinutes:body.prepTimeMinutes,entityType:room?"Room":"Table"},waiter.name);
   return {tokenId,orderId,waiter,ticket,kotNo:ticket.kot};
 });
 

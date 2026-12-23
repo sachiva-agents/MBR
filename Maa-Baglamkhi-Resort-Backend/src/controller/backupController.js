@@ -101,7 +101,7 @@ const ensureBackupSettingsRow = async () => {
       last_run_status VARCHAR(255) DEFAULT NULL,
       last_file VARCHAR(255) DEFAULT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
   await db.query("INSERT IGNORE INTO backup_settings (id,enabled,schedule_type,dest_dir) VALUES (1,1,'daily',?)",[backupDir]);
 };
@@ -210,13 +210,29 @@ const spawnStdin = (cmd, args, file) => transfer(cmd, args, file, false);
 // Shared by POST /run and the scheduler so the two paths never diverge.
 // Only rotate files created by this scheduler. Legacy and pre-restore files
 // are never candidates. A failed mirror copy must not prune the local set.
+async function fileDigest(file) {
+  const hash=require("node:crypto").createHash("sha256");
+  for await(const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
 async function publishBackup(dir,name) {
   const mirror = process.env.BACKUP_MIRROR_DIR;
   if (mirror) {
     if (path.resolve(mirror)===path.resolve(dir)) throw Error("Choose a separate backup mirror directory");
     await fs.promises.mkdir(mirror,{recursive:true,mode:0o700});
-    await fs.promises.copyFile(path.join(dir,name),path.join(mirror,name+".part"));
-    await fs.promises.rename(path.join(mirror,name+".part"),path.join(mirror,name));
+    const source=path.join(dir,name);
+    const staging=path.join(mirror,name+".part");
+    if (await fs.promises.realpath(mirror)===await fs.promises.realpath(dir))
+      throw Error("Backup mirror resolves to the local directory");
+    await fs.promises.copyFile(source,staging,fs.constants.COPYFILE_EXCL);
+    try {
+      if(await fileDigest(source)!==await fileDigest(staging)) throw Error("Backup mirror verification failed");
+      await fs.promises.rename(staging,path.join(mirror,name));
+    } catch(error) {
+      await fs.promises.unlink(staging).catch(()=>{});
+      throw error;
+    }
   }
   const keep = Number(process.env.BACKUP_KEEP_FILES || 30);
   if (!Number.isSafeInteger(keep) || keep < 2) return;
@@ -242,7 +258,7 @@ const runBackup = async () => {
     // No dump client on PATH (ENOENT): fall back to an in-database clone of
     // the schema, the same fallback the reset tool uses, instead of
     // ENOENT-crashing the whole backup.
-    if (isSpawnNotFound(err)) {
+    if (isSpawnNotFound(err) && !process.env.BACKUP_MIRROR_DIR) {
       const cloneSchema = `mbb_backup_${base.replace(/[^0-9]/g, "")}`;
       await cloneDatabaseInDb(cloneSchema);
       await recordRun(`ok: in-database clone -> ${cloneSchema}`, null);
@@ -302,7 +318,7 @@ const cronDue = (expr, lastRunAt, now) => {
   // only fire if the last matching slot (today) has not fired yet
   const due = candidates[candidates.length - 1];
   if (!due) return false;
-  const last = lastRunAt ? new Date(String(lastRunAt).replace(" ", "T")) : null;
+  const last = lastRunAt ? new Date(lastRunAt) : null;
   return !last || last.getTime() < due.getTime();
 };
 

@@ -67,7 +67,7 @@ export default function AmenitiesConsumptionModal({ rooms, onClose, apiBase }) {
         quantity: qty,
         unitCost: unitCost ? parseFloat(unitCost) : 0,
         notes,
-        loggedBy: localStorage.getItem("username") || "Staff",
+        loggedBy: localStorage.getItem("name") || "Staff",
       });
       setQty(1);
       setUnitCost("");

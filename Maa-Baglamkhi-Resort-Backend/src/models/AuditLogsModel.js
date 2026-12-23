@@ -5,7 +5,13 @@ class AuditLogs {
     this.pool = pool
   }
 
-  async ensureSchema() {
+  ensureSchema() {
+    if (!this?.pool) return module.exports.ensureSchema()
+    if (!this.ready) this.ready=this.prepareSchema().catch(err=>{this.ready=null;throw err})
+    return this.ready
+  }
+
+  async prepareSchema() {
     const conn = await getConnection()
     try {
       await conn.beginTransaction()
@@ -33,10 +39,17 @@ class AuditLogs {
   KEY \`idx_created\` (\`created_at\`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
 
+      const [fields] = await conn.query("SHOW COLUMNS FROM audit_logs")
+      for (const [name,definition] of Object.entries({
+        user_name:"VARCHAR(191)",user_role:"VARCHAR(50)",module:"VARCHAR(50) DEFAULT 'unknown'",
+        user_agent:"VARCHAR(255)",response_body:"JSON",old_value:"JSON",new_value:"JSON"
+      })) {
+        if(!fields.some(field=>field.Field===name)) await conn.query("ALTER TABLE audit_logs ADD COLUMN "+name+" "+definition)
+      }
       await conn.commit()
     } catch (err) {
       await conn.rollback()
-      console.error('Schema error for audit_logs:', err.message)
+      throw err
     } finally {
       conn.release()
     }

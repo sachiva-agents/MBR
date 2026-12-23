@@ -132,7 +132,7 @@ async function createMachine(req, res) {
     const machine = await machinesModel.createMachine(validateMachineBody(req.body));
     res.status(201).json({ message: "Machine registered", machine: publicMachine(machine) });
   } catch (error) {
-    res.status(error.statusCode || 500).json({ message: error.message, error });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -146,7 +146,7 @@ async function listMachines(req, res) {
     );
     res.json({ machines: withPulls.map(({ row, lastPull }) => publicMachine(row, lastPull)) });
   } catch (error) {
-    res.status(500).json({ message: error.message, error });
+    res.status(500).json({ message: error.message });
   }
 }
 
@@ -159,7 +159,7 @@ async function updateMachine(req, res) {
     if (!machine) return res.status(404).json({ message: "Machine not found" });
     res.json({ message: "Machine updated", machine: publicMachine(machine) });
   } catch (error) {
-    res.status(error.statusCode || 500).json({ message: error.message, error });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -172,7 +172,7 @@ async function deleteMachine(req, res) {
     if (!deleted) return res.status(404).json({ message: "Machine not found" });
     res.json({ message: "Machine removed", id });
   } catch (error) {
-    res.status(error.statusCode || 500).json({ message: error.message, error });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -206,7 +206,7 @@ async function verifyTime(req, res) {
     const result = await zk.verifyTime(machine);
     res.json({ machine: machine.name, ...result });
   } catch (error) {
-    res.status(error.statusCode || 500).json({ message: error.message, error });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -303,7 +303,7 @@ async function sync(req, res) {
     });
     res.json({ message: "ZK sync complete", ...summary });
   } catch (error) {
-    res.status(error.statusCode || 500).json({ message: error.message, error });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -316,7 +316,7 @@ async function pulls(req, res) {
     const rows = await machinesModel.pullsForMachine(machine.id, Number(req.query.limit) || 20);
     res.json({ pulls: rows });
   } catch (error) {
-    res.status(500).json({ message: error.message, error });
+    res.status(500).json({ message: error.message });
   }
 }
 
@@ -328,7 +328,7 @@ async function badgeMap(req, res) {
     const rows = await machinesModel.listBadgeMappings();
     res.json({ mappings: rows });
   } catch (error) {
-    res.status(500).json({ message: error.message, error });
+    res.status(500).json({ message: error.message });
   }
 }
 
@@ -346,7 +346,7 @@ async function badgeMapSet(req, res) {
     await machinesModel.mapBadge(device, empId);
     res.json({ mapped: { deviceUserId: device, employeeId: empId } });
   } catch (error) {
-    res.status(500).json({ message: error.message, error });
+    res.status(500).json({ message: error.message });
   }
 }
 
@@ -358,7 +358,7 @@ async function badgeMapDelete(req, res) {
     await machinesModel.unmapBadge(device);
     res.json({ unmapped: device });
   } catch (error) {
-    res.status(500).json({ message: error.message, error });
+    res.status(500).json({ message: error.message });
   }
 }
 

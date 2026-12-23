@@ -872,7 +872,7 @@ const sendInvoiceNotifications = async (invoice, attachment, options = {}) => {
     `• Status: *${invStatus}*`
   );
 
-  const resort = await resortProfiles.invoiceProfile();
+  const resort = await resortProfiles.forPrint();
   const customerMessage =
     options.customerMessage ||
     `🏨 *${resort.name}*\n` +
@@ -964,7 +964,7 @@ const sendBookingConfirmation = async (booking, options = {}) => {
 
   const detailsBlock = buildBookingDetailsBlock(booking);
 
-  const resort = await resortProfiles.invoiceProfile();
+  const resort = await resortProfiles.forPrint();
   const customerMessage =
     options.customerMessage ||
     `Dear ${guestName},\n\nThank you for choosing ${resort.name}!\n\nYour booking has been confirmed. Here are your booking details:\n\n${detailsBlock}\n\nWe look forward to welcoming you!\n\nFor any queries, please contact us.\n\nRegards,\n${resort.name}`;
@@ -1014,7 +1014,7 @@ const sendBookingCancellation = async (booking, options = {}) => {
     ? `\n• Refund Amount: ₹${refundAmount.toFixed(2)}`
     : "";
 
-  const resort = await resortProfiles.invoiceProfile();
+  const resort = await resortProfiles.forPrint();
   const customerMessage =
     options.customerMessage ||
     `🏨 *${resort.name}*\n📍 ${resort.address}\n\n` +

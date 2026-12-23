@@ -194,7 +194,7 @@ const buildReceiptHtml = ({
   const grandTotal = Number(computedTotal || 0) > 0 ? Number(computedTotal) : localTotal;
   const netTotal = Math.round(grandTotal);
   const roundUp = Number((netTotal - grandTotal).toFixed(2));
-  const userName = localStorage.getItem("name") || localStorage.getItem("username") || "POS User";
+  const userName = localStorage.getItem("name") || "POS User";
   const entityLabel = String(entityType || invoice?.entityType || "Table").toLowerCase() === "room" ? "Room No" : "Table No";
   const kotNos = explicitKotNo
     ? String(explicitKotNo)
@@ -1296,7 +1296,7 @@ const Payment = ({
     bookingId: selectedChargeRoom?.bookingId || null,
     bookingCode: selectedChargeRoom?.bookingCode || "",
     sourceTableNumber: invoice?.table || "",
-    createdBy: localStorage.getItem("name") || localStorage.getItem("username") || "Restaurant POS",
+    createdBy: localStorage.getItem("name") || "Restaurant POS",
   });
 
   const validatePaymentDetails = () => {

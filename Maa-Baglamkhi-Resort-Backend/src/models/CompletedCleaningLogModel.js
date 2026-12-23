@@ -24,7 +24,7 @@ async function ensureSchema() {
       INDEX idx_hk_completed_room_no (room_no),
       INDEX idx_hk_completed_assignee (assignee),
       INDEX idx_hk_completed_at (completed_at)
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   if (!(await columnExists(TABLE_NAME, "verified_at"))) {

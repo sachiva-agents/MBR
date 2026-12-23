@@ -19,6 +19,7 @@ async function session(email){
  return {...u,token:jwt.sign(u,process.env.JWT_SECRET)};
 }
 (async()=>{
+await require('../src/models/PermissionsModel').seed();
 const admin=(await session('admin@resort.com')).token;
 const people={};
 for(const name of ['staff','cleaner','chef','accountant','housekeeping','waiter','kitchen','manager','receptionist']){

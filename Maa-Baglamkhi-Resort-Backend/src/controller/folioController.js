@@ -26,7 +26,7 @@ const ensureSchema = async () => {
       created_by  VARCHAR(100) DEFAULT 'Front Desk',
       created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
-    ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 };
 
@@ -183,10 +183,11 @@ exports.getTotals = async (req, res) => {
     // must be added to charges, not skipped — omitting it is what made the UI
     // show Total Charges ₹1,900 against a Net Balance of ₹2,000.
     const roomRent = await readRoomRent(bookingIdNum);
-    const advance = await getAdvancePaid(bookingIdNum);
+    const [[booking]] = await db.query("SELECT advance_amount,discount_amount FROM bookings WHERE id=?",[bookingIdNum]);
+    const advance = await getAdvancePaid(bookingIdNum, booking?.advance_amount);
 
     const charges   = round2(buckets.charges + roomRent);
-    const discounts = round2(buckets.discounts);
+    const discounts = round2(buckets.discounts + Number(booking?.discount_amount || 0));
     const refunds   = round2(buckets.refunds);
     const payments  = round2(buckets.payments + advance);
 

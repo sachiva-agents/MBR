@@ -37,6 +37,30 @@ import TransactionForm from "../components/Accounts/forms/TransactionForm";
 import CustomerHistoryModal from "../components/Accounts/CustomerHistoryModal";
 import API from "../api";
 
+function confirmDeletion(message) {
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "m-auto w-[min(92vw,26rem)] rounded-2xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-950/50";
+    dialog.setAttribute("aria-label", "Confirm deletion");
+    const prompt = document.createElement("p");
+    prompt.textContent = message;
+    const actions = document.createElement("form");
+    actions.method = "dialog";
+    actions.className = "mt-6 flex justify-end gap-3";
+    for (const label of ["Cancel","Delete"]) {
+      const button = document.createElement("button");
+      button.textContent = button.value = label;
+      button.className = "rounded-lg px-4 py-2 font-semibold " +
+        (label==="Delete" ? "bg-red-700 text-white" : "bg-slate-100 text-slate-900");
+      actions.append(button);
+    }
+    dialog.append(prompt,actions);
+    dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue==="Delete"); };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 const formatINR = (amount) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -344,7 +368,7 @@ const AccountsModuleCard = ({
   };
 
   const handleDeleteClick = async (row) => {
-    const confirmed = window.confirm(`Delete this ${title.toLowerCase()} record?`);
+    const confirmed = await confirmDeletion(`Delete this ${title.toLowerCase()} record?`);
     if (!confirmed) return;
 
     await onDelete(row.id);
@@ -1056,7 +1080,7 @@ const Accounts = () => {
   };
 
   const handleDeleteTransaction = async (id) => {
-    const confirmed = window.confirm(
+    const confirmed = await confirmDeletion(
       "Are you sure you want to delete this transaction? This action cannot be undone.",
     );
     if (!confirmed) return;

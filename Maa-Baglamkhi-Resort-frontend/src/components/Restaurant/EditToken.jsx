@@ -220,14 +220,15 @@ const EditToken = () => {
           return (
             orderRef === String(table) &&
             orderEntityType.toLowerCase() === String(entityType).toLowerCase() &&
-            String(order.status || "").toLowerCase() !== "cancelled"
+            !["served","cancelled"].includes(String(order.status || "").toLowerCase()) &&
+            (!Array.isArray(order.items) || order.items.every(line => !line.tokenId || Number(line.tokenId) === Number(tokenData?.id)))
           );
         });
 
         // Create merged object with both kitchen and token status
         const mergedOrder = match ? {
           ...match,
-          tokenOrderStatus: tokenData?.order_status || null,
+          tokenOrderStatus: match.status || tokenData?.order_status || null,
         } : null;
 
         if (!active) return false;
@@ -309,12 +310,12 @@ const EditToken = () => {
 
   // Pick Up Order - mark order as picked up from kitchen
   const handlePickup = async () => {
-    if (!tokenId) {
+    if (!kitchenOrder?.id) {
       showAlert("Token not found", "warning");
       return;
     }
     try {
-      await API.patch(`/waiter/orders/${tokenId}/pickup`);
+      await API.patch(`/waiter/orders/${kitchenOrder.id}/pickup`);
       showAlert("Order picked up successfully!", "success");
       window.dispatchEvent(new Event("tokenUpdated"));
       window.dispatchEvent(new Event("live-board-updated"));
@@ -325,12 +326,12 @@ const EditToken = () => {
 
   // Mark Order Served - complete the serving process
   const handleServed = async () => {
-    if (!tokenId) {
+    if (!kitchenOrder?.id) {
       showAlert("Token not found", "warning");
       return;
     }
     try {
-      await API.patch(`/waiter/orders/${tokenId}/served`);
+      await API.patch(`/waiter/orders/${kitchenOrder.id}/served`);
       showAlert("Order marked as served!", "success");
       window.dispatchEvent(new Event("tokenUpdated"));
       window.dispatchEvent(new Event("live-board-updated"));
@@ -572,7 +573,7 @@ const EditToken = () => {
                     Pick Up Order
                   </button>
                 )}
-                {String(tokenOrderStatus || kitchenOrder?.status || "").toLowerCase() === "picked_up" && (
+                {String(tokenOrderStatus || kitchenOrder?.status || "").toLowerCase().replace(/ +/g, "_") === "picked_up" && (
                   <button
                     onClick={handleServed}
                     className="rounded-[16px] bg-cyan-600 px-4 py-2.5 text-lg font-bold text-white transition hover:bg-cyan-700"

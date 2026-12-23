@@ -496,16 +496,7 @@ const Dashboard = () => {
   }).length;
   const liveCheckins = selectedBoardDay?.arrivals?.length || apiMetrics.todayCheckins || 0;
   const occupancyRate = liveTotalRooms ? `${Math.round((liveOccupiedRooms / liveTotalRooms) * 100)}%` : "0%";
-  // "Today's Revenue" must always reflect the authoritative figure computed by
-  // the backend (/dashboard/metrics -> getTodayRevenue), which sums invoices,
-  // restaurant bills, banquet bookings, and room bookings for CURDATE() on the
-  // server. We previously overrode this with a client-side "liveRevenue" that
-  // only summed today's *hotel arrivals* paid/collected amounts for whichever
-  // date happened to be selected in the Stay Overview board (which can silently
-  // fall back to a non-today date, see the stayOverview effect above). That
-  // partial, sometimes wrong-day number is what made the card look "fake" —
-  // it ignored restaurant + banquet revenue entirely and could reflect the
-  // wrong day. Always trust the backend total instead.
+  // Receipts follow the server date independently of the Stay Overview date.
   const displayRevenue = Number(apiMetrics.todayRevenue || 0);
   const totalGeneratedRevenue = Number(apiMetrics.totalRevenueGenerated || 0);
   const metricPanelData = {
@@ -559,7 +550,7 @@ const Dashboard = () => {
     {
       title: "Today's Revenue",
       value: `Rs. ${Number(displayRevenue || 0).toLocaleString()}`,
-      subtitle: "Front desk and F&B",
+      subtitle: "Receipts less refunds",
       icon: FaRupeeSign,
       gradient: "bg-amber-500",
       route: "/accounts",
@@ -594,7 +585,7 @@ const Dashboard = () => {
     {
       title: "Total Revenue Generated",
       value: `Rs. ${totalGeneratedRevenue.toLocaleString()}`,
-      subtitle: "All billed revenue",
+      subtitle: "All receipts less refunds",
       icon: FaClipboardCheck,
       gradient: "bg-slate-900",
       route: "/accounts",

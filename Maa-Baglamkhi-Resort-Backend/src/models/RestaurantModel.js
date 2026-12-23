@@ -80,42 +80,15 @@ const ensureSchema = async () => {
   bootstrapInFlight = (async () => {
     try {
       // ── DDL ONLY — fast, idempotent ─────────────────────────────────────
-      await run(`
-        CREATE TABLE IF NOT EXISTS ${TABLES_TABLE} (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          number VARCHAR(50) NOT NULL UNIQUE
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("restaurant_tables"));
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS menu_categories (
-          id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-          name VARCHAR(120) NOT NULL,
-          description TEXT DEFAULT NULL,
-          sort_order INT DEFAULT 0,
-          is_active TINYINT(1) DEFAULT 1
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("menu_categories"));
       await run(`
         INSERT IGNORE INTO menu_categories (id, name, sort_order) VALUES
           (1, 'Others', 0), (2, 'Starters', 1), (3, 'Mains', 2), (4, 'Desserts', 3)
       `);
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS menu_items (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          name VARCHAR(191) NOT NULL,
-          price DECIMAL(10,2) NOT NULL DEFAULT 0,
-          category VARCHAR(120) DEFAULT 'Other',
-          table_number VARCHAR(50) DEFAULT NULL,
-          image_url VARCHAR(255) DEFAULT NULL,
-          tax DECIMAL(6,2) NOT NULL DEFAULT 5,
-          happy_hour_price DECIMAL(10,2) DEFAULT NULL,
-          happy_hour_start TIME DEFAULT NULL,
-          happy_hour_end TIME DEFAULT NULL,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("menu_items"));
 
       await ensureColumn(TABLES_TABLE, "status", "VARCHAR(50) DEFAULT 'available' AFTER number");
       await ensureColumn(TABLES_TABLE, "guestCount", "INT DEFAULT 4 AFTER status");
@@ -151,18 +124,7 @@ const ensureSchema = async () => {
         }
       };
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS orders (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          table_number VARCHAR(50) NOT NULL,
-          waiter_name VARCHAR(191) DEFAULT NULL,
-          status VARCHAR(30) NOT NULL DEFAULT 'pending',
-          subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
-          tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-          total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("orders"));
 
       // The v4 layout (schema-v4.sql / OrdersModel) is authoritative when it
       // already exists; these guard ALTERs only top up a legacy camelCase
@@ -174,37 +136,9 @@ const ensureSchema = async () => {
       await ensureColumnSafe("orders", "total_amount", "DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER tax_amount");
       await ensureIndex("orders", "idx_orders_waiter_name", "INDEX idx_orders_waiter_name (waiter_name)");
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS order_items (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          order_id INT NOT NULL,
-          name VARCHAR(191) NOT NULL,
-          price DECIMAL(10,2) NOT NULL DEFAULT 0,
-          quantity INT NOT NULL DEFAULT 1,
-          CONSTRAINT fk_order_items_order
-          FOREIGN KEY (order_id) REFERENCES orders(id)
-          ON DELETE CASCADE
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("order_items"));
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS bills (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          table_number VARCHAR(50) NOT NULL,
-          entity_type VARCHAR(30) DEFAULT 'Table',
-          customer_name VARCHAR(191) DEFAULT NULL,
-          phone VARCHAR(30) DEFAULT NULL,
-          subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
-          service_charge DECIMAL(10,2) NOT NULL DEFAULT 0,
-          tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-          total DECIMAL(10,2) NOT NULL DEFAULT 0,
-          discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-          paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-          payment_method VARCHAR(50) DEFAULT NULL,
-          payment_status VARCHAR(50) DEFAULT 'unpaid',
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("bills"));
 
       await ensureColumnSafe("bills", "customerName", "VARCHAR(191) DEFAULT NULL AFTER table_number");
       await ensureColumnSafe("bills", "token_id", "INT DEFAULT NULL AFTER table_number");
@@ -248,7 +182,7 @@ const ensureSchema = async () => {
           payment_id INT DEFAULT NULL,
           account_transaction_id INT DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
 
       // This table ships in two layouts: the legacy camelCase one created
@@ -293,26 +227,10 @@ const ensureSchema = async () => {
           approved_by VARCHAR(191) DEFAULT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
 
-      await run(`
-        CREATE TABLE IF NOT EXISTS restaurant_split_bills (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          bill_id INT DEFAULT NULL,
-          table_number VARCHAR(50) NOT NULL,
-          entity_type VARCHAR(30) DEFAULT 'Table',
-          split_label VARCHAR(80) NOT NULL,
-          split_no INT NOT NULL,
-          split_count INT NOT NULL,
-          subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
-          gst DECIMAL(10,2) NOT NULL DEFAULT 0,
-          total DECIMAL(10,2) NOT NULL DEFAULT 0,
-          payment_method VARCHAR(50) DEFAULT NULL,
-          items_json LONGTEXT DEFAULT NULL,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci
-      `);
+      await run(require("../utils/tableDefinition")("restaurant_split_bills"));
 
       // waiter backfill: tokens has no "waiter" column (the live name is
       // waiter_name, and on a fresh DB the tokens table may not exist at all
