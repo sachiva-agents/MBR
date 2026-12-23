@@ -2147,6 +2147,7 @@ const listPayrollRecords = async (req, res) => {
       sp.allowances,
       sp.deductions,
       sp.net_salary,
+      sp.attendance_days, sp.notes,
       sp.paid_amount,
       sp.payment_date,
       sp.payment_method,
@@ -2183,7 +2184,8 @@ const listPayrollRecords = async (req, res) => {
         id: r.id,
         staff_name: (r.staff_name || "").trim() || `Employee #${r.employee_code || r.id}`,
         payroll_month: payrollMonth,
-        attendance_days: 0,
+        attendance_days: r.attendance_days,
+        notes: r.notes,
         base_salary: round2(r.basic_salary),
         allowance: round2(r.allowances),
         deduction: round2(r.deductions),
@@ -2230,37 +2232,37 @@ const resolveEmployeeId = async (staffName) => {
   }
 };
 
+function payrollFields(body, existing = {}) {
+  const raw = String(body.payrollMonth ?? "").trim();
+  let month = null;
+  if (raw) {
+    const label = raw.match(/^([a-z]{3})-(\d{4})$/i);
+    const iso = raw.match(/^(\d{4})-(\d{2})(?:-\d{2})?$/);
+    const index = label ? MONTH_ABBR.findIndex(m => m.toLowerCase() === label[1].toLowerCase()) + 1 : Number(iso?.[2]);
+    if (!(index >= 1 && index <= 12)) return null;
+    month = (label?.[2] ?? iso[1]) + "-" + String(index).padStart(2, "0") + "-01";
+  } else if (!existing.id || body.payrollMonth !== undefined) return null;
+  const days = body.attendanceDays === undefined ? existing.attendance_days ?? null : Number(body.attendanceDays);
+  if (days !== null && (!Number.isFinite(Number(days)) || days < 0 || days > 31)) return null;
+  const salary = [body.baseSalary ?? existing.basic_salary ?? 0, body.allowance ?? existing.allowances ?? 0, body.deduction ?? existing.deductions ?? 0].map(Number);
+  if (salary.some(n => !Number.isFinite(n) || n < 0)) return null;
+  const [base, allowance, deduction] = salary.map(n => round2(n));
+  const status = normalizeText(body.status ?? existing.status ?? "draft");
+  if (!["draft","approved","paid","cancelled"].includes(status)) return null;
+  return { month, days, base, allowance, deduction, net: round2(base + allowance - deduction), status,
+    notes: body.notes === undefined ? existing.notes ?? null : body.notes };
+}
+
 const addPayrollRecord = async (req, res) => {
-  const { staffName, payrollMonth, baseSalary, allowance, deduction, netSalary, status, notes } = req.body;
-
   try {
-    if (!staffName) return res.status(400).json({ message: "staffName is required" });
-
-    const employeeId = await resolveEmployeeId(staffName);
-    if (!employeeId) return res.status(400).json({ message: "Could not resolve or create the employee for this payroll record" });
-
-    // payrollMonth is "Mar-2026" from the UI; store as the first of that month.
-    let monthDate = normalizeDateInput(payrollMonth);
-    if (!monthDate) {
-      const m = String(payrollMonth || "").match(/^([A-Za-z]{3})-(\d{4})$/);
-      if (m) {
-        const idx = MONTH_ABBR.findIndex((x) => x.toLowerCase() === m[1].toLowerCase());
-        monthDate = `${m[2]}-${String(idx >= 0 ? idx + 1 : 1).padStart(2, "0")}-01`;
-      }
-    }
-    if (!monthDate) monthDate = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
-
-    const computedNet = netSalary !== undefined
-      ? round2(netSalary)
-      : round2(toNumber(baseSalary) + toNumber(allowance) - toNumber(deduction));
-
+    const p = payrollFields(req.body);
+    if (!p) return res.status(400).json({ message: "Invalid payroll month, attendance, amounts or status" });
+    const employeeId = await resolveEmployeeId(req.body.staffName);
+    if (!employeeId) return res.status(400).json({ message: "Employee required" });
     const [result] = await query(
-      `INSERT INTO salary_payments
-         (employee_id, month, basic_salary, allowances, deductions, net_salary, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [employeeId, monthDate, round2(baseSalary), round2(allowance), round2(deduction), computedNet, normalizeText(status) || "draft"],
+      "INSERT INTO salary_payments (employee_id, month, attendance_days, basic_salary, allowances, deductions, net_salary, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [employeeId, p.month, p.days, p.base, p.allowance, p.deduction, p.net, p.status, p.notes],
     );
-
     res.status(201).json({ message: "Payroll record added", id: result.insertId });
   } catch (error) {
     res.status(500).json({ message: "Failed to add payroll record", error: error.message });
@@ -2268,35 +2270,14 @@ const addPayrollRecord = async (req, res) => {
 };
 
 const updatePayrollRecord = async (req, res) => {
-  const { baseSalary, allowance, deduction, netSalary, status, notes } = req.body;
-
   try {
-    const existing = await queryOne("SELECT id FROM salary_payments WHERE id = ?", [req.params.id]);
+    const existing = await queryOne("SELECT * FROM salary_payments WHERE id = ?", [req.params.id]);
     if (!existing) return res.status(404).json({ message: "Payroll record not found" });
-
-    const computedNet = netSalary !== undefined
-      ? round2(netSalary)
-      : (baseSalary !== undefined || allowance !== undefined || deduction !== undefined)
-        ? round2(toNumber(baseSalary) + toNumber(allowance) - toNumber(deduction))
-        : null;
-
+    const p = payrollFields(req.body, existing);
+    if (!p) return res.status(400).json({ message: "Invalid payroll month, attendance, amounts or status" });
     await query(
-      `UPDATE salary_payments
-          SET basic_salary = COALESCE(?, basic_salary),
-              allowances = COALESCE(?, allowances),
-              deductions = COALESCE(?, deductions),
-              net_salary = COALESCE(?, net_salary),
-              status = COALESCE(?, status),
-              updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?`,
-      [
-        baseSalary !== undefined ? round2(baseSalary) : null,
-        allowance !== undefined ? round2(allowance) : null,
-        deduction !== undefined ? round2(deduction) : null,
-        computedNet,
-        normalizeText(status) || null,
-        req.params.id,
-      ],
+      "UPDATE salary_payments SET month=COALESCE(?,month), attendance_days=?, basic_salary=?, allowances=?, deductions=?, net_salary=?, status=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+      [p.month, p.days, p.base, p.allowance, p.deduction, p.net, p.status, p.notes, existing.id],
     );
     res.json({ message: "Payroll record updated" });
   } catch (error) {

@@ -32,7 +32,7 @@ try {
     const user = rows.find(x => x.version === 0) || rows[0];
     assert(user, 'Missing test user for ' + role);
     const token = jwt.sign(user, process.env.JWT_SECRET, {
-      expiresIn: '5m'
+      expiresIn: process.env.QA_REVIEW_EDITS==='1' ? '10m' : '5m'
     });
     const p = await browser.newPage({
       viewport: {
@@ -68,7 +68,7 @@ try {
       });
     });
     p.setDefaultTimeout(6000);
-    p.on("dialog",d=>d.accept());
+    p.on("dialog",d=>d.accept(d.message()==="Enter new room number" ? "889" : undefined));
     p.on("pageerror",e=>problems.push(e.message));
     const submit = async (click, suffix) => {
       const [response] = await Promise.all([
@@ -78,7 +78,14 @@ try {
       assert.ok(response.ok(),suffix+" "+response.status());
     };
     if(process.env.QA_REVIEW_EDITS==="1"){
-      await (await import("./review-edits.mjs")).reviewEdits(p,base);
+      await db.query("INSERT IGNORE INTO payment_methods(name,code) VALUES (?,?)",["Cash","cash"]);
+      const bcrypt=require("bcryptjs");
+      const current=crypto.randomUUID()+"Aa1!", next=crypto.randomUUID()+"Aa1!";
+      await db.query("UPDATE users SET password_hash=? WHERE id=?",[await bcrypt.hash(current,10),user.id]);
+      await (await import("./review-edits.mjs")).reviewEdits(p,base,{current,next,async verify(){
+        const [[row]]=await db.query("SELECT password_hash FROM users WHERE id=?",[user.id]);
+        assert.ok(await bcrypt.compare(next,row.password_hash));
+      }});
       assert.deepEqual(problems,[]);
     } else {
     await p.goto(base+'/hotel/all-bookings',{waitUntil:'networkidle'});

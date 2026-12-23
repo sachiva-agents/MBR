@@ -10,6 +10,8 @@ const mysql=require("mysql2/promise"),{spawnSync}=require("node:child_process");
  await db.query("USE "+schema);
  const [tables]=await db.query("SELECT table_name n FROM information_schema.tables WHERE table_schema=? AND table_type='BASE TABLE'",[source]);
  for(const {n} of tables) if(/^[a-zA-Z0-9_]+$/.test(n))await db.query("CREATE TABLE `"+n+"` LIKE "+source+".`"+n+"`");
+ await db.query(require("node:fs").readFileSync(require.resolve("../migrations/20261223_payroll_details.sql"),"utf8"));
+ await db.query(require("node:fs").readFileSync(require.resolve("../migrations/20261223_assignment_task.sql"),"utf8"));
  const roles=require("../src/utils/systemRoles").SYSTEM_ROLES;
  for(const [name,label] of roles) {
    const [role]=await db.query("INSERT INTO roles(name,display_name,is_system) VALUES (?,?,1)",[name,label]);
@@ -34,7 +36,7 @@ const mysql=require("mysql2/promise"),{spawnSync}=require("node:child_process");
      }
    }
    if(file==="browser") await db.query("INSERT IGNORE INTO payment_methods(name,code) VALUES ('Cash','cash')");
-   const child=file==="browser" ? spawnSync(process.execPath,[(process.argv.includes("--stay-browser") || process.argv.includes("--edits"))?"tests/stay-browser.mjs":"tests/dashboard-roles.mjs"],{cwd:"../Maa-Baglamkhi-Resort-frontend",env:{...env,QA_REVIEW_EDITS:process.argv.includes("--edits")?"1":"0",QA_WORKSPACES:"1",QA_CUSTOM_ONLY:process.argv.includes("--custom-only")?"1":"",QA_ROUTE_REVIEW:""},stdio:["ignore","inherit","pipe"],encoding:"utf8",timeout:300000}) : spawnSync(process.execPath,["test/"+file+".cjs"],{env,encoding:"utf8",timeout:300000});
+   const child=file==="browser" ? spawnSync(process.execPath,[(process.argv.includes("--stay-browser") || process.argv.includes("--edits"))?"tests/stay-browser.mjs":"tests/dashboard-roles.mjs"],{cwd:"../Maa-Baglamkhi-Resort-frontend",env:{...env,QA_REVIEW_EDITS:process.argv.includes("--edits")?"1":"0",QA_WORKSPACES:"1",QA_CUSTOM_ONLY:process.argv.includes("--custom-only")?"1":"",QA_ROUTE_REVIEW:""},stdio:["ignore","inherit","pipe"],encoding:"utf8",timeout:process.argv.includes("--edits")?600000:300000}) : spawnSync(process.execPath,["test/"+file+".cjs"],{env,encoding:"utf8",timeout:300000});
    if(child.stdout)console.log(child.stdout.slice(file==="concurrent"?-3500:-1100));
    if(child.status!==0)throw child.error||Error(child.stderr.slice(-1450));
  }

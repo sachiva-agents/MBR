@@ -440,6 +440,7 @@ const AccountsModuleCard = ({
                 ) : (
                   <input
                     type={field.type || "text"}
+                    readOnly={Boolean(editingId && field.name === "staffName")}
                     name={field.name}
                     value={form[field.name]}
                     onChange={handleChange}
@@ -1897,7 +1898,7 @@ const Accounts = () => {
           type: "select",
           required: true,
           defaultValue: "Draft",
-          options: ["Draft", "Processed", "Paid"],
+          options: ["Draft", "Approved", "Paid", "Cancelled"],
         },
         { name: "notes", label: "Notes", type: "textarea" },
       ],
@@ -1918,11 +1919,11 @@ const Accounts = () => {
       toFormState: (row) => ({
         staffName: row.staff_name || "",
         payrollMonth: row.payroll_month || "",
-        attendanceDays: row.attendance_days || 0,
+        attendanceDays: row.attendance_days ?? "",
         baseSalary: row.base_salary || 0,
         allowance: row.allowance || 0,
         deduction: row.deduction || 0,
-        status: row.status || "Draft",
+        status: (row.status || "draft").replace(/^./, c => c.toUpperCase()),
         notes: row.notes || "",
       }),
     },

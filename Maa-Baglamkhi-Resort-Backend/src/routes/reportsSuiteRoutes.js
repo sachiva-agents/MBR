@@ -99,7 +99,7 @@ router.get("/mis", async (req, res) => {
     const sql = `
       SELECT
         pm.name AS method,
-        COALESCE(SUM(p.amount), 0) AS total
+        COALESCE(SUM(CASE WHEN p.payment_type='refund' THEN 0 ELSE p.amount END), 0) AS total
       FROM payments p
       LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
       WHERE p.status = 'completed' AND DATE(p.created_at) >= ? AND DATE(p.created_at) <= ?
@@ -159,7 +159,7 @@ router.get("/invoice-register", async (req, res) => {
   const invoices = hasInvoices
     ? await queryOrEmpty(
         `SELECT
-           i.id,
+           i.id, i.booking_id,
            i.invoice_no,
            i.invoice_no AS invoiceNumber,
            DATE_FORMAT(COALESCE(i.created_at, i.updated_at), '%Y-%m-%d') AS date,
@@ -167,8 +167,8 @@ router.get("/invoice-register", async (req, res) => {
            i.payment_status AS paymentStatus,
            i.payment_mode AS paymentMode,
            i.total_amount AS total,
-           i.amount_paid AS paid,
-           (i.total_amount - COALESCE(i.amount_paid, 0)) AS balance,
+           i.paid_amount AS paid,
+           (i.total_amount - COALESCE(i.paid_amount, 0)) AS balance,
            i.notes
          FROM invoices i
          WHERE DATE(COALESCE(i.created_at, i.updated_at)) >= ? AND DATE(COALESCE(i.created_at, i.updated_at)) <= ?
@@ -187,7 +187,7 @@ router.get("/invoice-register", async (req, res) => {
            b.total_amount AS total,
            b.balance_amount AS balance,
            (
-             SELECT COALESCE(SUM(p.amount), 0) FROM payments p
+             SELECT COALESCE(SUM(CASE WHEN p.payment_type='refund' THEN -p.amount ELSE p.amount END), 0) FROM payments p
              WHERE p.booking_id = b.id AND p.status = 'completed'
            ) AS paid
          FROM bookings b
@@ -198,9 +198,10 @@ router.get("/invoice-register", async (req, res) => {
       )
     : [];
 
+  const billed = new Set(invoices.map(i => i.booking_id));
   const rows = [
     ...invoices.map((r) => ({ source: "invoices", reference: r.invoiceNumber || r.invoice_no, ...r })),
-    ...bookings.map((r) => ({ source: "bookings", reference: r.booking_code, ...r })),
+    ...bookings.filter(b => !billed.has(b.id)).map((r) => ({ source: "bookings", reference: r.booking_code, ...r })),
   ];
   const columns = ["source", "reference", "date", "status", "paymentStatus", "paymentMode", "total", "paid", "balance", "notes"];
   const total = round2(rows.reduce((a, r) => a + Number(r.total || 0), 0));
@@ -255,6 +256,14 @@ router.get("/service-wise", async (req, res) => {
 
 // ── 4. Room occupancy (per room for the period) ──────────────────────────
 
+// Allocate the booking total in proportion to room charges, splitting equally
+// when historical lines have no prices.
+const roomShare = `CASE WHEN weights.charges > 0
+  THEN b.total_amount * COALESCE(br.room_charge,0) / weights.charges
+  ELSE b.total_amount / weights.rooms END`;
+const roomWeights = `JOIN (SELECT booking_id, SUM(room_charge) AS charges, COUNT(*) AS rooms
+  FROM booking_rooms GROUP BY booking_id) weights ON weights.booking_id = b.id`;
+
 router.get("/room-occupancy", async (req, res) => {
   const { from, to } = dateRange(req);
   if (!(await tableExists("rooms"))) {
@@ -267,17 +276,19 @@ router.get("/room-occupancy", async (req, res) => {
   }
   const roomRows = await queryOrEmpty(`SELECT id, room_number FROM rooms ORDER BY CAST(room_number AS UNSIGNED), room_number`);
   const occRows = await queryOrEmpty(
-    `SELECT
-       r.room_number,
-       COUNT(*) AS nights,
-       COALESCE(SUM(b.total_amount), 0) AS revenue
-     FROM booking_rooms br
-     JOIN rooms r ON r.id = br.room_id
-     JOIN bookings b ON b.id = br.booking_id
-     WHERE LOWER(COALESCE(b.status, 'confirmed')) NOT IN ('cancelled', 'checked_out')
-       AND b.check_in <= ? AND b.check_out >= ?
-     GROUP BY r.room_number`,
-    [from, to],
+    `SELECT room_number, SUM(occupied) AS nights, SUM(room_total * occupied / duration) AS revenue
+     FROM (
+       SELECT r.room_number,
+         GREATEST(0, DATEDIFF(LEAST(DATE(b.check_out), DATE_ADD(?, INTERVAL 1 DAY)), GREATEST(DATE(b.check_in), ?))) AS occupied,
+         GREATEST(1, DATEDIFF(b.check_out, b.check_in)) AS duration,
+         ${roomShare} AS room_total
+       FROM booking_rooms br JOIN rooms r ON r.id = br.room_id
+       JOIN bookings b ON b.id = br.booking_id
+       ${roomWeights}
+       WHERE b.status IN ('checked_in','checked_out','confirmed','reserved')
+         AND DATE(b.check_in) <= ? AND DATE(b.check_out) > ?
+     ) stays GROUP BY room_number`,
+    [to, from, to, from],
   );
   const occMap = new Map(occRows.map((r) => [String(r.room_number), r]));
   const spanDays = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1);
@@ -404,7 +415,7 @@ router.get("/rooms-checkout", async (req, res) => {
            b.booking_code,
            LOWER(IFNULL(b.status, 'confirmed')) AS status,
            b.total_amount,
-           (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.booking_id = b.id AND p.status='completed') AS paid,
+           (SELECT COALESCE(SUM(CASE WHEN p.payment_type='refund' THEN -p.amount ELSE p.amount END),0) FROM payments p WHERE p.booking_id = b.id AND p.status='completed') AS paid,
            b.balance_amount AS balance,
            (SELECT GROUP_CONCAT(r.room_number SEPARATOR ', ') FROM booking_rooms br JOIN rooms r ON r.id = br.room_id WHERE br.booking_id = b.id) AS rooms
          FROM bookings b
@@ -482,16 +493,16 @@ router.get("/room-history", async (req, res) => {
            b.status,
            r.room_number,
            (
-             SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(gp.first_name,''),' ',COALESCE(gp.last_name,''),' ',COALESCE(bg.first_name,''),' ',COALESCE(bg.last_name,''))),''), '—')
+             SELECT COALESCE(NULLIF(TRIM(CONCAT_WS(' ',gp.first_name,gp.last_name)),''),NULLIF(TRIM(CONCAT_WS(' ',bg.first_name,bg.last_name)),''),'Guest')
              FROM booking_guests bg LEFT JOIN guest_profiles gp ON gp.id = bg.guest_profile_id
              WHERE bg.booking_id = b.id ORDER BY bg.is_primary DESC, bg.id LIMIT 1
            ) AS guest
          FROM booking_rooms br
          JOIN rooms r ON r.id = br.room_id
          JOIN bookings b ON b.id = br.booking_id
-         WHERE b.check_in >= ? OR b.check_out <= ?
+     WHERE DATE(b.check_in) <= ? AND DATE(b.check_out) >= ?
          ORDER BY b.check_in DESC, b.id DESC, r.room_number`,
-        [to + " 00:00:00", from + " 23:59:59"],
+    [to, from],
       )
     : [];
   await sendReport(req, res, {
@@ -512,14 +523,13 @@ router.get("/room-performance", async (req, res) => {
         `SELECT
            r.room_number,
            COUNT(DISTINCT b.id) AS stays,
-           COALESCE(SUM(b.total_amount),0) AS revenue,
-           GREATEST(1, MAX(TIMESTAMPDIFF(DAY, b.check_in, b.check_out))) AS longest_nights,
-           CASE WHEN MAX(TIMESTAMPDIFF(DAY, b.check_in, b.check_out)) > 0
-                THEN ROUND(SUM(b.total_amount) / GREATEST(1, MAX(TIMESTAMPDIFF(DAY, b.check_in, b.check_out))), 2)
-                ELSE 0 END AS avg_rate_per_night
+           ROUND(SUM(${roomShare}),2) AS revenue,
+           MAX(GREATEST(1,DATEDIFF(b.check_out,b.check_in))) AS longest_nights,
+           ROUND(SUM(${roomShare}) / SUM(GREATEST(1,DATEDIFF(b.check_out,b.check_in))),2) AS avg_rate_per_night
          FROM booking_rooms br
          JOIN rooms r ON r.id = br.room_id
          JOIN bookings b ON b.id = br.booking_id
+         ${roomWeights}
          WHERE b.status <> 'cancelled' AND b.check_in >= ? AND b.check_in <= ?
          GROUP BY r.room_number
          ORDER BY revenue DESC`,
@@ -549,7 +559,7 @@ router.get("/guest-list-police", async (req, res) => {
   const inHouse = hasBookings
     ? await queryOrEmpty(
         `SELECT
-           b.id, b.booking_code, r.room_number, b.check_in AS checkin_date, b.check_out AS checkout_date,
+           b.id, b.booking_code, r.room_number, DATE_FORMAT(b.check_in,'%Y-%m-%d') AS checkin_date, DATE_FORMAT(b.check_out,'%Y-%m-%d') AS checkout_date,
            b.status,
            (
              SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(gp.first_name,''),' ',COALESCE(gp.last_name,''))),''), NULLIF(TRIM(CONCAT(COALESCE(bg.first_name,''),' ',COALESCE(bg.last_name,''))),''))
@@ -576,7 +586,7 @@ router.get("/guest-list-police", async (req, res) => {
   const checkedOut = hasBookings
     ? await queryOrEmpty(
         `SELECT
-           b.id, b.booking_code, r.room_number, b.check_in AS checkin_date, b.check_out AS checkout_date,
+           b.id, b.booking_code, r.room_number, DATE_FORMAT(b.check_in,'%Y-%m-%d') AS checkin_date, DATE_FORMAT(b.check_out,'%Y-%m-%d') AS checkout_date,
            b.status,
            (
              SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(gp.first_name,''),' ',COALESCE(gp.last_name,''))),''), NULLIF(TRIM(CONCAT(COALESCE(bg.first_name,''),' ',COALESCE(bg.last_name,''))),''))
@@ -634,28 +644,28 @@ router.get("/guest-list-police", async (req, res) => {
 router.get("/housekeeping-history", async (req, res) => {
   const { from, to } = dateRange(req);
   const hasLogs = await tableExists("housekeeping_logs");
-  const hasCleanings = await tableExists("completed_cleaning_logs");
+  const hasCleanings = await tableExists("hk_completed_cleaning_logs");
   const logRows = hasLogs
     ? await queryOrEmpty(
-        `SELECT room_number, status, assigned_to AS assignee, DATE_FORMAT(completed_at, '%Y-%m-%d %H:%i') AS completed_at
+        `SELECT room_number, final_status AS status, assigned_to AS assignee, DATE_FORMAT(completed_at, '%Y-%m-%d %H:%i') AS completed_at
          FROM housekeeping_logs
-         WHERE DATE(COALESCE(completed_at, created_at)) >= ? AND DATE(COALESCE(completed_at, created_at)) <= ?
+         WHERE DATE(completed_at) BETWEEN ? AND ?
          ORDER BY completed_at DESC`,
         [from, to],
       )
     : [];
   const cleanRows = hasCleanings
     ? await queryOrEmpty(
-        `SELECT room_number, cleaned_by AS assignee, DATE_FORMAT(cleaned_at, '%Y-%m-%d %H:%i') AS completed_at, notes
-         FROM completed_cleaning_logs
-         WHERE DATE(cleaned_at) >= ? AND DATE(cleaned_at) <= ?
-         ORDER BY cleaned_at DESC`,
+        `SELECT room_no AS room_number, assignee, final_status AS status, DATE_FORMAT(completed_at, '%Y-%m-%d %H:%i') AS completed_at
+         FROM hk_completed_cleaning_logs
+         WHERE DATE(completed_at) BETWEEN ? AND ?
+         ORDER BY completed_at DESC`,
         [from, to],
       )
     : [];
   const rows = [
     ...logRows.map((r) => ({ source: "housekeeping_logs", ...r, notes: "" })),
-    ...cleanRows.map((r) => ({ source: "completed_cleaning_logs", room_number: r.room_number, status: "cleaned", assignee: r.assignee, completed_at: r.completed_at, notes: r.notes || "" })),
+    ...cleanRows.map(r => ({ source: "hk_completed_cleaning_logs", ...r, notes: "" })),
   ];
   await sendReport(req, res, {
     reportKey: "housekeeping-history",
@@ -817,7 +827,7 @@ router.get("/night-audit", async (req, res) => {
   let cash = 0, card = 0, upi = 0, other = 0;
   if (await tableExists("payments")) {
     const methodRows = await queryOrEmpty(
-      `SELECT pm.name AS method, COALESCE(SUM(p.amount), 0) AS total
+      `SELECT pm.name AS method, COALESCE(SUM(CASE WHEN p.payment_type='refund' THEN 0 ELSE p.amount END), 0) AS total
        FROM payments p LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
        WHERE p.status = 'completed' AND DATE(p.created_at) = ?
        GROUP BY pm.name`,
@@ -905,8 +915,8 @@ router.get("/cash-summary", async (req, res) => {
   const hasPetty = await tableExists("petty_cash_entries");
   const petty = hasPetty
     ? await queryOrEmpty(
-        `SELECT id, date, description, amount, type FROM petty_cash_entries
-         WHERE DATE(COALESCE(date, created_at)) >= ? AND DATE(COALESCE(date, created_at)) <= ?
+        `SELECT id, DATE_FORMAT(entry_date,'%Y-%m-%d') AS date, description, amount, entry_type AS type FROM petty_cash_entries
+         WHERE entry_date BETWEEN ? AND ?
          ORDER BY date DESC`,
         [from, to],
       )
@@ -917,7 +927,7 @@ router.get("/cash-summary", async (req, res) => {
         `SELECT DATE_FORMAT(p.created_at, '%Y-%m-%d') AS date, p.amount, pm.name AS method, p.payment_type
          FROM payments p
          LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
-         WHERE LOWER(COALESCE(pm.name, p.payment_method, '')) = 'cash'
+         WHERE LOWER(pm.name) = 'cash'
            AND p.status = 'completed'
            AND DATE(p.created_at) >= ? AND DATE(p.created_at) <= ?
          ORDER BY p.created_at DESC`,
@@ -936,7 +946,7 @@ router.get("/cash-summary", async (req, res) => {
     reportKey: "cash-summary",
     columns: ["source", "date", "description", "type", "amount"],
     rows,
-    summary: { from, to, petty_in: pettyIn, petty_out: pettyOut, cash_in: cashIn, cash_out: cashOut, net_cash: round2(cashIn - cashOut) },
+    summary: { from, to, petty_in: pettyIn, petty_out: pettyOut, cash_in: cashIn, cash_out: cashOut, net_cash: round2(cashIn - cashOut + pettyIn - pettyOut) },
   });
 });
 
@@ -1035,7 +1045,7 @@ router.get("/collection-report", async (req, res) => {
   const { from, to } = dateRange(req);
   const rows = await queryOrEmpty(
     `SELECT
-       DATE(p.created_at) AS date,
+       DATE_FORMAT(p.created_at,'%Y-%m-%d') AS date,
        COALESCE(pm.name, p.payment_type, 'unknown') AS channel,
        p.payment_type,
        COUNT(*) AS count,
@@ -1044,7 +1054,7 @@ router.get("/collection-report", async (req, res) => {
      LEFT JOIN payment_methods pm ON pm.id = p.payment_method_id
      WHERE p.status = 'completed'
        AND DATE(p.created_at) >= ? AND DATE(p.created_at) <= ?
-     GROUP BY DATE(p.created_at), COALESCE(pm.name, p.payment_type, 'unknown'), p.payment_type
+     GROUP BY DATE_FORMAT(p.created_at,'%Y-%m-%d'), COALESCE(pm.name, p.payment_type, 'unknown'), p.payment_type
      ORDER BY date DESC, total DESC`,
     [from, to],
   );
@@ -1475,7 +1485,7 @@ router.get("/refund-item-summary", async (req, res) => {
            DATE_FORMAT(p.created_at, '%Y-%m-%d') AS date, p.amount AS refund_amount,
            p.transaction_details
          FROM payments p
-         WHERE LOWER(COALESCE(p.payment_type, '')) LIKE '%refund%' OR p.status = 'refunded'
+     WHERE (LOWER(COALESCE(p.payment_type, '')) LIKE '%refund%' OR p.status = 'refunded')
            AND DATE(p.created_at) >= ? AND DATE(p.created_at) <= ?
          ORDER BY p.created_at DESC`,
         [from, to],
@@ -1582,11 +1592,12 @@ router.get("/day-end-summary", async (req, res) => {
       [from, to],
     ),
   ]);
-  const days = new Set([...hotelRows, ...billRows, ...banquetRows, ...payRows].map((r) => String(r.d)));
-  const hotelMap = new Map(hotelRows.map((r) => [String(r.d), Number(r.v || 0)]));
-  const billMap = new Map(billRows.map((r) => [String(r.d), Number(r.v || 0)]));
-  const banquetMap = new Map(banquetRows.map((r) => [String(r.d), Number(r.v || 0)]));
-  const payMap = new Map(payRows.map((r) => [String(r.d), { r: Number(r.receipts || 0), f: Number(r.refunds || 0) }]));
+  const dayKey = r => r.d instanceof Date ? isoDate(r.d) : String(r.d);
+  const days = new Set([...hotelRows, ...billRows, ...banquetRows, ...payRows].map((r) => dayKey(r)));
+  const hotelMap = new Map(hotelRows.map((r) => [dayKey(r), Number(r.v || 0)]));
+  const billMap = new Map(billRows.map((r) => [dayKey(r), Number(r.v || 0)]));
+  const banquetMap = new Map(banquetRows.map((r) => [dayKey(r), Number(r.v || 0)]));
+  const payMap = new Map(payRows.map((r) => [dayKey(r), { r: Number(r.receipts || 0), f: Number(r.refunds || 0) }]));
   const rows = [...days].sort().map((d) => {
     const p = payMap.get(d) || { r: 0, f: 0 };
     return {
@@ -1619,7 +1630,7 @@ router.get("/feedback-analytics", async (req, res) => {
   const hasReviews = await tableExists("guest_reviews");
   const rows = hasReviews
     ? await queryOrEmpty(
-        `SELECT g.id AS booking_id, g.guest_profile_id,
+        `SELECT g.booking_id AS booking_id, g.guest_profile_id,
            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(gp.first_name,''),' ',COALESCE(gp.last_name,''))),''), 'guest') AS guest,
            g.overall_rating, g.cleanliness_rating, g.service_rating, g.location_rating, g.value_rating,
            g.is_published, DATE_FORMAT(COALESCE(g.published_at, g.created_at), '%Y-%m-%d') AS date,

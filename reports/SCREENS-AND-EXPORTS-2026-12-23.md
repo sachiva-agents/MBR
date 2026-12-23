@@ -36,11 +36,27 @@ The [custom grant matrix](custom-grants.csv) covers shared authentication and ro
 | --- | --- |
 | Reports | Eight populated fixture CSV downloads and corresponding print tables. Room report PDF checked across two pages. |
 | Reports Suite | All 33 fixture CSV downloads. Filtered single print matches the selected rows. Combined PDF contains all 33 sample reports in six pages. |
-| Reports Suite API | All 33 JSON and CSV responses checked for header, encoding-sensitive text handling, MIME type and attachment name. Four endpoints returned populated rows in the isolated period. |
+| Reports Suite API | All 33 JSON and CSV responses checked for header, encoding-sensitive text handling, MIME type and attachment name. All 33 returned populated rows from isolated MariaDB test records. Each JSON report has selected value assertions. Every exported data row was compared with its JSON counterpart. |
 | Operations | Booking and assignment CSV downloads. Housekeeping amenities, checkout, inspections, lost and found, costing and roster CSVs exercised by mounting the actual modals with sample data. |
 | Invoices | Hotel, restaurant and banquet PDF regression checks. Kitchen ticket and banquet browser previews. Missing guest, room and payment details no longer use illustrative customer data. |
 
 The API export now begins with column headings and places summary values at the end in full-width rows. Consumers that expected comment lines before the headings need to account for that change. Both CSV paths guard formula-like text and keep signed decimal values numeric.
+
+## Follow-up with disposable MariaDB records
+
+All 31 automated browser workflows passed together. The separate hotel stay test, 80 frontend unit tests and all 33 populated report checks also passed.
+
+The browser suite saved, reloaded, edited and reopened staff users, employees, units, menu categories, vendors, stock categories, inventory purchase orders, inventory items, menu items, income, expenses, petty cash, GST returns, vendor payments, accounting purchase orders, payroll tracker entries and profit entries. It also submitted restaurant tables, rooms, manual attendance, menu items, payment desk entries and salary payments and checked the results after reload. Other checks covered task assignments, resort details, pay settings, backup schedule settings, attendance machine configuration and profile phone and password changes. The hotel booking flow runs separately.
+
+- A restaurant payment of INR 415.75 appeared under Cash in History after reload.
+- The inventory order displayed its number, item and INR 900 total after editing. Clearing the expected date also persisted. Issuing three units from ten and returning one left eight.
+- The migration in migrations/20261223_assignment_task.sql preserves custom task text. The assignment test saved a 16:00 deadline and changed it to 17:15. A time without a date uses the database date on creation and retains the due date on edit.
+- The test machine uses a documentation IP. No device connection, clock adjustment, fingerprint enrollment, off-site backup or message delivery was tested.
+- A payroll tracker entry retained 23 attendance days, then 24 after editing the month, notes and allowance.
+- The salary payment screen loaded the saved employee with INR 15,500 base pay. An allowance of INR 500 and deduction of INR 125 produced INR 15,875.
+- Checkout receipts of INR 4,300 less a refund of INR 100 yielded INR 4,200 paid. The refund did not appear in the following month.
+- Two stays sharing one room produced three nights and INR 7,000 revenue for that room. The other room received INR 2,000. Booking totals are allocated by room charges, with an equal split when prices are missing.
+- The migration in migrations/20261223_payroll_details.sql adds nullable attendance days and notes. Previous unrecorded attendance values remain unknown.
 
 ## Reproduction
 

@@ -73,10 +73,10 @@ const timeOnly = (value) => {
 const normalizeAssignmentRow = (row) => ({
   ...row,
   staff_name: row.assigned_to_name || "Unassigned",
-  task: displayTask(row.task_type),
+  task: row.task || displayTask(row.task_type),
   priority: toTitleCase(row.priority),
   status: displayStatus(row.status),
-  due_time: timeOnly(row.due_time),
+  due_time: row.due_local || timeOnly(row.due_time),
   assigned_by: row.assigned_by_name || row.assigned_by,
 });
 
@@ -466,9 +466,9 @@ const Assignment = () => {
       staff_name: normalizeText(taskRow.assigned_to_name),
       assignedToId: taskRow.assigned_to,
       room_number: normalizeText(taskRow.room_number),
-      task: displayTask(taskRow.task_type),
+      task: taskRow.task || displayTask(taskRow.task_type),
       priority: normalizeText(taskRow.priority) || "Normal",
-      due_time: normalizeText(taskRow.due_time).slice(11, 16),
+      due_time: timeOnly(taskRow.due_time),
       notes: normalizeText(taskRow.notes),
       status: displayStatus(taskRow.status),
     });

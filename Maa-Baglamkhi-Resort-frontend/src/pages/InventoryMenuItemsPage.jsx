@@ -489,7 +489,7 @@ const InventoryMenuItemsPage = () => {
                     </td>
                     <td className="py-2.5 pr-3 xl:py-3 xl:pr-5">
                       <div className="flex gap-2">
-                        <button onClick={() => { setEditingItem(item); setShowForm(true); }} className={`${editBtn} min-w-[38px] min-h-[38px] xl:min-w-0 xl:min-h-0`}><FaEdit /></button>
+                        <button aria-label="Edit" onClick={() => { setEditingItem(item); setShowForm(true); }} className={`${editBtn} min-w-[38px] min-h-[38px] xl:min-w-0 xl:min-h-0`}><FaEdit /></button>
                         <button onClick={() => { setDeletingItem(item); }} className={`${dangerBtn} min-w-[38px] min-h-[38px] xl:min-w-0 xl:min-h-0`}><FaTrash /></button>
                       </div>
                     </td>

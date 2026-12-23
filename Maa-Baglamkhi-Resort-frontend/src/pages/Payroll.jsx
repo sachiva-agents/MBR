@@ -46,7 +46,6 @@ const getEstimateError = (err) =>
 const Payroll = () => {
   const [tab, setTab] = useState("payments");
   const [payments, setPayments] = useState([]);
-  const [employees, setEmployees] = useState([]);
   const [roles, setRoles] = useState([]);
   const [payees, setPayees] = useState([]);
   // Salary estimate panel (HAG-12): GET /api/payroll/estimate/:employeeId
@@ -83,14 +82,13 @@ const Payroll = () => {
         ]);
         if (!live) return;
         setPayments(Array.isArray(p.data) ? p.data : []);
-        setEmployees(Array.isArray(e.data) ? e.data : []);
         setRoles(Array.isArray(r.data) ? r.data : []);
         setPayees(
-          employees
-            .filter((s) => s.employee_id != null && String(s.user_status) !== "inactive")
+          (Array.isArray(e.data) ? e.data : [])
+            .filter((s) => s.employee_id != null && Number(s.is_active) !== 0 && String(s.user_status) !== "inactive")
             .map((s) => ({
               value: s.employee_id,
-              label: `${s.username || s.first_name || "Unnamed"} (${s.employee_code || s.employee_id})`,
+              label: `${s.username || [s.first_name,s.last_name].filter(Boolean).join(" ") || "Unnamed"} (${s.employee_code || s.employee_id})`,
               salary: Number(s.base_salary || 0),
             }))
         );

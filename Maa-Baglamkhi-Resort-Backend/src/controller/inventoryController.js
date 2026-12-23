@@ -1110,7 +1110,7 @@ exports.updatePurchaseOrder = async (req, res) => {
       quantity: data.quantity ?? existing.quantity,
       unit: data.unit ?? existing.unit,
       rate: data.rate ?? existing.rate,
-      expectedDate: data.expectedDate ?? existing.expected_date,
+      expectedDate: data.expectedDate === undefined ? existing.expected_date : data.expectedDate,
       status: data.status ?? existing.status,
     };
 

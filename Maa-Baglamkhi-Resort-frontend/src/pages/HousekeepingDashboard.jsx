@@ -199,7 +199,7 @@ const HousekeepingDashboard = () => {
           duration: durationFromTimestamps(notification?.sentAt, notification?.dueAt),
           timeLeft: timeLeftLabel(notification?.dueAt),
           taskLabel:
-            roomTypeLabel(assignment?.task_type) ||
+            assignment?.task || roomTypeLabel(assignment?.task_type) ||
             notification?.taskLabel ||
             "Room Cleaning",
           sentAt: notification?.sentAt,

@@ -68,7 +68,7 @@ const StaffDashboard = () => {
 
       const [attendanceRes, assignmentRes] = results;
       if (attendanceRes.status === "fulfilled") setAttendance(attendanceRes.value.data || []);
-      if (assignmentRes.status === "fulfilled") setAssignments(assignmentRes.value.data || []);
+      if (assignmentRes.status === "fulfilled") setAssignments((assignmentRes.value.data || []).map(a => ({...a, task: a.task || a.task_type})));
 
       if (attendanceRes.status !== "fulfilled" || assignmentRes.status !== "fulfilled") {
         setError("Some attendance or task data could not be refreshed.");
@@ -162,7 +162,7 @@ const StaffDashboard = () => {
     meta: `${assignments.length} tasks`,
     columns: [
       { key: "room_number", label: "Room" },
-      { key: "task_type", label: "Task" },
+      { key: "task", label: "Task" },
       { key: "status", label: "Status" },
       { key: "assigned_by_name", label: "Assigned By" },
     ],

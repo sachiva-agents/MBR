@@ -155,14 +155,14 @@ exports.getAll = async (req, res) => {
 
     if (restrictToOwnAssignments) {
       sql = `
-        SELECT * FROM housekeeping_assignments
+        SELECT *, DATE_FORMAT(due_time, '%H:%i') AS due_local FROM housekeeping_assignments
         WHERE ${ownTasks}
         ORDER BY FIELD(priority,'urgent','high','normal','low'), created_at DESC
       `;
       params = [actor.id,actor.name,actor.name];
     } else {
       sql = `
-        SELECT * FROM housekeeping_assignments
+        SELECT *, DATE_FORMAT(due_time, '%H:%i') AS due_local FROM housekeeping_assignments
         ORDER BY FIELD(priority,'urgent','high','normal','low'), created_at DESC
       `;
       params = [];
@@ -271,26 +271,30 @@ exports.create = async (req, res) => {
   const {id:assignedToId,name:assignedToName} = assignee;
   const assignerName = String(actor.name || assignedBy || assigned_by || "").trim() || null;
   const assignerId = actor.id;
-  const dueTimeValue = dueTime || due_time ? new Date(dueTime || due_time) : null;
+  const rawDue = dueTime || due_time;
+  const clockOnly = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawDue);
+  const dueTimeValue = rawDue && !clockOnly ? new Date(rawDue) : null;
+  if (dueTimeValue && Number.isNaN(dueTimeValue.getTime())) return res.status(400).json({message:"Invalid due time"});
 
   try {
     // query() returns rows-only, so insertId has to come from db.query.
     const [result] = await db.query(
       `INSERT INTO housekeeping_assignments
-         (room_id, room_number, assigned_to, assigned_to_name, task_type, priority,
+         (room_id, room_number, assigned_to, assigned_to_name, task_type, task, priority,
           notes, assigned_by, assigned_by_name, due_time, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${clockOnly ? 'TIMESTAMP(CURRENT_DATE, ?)' : '?'}, 'pending')`,
       [
         roomId,
         rn || null,
         assignedToId,
         assignedToName || null,
         normalizedTaskType,
+        String(task).trim(),
         normalizedPriority,
         notes || null,
         assignerId,
         assignerName,
-        dueTimeValue && !Number.isNaN(dueTimeValue.getTime()) ? dueTimeValue : null,
+        clockOnly ? rawDue : dueTimeValue,
       ]
     );
     const id = result.insertId;
@@ -372,7 +376,8 @@ exports.update = async (req, res) => {
     values.push(PRIORITY_MAP[String(priority).toLowerCase()] || "normal");
   }
   if (task !== undefined) {
-    fields.push("task_type = ?");
+    fields.push("task = ?", "task_type = ?");
+    values.push(String(task || "").trim() || null);
     values.push(TASK_TYPE_MAP[String(task).toLowerCase().trim()] || "other");
   }
   if (staffName !== undefined || staff_name !== undefined) {
@@ -393,10 +398,16 @@ exports.update = async (req, res) => {
   }
   if (notes !== undefined) { fields.push("notes = ?"); values.push(notes); }
   if (req.body.dueTime !== undefined || req.body.due_time !== undefined) {
-    fields.push("due_time = ?");
     const raw = req.body.dueTime ?? req.body.due_time;
-    const parsed = raw ? new Date(raw) : null;
-    values.push(parsed && !Number.isNaN(parsed.getTime()) ? parsed : null);
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) {
+      fields.push("due_time = TIMESTAMP(COALESCE(DATE(due_time), CURRENT_DATE), ?)");
+      values.push(raw);
+    } else {
+      const parsed = raw ? new Date(raw) : null;
+      if (parsed && Number.isNaN(parsed.getTime())) return res.status(400).json({message:"Invalid due time"});
+      fields.push("due_time = ?");
+      values.push(parsed);
+    }
   }
 
   if (!fields.length) return res.status(400).json({ message: "No fields to update" });

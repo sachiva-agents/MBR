@@ -68,27 +68,88 @@ async function main(){
     const actual=[row.subtotalAmount,row.gstAmount,row.grandTotal,row.balanceDue].map(Number);
     if(expected.some((v,i)=>v!==actual[i])) errors.push({extra,expected,actual});
   }
+  await require("./report-data.cjs")(db,post);
   const {csvEscape}=require("../src/utils/reportsSuiteUtils");
   assert.equal(csvEscape("=1+2"),"'=1+2");
   assert.equal(csvEscape(-17.5),"-17.5");
   assert.equal(csvEscape('Tea, "large"'),'"Tea, ""large"""');
   const reports=[...require("fs").readFileSync("../Maa-Baglamkhi-Resort-frontend/src/pages/reports/ReportsSuite.jsx","utf8").matchAll(/\{ key: "([^"]+)", label:/g)];
   assert.ok(reports.length>=33);
+  const expected = {
+    mis:{hotel_room_charges:4200,restaurant_sales:630,upi:3300,refunds:100},
+    "invoice-register":{reference:"QA-INV-301",paid:4200,balance:0},
+    "service-wise":{service:"Hotel Rooms",total:4200},
+    "room-occupancy":{nights:2,revenue:4200,occupancy_pct:6.45},
+    "rooms-all":{room_number:"301",category:"QA Suite"},
+    "rooms-checkin":{guests:3,total_amount:4200},
+    "rooms-checkout":{paid:4200,balance:0},
+    "company-ledger":{description:"QA laundry"},
+    "room-history":{guest:"QA Visitor",checkout:"2031-08-13"},
+    "room-performance":{longest_nights:2,avg_rate_per_night:2100},
+    "guest-list-police":{checkin_date:"2031-08-11",checkout_date:"2031-08-13"},
+    "housekeeping-history":{assignee:"QA Cleaner",status:"Vacant Clean"},
+    "maintenance-history":{request_type:"Plumbing"},
+    "general-ledger":{debit:125.75,balance:125.75},
+    "cashbook-summary":{channel:"Cash",amount:1000},
+    "night-audit":{total_payments:4300,hotel_total:4200},
+    "cash-summary":{description:"Soap",amount:50},
+    "refund-collection":{payment_type:"refund",amount:100},
+    "stock-summary":{stock:25,price:125.5},
+    "collection-report":{channel:"UPI",total:3300},
+    "item-wise":{item:"QA Tea",quantity:2,value:100},
+    "invoice-group-wise":{invoice_no:"QA-INV-301",paid:4200},
+    "sales-by-guest":{guest_name:"QA Visitor",guests:3},
+    "sales-by-order-type":{order_type:"Table",value:525},
+    "due-list":{reference:"T301",due:525},
+    "table-wise":{table_number:"T301",balance:525},
+    "nc-sales":{channel:"UPI",value:3300},
+    "parcel-sales":{source_type:"Takeaway",value:105},
+    "void-kot-history":{reason:"QA duplicate"},
+    "refund-item-summary":{refund_amount:100},
+    pax:{total_pax:3,children:1},
+    "day-end-summary":{date:"2031-08-11",receipts:4300,refunds:100,day_total:4830},
+    "feedback-analytics":{guest:"QA Visitor",overall_rating:4}
+  };
+  for(const [day,nights] of [[12,1],[13,0]]){
+    const date="2031-08-"+day;
+    const result=await get("reports-suite/room-occupancy?from="+date+"&to="+date);
+    const room=result.rows.find(r=>r.room_number==="301");
+    assert.equal(room.nights,nights);
+    assert.equal(room.revenue,nights*2100);
+  }
+  for(const key of ["room-performance","room-occupancy"]){
+    const result=await get("reports-suite/"+key+"?from=2031-09-01&to=2031-09-30");
+    const first=result.rows.find(r=>r.room_number==="301");
+    assert.equal(Number(first.revenue),7000,key);
+    assert.equal(Number(result.rows.find(r=>r.room_number==="302").revenue),2000,key);
+    if(key==="room-performance")assert.equal(Number(first.avg_rate_per_night),2333.33);
+    else assert.equal(first.nights,3);
+  }
+  const outside=await get("reports-suite/refund-item-summary?from=2031-09-01&to=2031-09-30");
+  assert.equal(outside.rows.length,0);
   let populated=0;
   for(const [,key] of reports){
-    const path="reports-suite/"+key+"?from=2031-08-01&to=2031-08-31";
+    const path="reports-suite/"+key+"?from=2031-08-01&to="+(key==="night-audit"?"2031-08-11":"2031-08-31");
     const data=await get(path);
     assert.ok(data.columns.length && Array.isArray(data.rows),key);
-    if(data.rows.length)populated++;
+    if(data.rows.length)populated++;else console.log("EMPTY",key);
+    assert.ok(data.rows.some(row=>Object.entries(expected[key]).every(([field,value])=>
+      row[field]!=null && (typeof value==="number"?Number(row[field]):row[field])===value
+    )),key+" "+JSON.stringify(data.rows[0]));
+    if(key==="invoice-register")assert.equal(data.rows.length,1);
+    if(key==="cash-summary")assert.equal(data.summary.net_cash,950);
     const r=await request.get("/api/"+path+"&format=csv").set("Authorization","Bearer "+token);
     assert.equal(r.status,200,key);
     assert.match(r.type,/text\/csv/,key);
     assert.match(r.headers["content-disposition"],/attachment; filename="[^"]+\.csv"/,key);
     const header=data.columns.map(csvEscape).join(",");
     assert.ok(r.text.replace(/^\uFEFF/,"").startsWith(header+"\r\n"),key);
+    const body=data.rows.map(row=>data.columns.map(c=>csvEscape(row[c])).join(",")).join("\r\n");
+    assert.ok(r.text.includes(header+"\r\n"+body+"\r\n"),key+" CSV rows");
     assert.ok(r.text.endsWith("\r\n"),key);
   }
   console.log("PASS backend JSON and CSV",reports.length,"reports",populated,"populated");
+  assert.equal(populated,reports.length);
   if(errors.length) throw Error("Banquet discrepancies "+JSON.stringify(errors));
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});

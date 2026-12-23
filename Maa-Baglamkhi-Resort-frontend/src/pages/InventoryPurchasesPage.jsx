@@ -160,7 +160,7 @@ const InventoryPurchasesPage = () => {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return purchases.filter((p) => {
-      const matchesSearch = !q || [p.po_number, p.vendor, p.item_name]
+      const matchesSearch = !q || [p.poNumber, p.vendor, p.itemName]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
       const matchesStatus = statusFilter === "all" || String(p.status || "").toLowerCase() === statusFilter;
@@ -301,9 +301,9 @@ const InventoryPurchasesPage = () => {
                   const total = Number(p.quantity || 0) * Number(p.rate || 0);
                   return (
                     <tr key={p.id} className="transition-colors duration-200 hover:bg-blue-50/50">
-                      <td className="py-4 pl-6 pr-4 text-[18px] font-bold text-blue-950">{p.po_number || "-"}</td>
+                      <td className="py-4 pl-6 pr-4 text-[18px] font-bold text-blue-950">{p.poNumber || "-"}</td>
                       <td className="py-4 pr-4 text-[18px] text-slate-700">{p.vendor || "-"}</td>
-                      <td className="py-4 pr-4 text-[18px] text-slate-700">{p.item_name || "-"}</td>
+                      <td className="py-4 pr-4 text-[18px] text-slate-700">{p.itemName || "-"}</td>
                       <td className="py-4 pr-4 text-[18px] text-slate-700">{p.quantity || 0}</td>
                       <td className="py-4 pr-4 text-[18px] text-slate-700">{Number(p.rate || 0).toFixed(2)}</td>
                       <td className="py-4 pr-4 text-[18px] font-bold text-blue-700">{total.toFixed(2)}</td>
@@ -373,7 +373,7 @@ const InventoryPurchasesPage = () => {
               >
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="min-w-0">
-                    <div className="text-[15px] font-bold text-blue-950 truncate">{p.po_number || "-"}</div>
+                    <div className="text-[15px] font-bold text-blue-950 truncate">{p.poNumber || "-"}</div>
                     <div className="text-[14px] text-slate-500 truncate">{p.vendor || "-"}</div>
                   </div>
                   <span className={statusBadge(p.status) + " !text-[12px] !px-3 !py-1 shrink-0"}>
@@ -385,7 +385,7 @@ const InventoryPurchasesPage = () => {
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-2xl bg-blue-50/40 px-3.5 py-3 mb-3.5">
                   <div>
                     <div className="text-[13px] font-semibold text-slate-500">Item</div>
-                    <div className="text-[14px] font-medium text-slate-800 truncate">{p.item_name || "-"}</div>
+                    <div className="text-[14px] font-medium text-slate-800 truncate">{p.itemName || "-"}</div>
                   </div>
                   <div>
                     <div className="text-[13px] font-semibold text-slate-500">Qty</div>
@@ -456,13 +456,13 @@ const PurchaseFormModal = ({ open, onClose, onSave, initialId, vendors, saving }
           .then((res) => {
             const d = res.data;
             setForm({
-              poNumber: d.po_number || "",
+              poNumber: d.poNumber || "",
               vendor: d.vendor || "",
-              itemName: d.item_name || "",
+              itemName: d.itemName || "",
               quantity: String(d.quantity || 0),
               unit: d.unit || "",
               rate: String(d.rate || 0),
-              expectedDate: d.expected_date ? String(d.expected_date).slice(0, 10) : "",
+              expectedDate: d.expectedDate ? String(d.expectedDate).slice(0, 10) : "",
               status: d.status || "Draft",
             });
           })

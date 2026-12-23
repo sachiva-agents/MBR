@@ -85,8 +85,8 @@ const normalizeAssignment = (row) => ({
     "Unassigned",
   roomNumber: row.roomNumber || row.room_number || row.room || "",
   task:
-    DISPLAY_TASK[String(row.task_type || "").toLowerCase()] ||
     row.task ||
+    DISPLAY_TASK[String(row.task_type || "").toLowerCase()] ||
     row.message ||
     row.taskLabel ||
     "Assigned task",
