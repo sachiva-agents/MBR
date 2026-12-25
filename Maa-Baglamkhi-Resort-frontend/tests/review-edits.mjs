@@ -238,7 +238,11 @@ export async function reviewEdits(page,base,profile){
         await page.getByPlaceholder("e.g. Rice").fill("QA Rice");
         await page.getByPlaceholder("0",{exact:true}).fill("12");
         await page.getByPlaceholder("kg / pcs / ltr").fill("kg");
-        await page.getByPlaceholder("0.00",{exact:true}).fill("75");
+        const rate=page.getByPlaceholder("0.00",{exact:true});
+        await rate.fill("-1");
+        await button(create).click();
+        await page.getByText(/Enter a non-negative rate/).waitFor();
+        await rate.fill("75");
       }
       if(action==="Add Item")await page.getByPlaceholder("0",{exact:true}).first().fill("10");
       if(action==="Add Menu Item")await page.getByPlaceholder("0",{exact:true}).first().fill("125");
@@ -323,8 +327,22 @@ export async function reviewEdits(page,base,profile){
       }
       await open();
       for(const [key,value] of Object.entries(fields))if(key!=="status")await field(key).fill(String(value));
+      async function rejectNegative(label,method){
+        const writes=[];
+        const track=req=>{if(req.method()===method && req.url().includes("/api/accounts/"))writes.push(req.url());};
+        page.on("request",track);
+        try{
+          await field(amount).fill("-1");
+          await page.getByRole("button",{name:label,exact:true}).filter({visible:true}).last().click();
+          await page.locator('[name="'+amount+'"][aria-invalid="true"]:visible').waitFor();
+          assert.deepEqual(writes,[]);
+        }finally{page.off("request",track);}
+      }
+      await rejectNegative(create,"POST");
+      await field(amount).fill(String(fields[amount]));
       await save(create,"POST",true);
       await reopen(fields);
+      await rejectNegative(update,"PUT");
       await field(amount).fill("625.75");
       if(create==="Add Payroll"){
         Object.assign(fields,{attendanceDays:24,notes:"QA revised",payrollMonth:"Nov-2026"});

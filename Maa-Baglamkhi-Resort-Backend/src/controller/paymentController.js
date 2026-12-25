@@ -8,7 +8,10 @@ exports.createPayment = async (req, res) => {
   const key = String(idempotencyKey ?? idempotency_key ?? "").trim();
   const amount = Number(total);
   const bookingId = /^[0-9]+$/.test(ref) ? Number(ref) : null;
-  if (!ref || ref.length > 100 || /^idem:/i.test(ref) || !method || key.length > 95 ||
+  const scalar = value => typeof value === "string" || typeof value === "number";
+  if (!scalar(table) || !scalar(method) || !scalar(total) ||
+      !/^\d+(?:\.\d{1,2})?$/.test(String(total).trim()) ||
+      !ref || ref.length > 100 || /^idem:/i.test(ref) || !method || key.length > 95 ||
       !Number.isFinite(amount) || amount <= 0 || amount >= 1e10 ||
       Math.abs(amount * 100 - Math.round(amount * 100)) > 0.0001 ||
       (bookingId !== null && (!Number.isSafeInteger(bookingId) || bookingId < 1))) {

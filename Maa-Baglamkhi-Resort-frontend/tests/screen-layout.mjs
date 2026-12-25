@@ -3,12 +3,13 @@ import {createServer} from "vite";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 const routes=[...fs.readFileSync("src/App.jsx","utf8").matchAll(/path="(\/[^"]+)"/g)].map(m=>m[1])
-  .filter(path=>!path.includes("dashboard") && !path.includes(":") && !["/login","/register","/404","/chef/inventory","/waiter-delivery"].includes(path))
+  .filter(path=>!path.includes("dashboard") && !path.includes(":"))
   .filter(path=>!["/hotel/*","/inventory/procurement"].includes(path));
 for(const match of fs.readFileSync("src/pages/Hotel.jsx","utf8").matchAll(/<Route path="([a-z-]+)"/g))
   routes.push("/hotel/"+match[1]);
-for (const view of ["payment","payment-bills","room-items","add-menu-item","notifications","live-board"])
+for (const view of ["payment","payment-bills","room-items","add-menu-item","notifications","live-board","token/887","menu/887","edit-token/887","pay-now/887","token-items/887"])
   routes.push("/restaurant/"+view);
+routes.push("/invoice/1","/dashboard","/accounts?view=modules");
 const server=await createServer({configLoader:"native",server:{host:"127.0.0.1",port:5198}});
 await server.listen();
 const errors=[];
@@ -17,11 +18,17 @@ try{
   browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined});
   const page=await browser.newPage();
   const user={role:"admin",name:"QA",id:1};
-  await page.addInitScript(user=>{Object.assign(localStorage,{role:user.role,name:user.name,token:"fixture"})},user);
+  await page.addInitScript(user=>{
+    localStorage.clear();
+    if(["/login","/register","/404"].includes(location.pathname))return;
+    const role=location.pathname==="/chef/inventory"?"chef":location.pathname==="/waiter-delivery"?"waiter":user.role;
+    Object.assign(localStorage,{role,name:user.name,token:"fixture"});
+  },user);
   const base=server.resolvedUrls.local[0];
   await page.route("**/*",route=>{
     const url=new URL(route.request().url());
-    if(url.pathname.startsWith("/api/"))return route.fulfill({json:["/api/auth/me","/api/users/me"].includes(url.pathname)?user:[]});
+    if(["/login","/register"].includes(current) && ["/api/auth/me","/api/users/me"].includes(url.pathname))return route.fulfill({status:401,json:{}});
+    if(url.pathname.startsWith("/api/"))return route.fulfill({json:["/api/auth/me","/api/users/me"].includes(url.pathname)?{...user,role:current==="/chef/inventory"?"chef":current==="/waiter-delivery"?"waiter":user.role}:[]});
     return url.origin===new URL(base).origin ? route.continue():route.abort();
   });
   let current;
@@ -31,12 +38,13 @@ try{
   for(const path of routes){
     if(process.env.LAYOUT_FILTER && !new RegExp(process.env.LAYOUT_FILTER).test(path))continue;
     current=path;
+    const root=["/login","/register","/404"].includes(path)?"#root > *":".resort-content";
     await page.goto(new URL(path,base).href,{waitUntil:"domcontentloaded"});
-    await page.locator(".resort-content").first().waitFor({timeout:5000}).catch(()=>{});
+    await page.locator(root).first().waitFor({timeout:5000}).catch(()=>{});
     await page.waitForTimeout(350);
-    if(new URL(page.url()).pathname!==path || !(await page.locator(".resort-content").count())){skipped.push(path);continue}
+    if(new URL(page.url()).pathname!==new URL(path,base).pathname || !(await page.locator(root).count())){skipped.push(path);continue}
     checked++;
-    for(const width of [390,768,1440]){
+    for(const width of [320,390,768,1024,1440]){
       await page.setViewportSize({width,height:820});
       await page.waitForTimeout(190);
       if(process.env.QA_SCREEN_DIR){
@@ -45,7 +53,7 @@ try{
         const name=path.slice(1).replaceAll("/","_");
         await page.screenshot({path:dir+"/"+name+"-"+width+".jpg",quality:70,animations:"disabled"});
         if(width===1440){
-          const controls=await page.locator(".resort-content").first().evaluate(el=>({
+          const controls=await page.locator(root).first().evaluate(el=>({
             forms:el.querySelectorAll("form").length,
             inputs:el.querySelectorAll("input,select,textarea").length,
             buttons:[...new Set([...el.querySelectorAll("button")].map(b=>b.innerText.trim()||b.title).filter(Boolean))]
@@ -56,6 +64,7 @@ try{
       const overflow=await page.evaluate(()=>["html",".resort-content"].filter(s=>{const e=document.querySelector(s);return e && e.scrollWidth>e.clientWidth+2}));
       if(overflow.length) errors.push([path,width,overflow,await page.evaluate(()=>{
         const el=document.querySelector(".resort-content");
+        if(!el)return document.documentElement.scrollWidth;
         const edge=el.getBoundingClientRect().right;
         return [el.clientWidth,el.scrollWidth,...Array.from(el.querySelectorAll("*")).filter(e=>e.getBoundingClientRect().right>edge+2).slice(0,4).map(e=>String(e.className).slice(0,80))].join("|");
       })]);

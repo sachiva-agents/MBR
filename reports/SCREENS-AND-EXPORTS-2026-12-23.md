@@ -65,3 +65,30 @@ Use a local MariaDB template in QA_SCHEMA and set PLAYWRIGHT_CHROMIUM_PATH if Pl
 ## Limits
 
 The screen review is a mix of screenshot inspection, fixture-backed interactions and isolated database checks. It does not certify every edit, device-specific interaction or data-dependent dialog. Report fixtures verify format and selected values. They do not validate every report calculation against populated financial ledgers. Physical paper output and real staff acceptance remain untested.
+
+## Local verification on 25 December 2026
+
+Tests used disposable MariaDB schemas and Edge Chromium. The application database was not seeded or changed during this round.
+
+| Check | Result | Coverage |
+| --- | --- | --- |
+| Invalid API submissions | 60 rejected with HTTP 400 | Payment desk, inventory purchases, petty cash, vendor payments, GST, accounting purchase orders, profit centres and payroll. Three invalid edits were compared with entire stored rows. |
+| Form workflows | 31 passed | Includes a negative rate check before saving an inventory purchase and negative create and edit checks on six accounting forms. |
+| Report regression | 33 populated | JSON and CSV. GST payable is derived from stored amounts and a partial edit preserves notes. |
+| Frontend unit tests | 80 passed | 13 suites. |
+| Access matrix | 564 routes ? 18 signed-in roles plus anonymous | Browser and direct middleware decisions agreed. Signed-in roles comprise ten system roles and eight custom fixtures. The runner now compares decisions with the committed role-gates-isolated.csv. |
+| Restricted endpoints | 3,246 reads and 4,145 writes denied | Real API requests returned HTTP 403. Temporary probe roles are covered by the separate custom grant suite. |
+| Custom permissions | 22,846 checks | 38 individual grants. Twelve grant no additional access alone. See the permission review above. |
+| Role workflows | 106 staff checks and 18 browser role sessions passed | Includes assignment ownership and selected restricted writes. |
+| Responsive layout | 85 routes or views across two sweeps, plus nine non-admin role dashboards | Widths of 320, 390, 768, 1024 and 1440 CSS pixels. Includes example invoice and restaurant paths, anonymous screens and the accounts module view. |
+| Open forms | 25 states | Visible input checks at desktop width and horizontal field bounds at the four smaller widths. |
+
+### Repeat locally
+
+Use the environment described under Reproduction. From the backend run node test/role-runner.cjs with each of --permissions, --browser, --edits and --reports separately. Set QA_BROWSER_GATES=1 for browser comparison in the permissions run. From the frontend run node tests/screen-layout.mjs, node tests/role-layout.mjs, node tests/forms-review.mjs and npm test.
+
+### Interpretation
+
+The access matrix verifies authorization decisions. A permitted middleware result does not prove a business transaction succeeds with every record state. The browser workflows exercise selected operations. The layout checks use fixture responses and viewport resizing. They do not cover every data-dependent dialog, physical device, touch interaction or visual overlap. No CSS defect was reproduced by the automated bounds checks.
+
+Validation assumes non-negative amounts with at most two decimal places for the tested account fields and inventory rates and quantities. Purchase quantities and purchase order totals must be positive. Payroll attendance cannot exceed the calendar days in the selected month.

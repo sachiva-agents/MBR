@@ -1037,12 +1037,29 @@ exports.deleteWasteLog = async (req, res) => {
   }
 };
 
+function purchaseValidationError(data, partial = false) {
+  const has = key => Object.hasOwn(data,key);
+  for (const key of ["poNumber","vendor","itemName"]) {
+    if ((!partial || has(key)) && (typeof data[key] !== "string" || !data[key].trim()))
+      return key + " is required.";
+  }
+  for (const key of ["quantity","rate"]) {
+    if (partial && !has(key)) continue;
+    const value = data[key];
+    if (!["number","string"].includes(typeof value) || !/^\d{1,8}(?:\.\d{1,2})?$/.test(String(value))
+        || (key === "quantity" && Number(value) === 0)) return "Invalid " + key;
+  }
+  const date = data.expectedDate;
+  if (date != null && date !== "" && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date)) return "Invalid expected date";
+  return null;
+}
+
 exports.createPurchaseOrder = async (req, res) => {
   try {
     const data = { ...req.body, createdBy: req.user?.username || "system" };
-    if (!data.poNumber || !data.vendor || !data.itemName || !data.quantity) {
-      return res.status(400).json({ message: "poNumber, vendor, itemName and quantity are required." });
-    }
+    const message = purchaseValidationError(data);
+    if (message) return res.status(400).json({message});
     await ensureSchema();
     const [result] = await db.query(
       `INSERT INTO inventory_purchase_orders (po_number, vendor, item_name, quantity, unit, rate, expected_date, status, created_by)
@@ -1087,7 +1104,9 @@ exports.getPurchaseOrders = async (req, res) => {
 exports.updatePurchaseOrder = async (req, res) => {
   try {
     const data = req.body || {};
-    if (!data.poNumber && !data.vendor && !data.itemName) {
+    const message = purchaseValidationError(data,true);
+    if (message) return res.status(400).json({message});
+    if (!["poNumber","vendor","itemName","rate","quantity","expectedDate","unit","status"].some(key => Object.hasOwn(data,key))) {
       return res.status(400).json({ message: "Nothing to update." });
     }
     await ensureSchema();

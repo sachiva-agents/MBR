@@ -42,6 +42,7 @@ try {
   if(dir)await fs.mkdir(dir,{recursive:true});
   for(const [path,name] of cases){
     try{
+      await page.setViewportSize({width:1440,height:820});
       await page.goto(base+path,{waitUntil:"domcontentloaded"});
       await page.locator(".resort-content").waitFor();
       if(name){
@@ -53,9 +54,20 @@ try {
       if(dir)await page.screenshot({path:dir+"/"+path.replaceAll("/","_")+"-"+(name||"form")+"-1440.jpg",quality:70,animations:"disabled"});
       const n=await page.locator("input:visible,select:visible,textarea:visible").count();
       assert.ok(n>=2,"No form inputs visible");
+      for(const width of [320,390,768,1024]){
+        await page.setViewportSize({width,height:820});
+        await page.waitForTimeout(250);
+        const clipped=await page.evaluate(()=>Array.from(document.querySelectorAll("input,select,textarea"))
+          .filter(el=>{
+            const box=el.getBoundingClientRect();
+            return box.width>5 && box.height>5 && el.closest("main,form,[role=dialog],.fixed") &&
+              (box.left < -2 || box.right > innerWidth+2) && getComputedStyle(el).visibility!=="hidden";
+          }).map(el=>el.name||el.placeholder||el.type));
+        if(clipped.length)errors.push([path,name,width,clipped.slice(0,3)]);
+      }
       console.log("PASS",path,name||"",n);
     }catch(e){errors.push([path,name,e.message.slice(0,90)]);}
   }
-  console.log("Errors",errors);
+  console.log("Errors",JSON.stringify(errors));
   assert.deepEqual(errors,[]);
 } finally{await browser?.close();await server.close()}

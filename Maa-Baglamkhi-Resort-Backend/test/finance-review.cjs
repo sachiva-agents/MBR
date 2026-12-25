@@ -19,8 +19,39 @@ async function main(){
   const post=(url,b)=>call("post",url,b),put=(url,b)=>call("put",url,b),del=url=>call("delete",url);
   const get=url=>call("get",url,undefined);
   const one=async(sql,id)=>(await db.query(sql,[id]))[0][0];
+  let rejected=0;
+  for(const patch of [{table:{}},{table:" "},{table:"0"},{method:["Cash"]},{total:true},{total:[10]},{total:"1e3"},{total:-1},{total:0},{total:0.001},{idempotencyKey:"x".repeat(96)}]){
+    const r=await request.post("/api/payment").set("Authorization","Bearer "+token).send({table:"QA",method:"Cash",total:50,...patch});
+    assert.equal(r.status,400,JSON.stringify(patch));
+    rejected++;
+  }
+  const missingTotal=await request.post("/api/accounts/purchase-orders").set("Authorization","Bearer "+token).send({poNumber:tag,vendorName:tag,orderDate:date});
+  assert.equal(missingTotal.status,400);
+  rejected++;
+  for(const patch of [{poNumber:" "},{vendor:" "},{itemName:" "},{quantity:0},{quantity:-1},{quantity:0.001},{rate:-1},{rate:"abc"},{expectedDate:"2031-02-29"}]){
+    const payload={poNumber:tag,vendor:"QA",itemName:"Tea",quantity:1,rate:15,...patch};
+    for(const [method,suffix] of [["post",""],["put","/1"]]){
+      const r=await request[method]("/api/inventory/purchase-orders"+suffix).set("Authorization","Bearer "+token).send(payload);
+      assert.equal(r.status,400,method+" "+JSON.stringify(patch));
+      rejected++;
+    }
+  }
+  for(const [path,data,invalid] of [
+    ["petty-cash",{entryDate:date,category:"Tea",entryType:"In",amount:50},[{entryType:"unknown"},{amount:-1},{amount:0},{amount:0.001},{amount:true},{entryDate:"2031-02-29"}]],
+    ["vendor-payments",{vendorName:tag,paymentDate:date,amount:125},[{vendorName:"  "},{amount:-5},{amount:"1e3"},{amount:""},{paymentDate:"2031-13-04"}]],
+    ["purchase-orders",{poNumber:tag,vendorName:tag,totalAmount:700,orderDate:date},[{poNumber:"  "},{totalAmount:-20},{expectedDate:"2031-08-10"}]],
+    ["gst-returns",{filingPeriod:"2031-08",gstCollected:800,gstPaid:300},[{filingPeriod:" "},{gstPaid:-1},{taxableAmount:"oops"},{gstCollected:null}]],
+    ["payroll",{staffName:tag,payrollMonth:"Feb-2031",baseSalary:15000,attendanceDays:28},[{baseSalary:-1},{attendanceDays:29},{attendanceDays:32},{payrollMonth:"Bog-2031"},{allowance:"NaN"},{status:"unknown"}]],
+    ["profit-centers",{centerName:"Hotel",entryDate:date,incomeAmount:300},[{incomeAmount:-1},{expenseAmount:"NaN"},{entryDate:"bad"}]]
+  ]){
+    for(const patch of invalid){
+      const r=await request.post("/api/accounts/"+path).set("Authorization","Bearer "+token).send({...data,...patch});
+      assert.equal(r.status,400,path+" "+JSON.stringify(patch));
+      rejected++;
+    }
+  }
   for(const [path,table,data,field,expected] of [
-    ["gst-returns","gst_return_records",{filingPeriod:"2031-08",taxableAmount:175005,gstCollected:8750.25,gstPaid:1750.75},"net_payable",6999.5],
+    ["gst-returns","gst_return_records",{filingPeriod:"2031-08",taxableAmount:175005,gstCollected:8750.25,gstPaid:1750.75,netPayable:999,notes:"retain"},"net_payable",6999.5],
     ["vendor-payments","vendor_payment_records",{vendorName:tag,paymentDate:date,amount:17842.55,paymentMode:"UPI"},"amount",17842.55],
     ["petty-cash","petty_cash_entries",{entryDate:date,category:"Supplies",entryType:"Out",amount:348.75},"amount",348.75]
   ]){
@@ -29,9 +60,21 @@ async function main(){
     try {
       const row=await one("SELECT * FROM "+table+" WHERE id=?",id);
       assert.equal(Number(row[field]),expected);
+      const invalid=path==="gst-returns"?{gstPaid:-1}:{amount:-1};
+      const response=await request.put("/api/"+url+"/"+id).set("Authorization","Bearer "+token).send(invalid);
+      assert.equal(response.status,400);
+      assert.deepEqual(await one("SELECT * FROM "+table+" WHERE id=?",id),row);
+      rejected++;
+      if(path==="gst-returns"){
+        await put(url+"/"+id,{gstPaid:50,netPayable:999});
+        const after=await one("SELECT * FROM gst_return_records WHERE id=?",id);
+        assert.equal(Number(after.net_payable),8700.25);
+        assert.equal(after.notes,"retain");
+      }
       console.log("PASS",path,expected);
     } finally {await del(url+"/"+id)}
   }
+  console.log("PASS rejected invalid submissions",rejected);
   const summary=()=>get("accounts/summary?from="+date+"&to="+date);
   const start=await summary();
   const ids=[];

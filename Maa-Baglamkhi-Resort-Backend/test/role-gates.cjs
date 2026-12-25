@@ -209,7 +209,11 @@ async function main(){
     }
   }
   if(process.env.QA_GRANT_MATRIX==="1") await customMatrix(rows.slice(1));
-  fs.writeFileSync("../reports/role-gates-isolated.csv",rows.map(row=>row.join(",")).join("\n")+"\n");
+  // Check the reviewed policy before running requests against the real handlers.
+  const baseline=fs.readFileSync("../reports/role-gates-isolated.csv","utf8").trim().split(/\r?\n/).map(line=>line.split(","));
+  assert.equal(rows.length,baseline.length,"Route count changed. Review the permission matrix.");
+  rows.forEach((row,i)=>assert.deepEqual(row.map(String),baseline[i],"Permission drift: "+row.slice(0,2).join(" ")));
+  console.log("Matched permission baseline",rows.length-1,"routes",users.length,"roles");
   console.log(rows.length-1,tokens.length,"anonymous pass",rows.filter(row=>row[2]===204).map(row=>row[1]));
   process.exit(0);
 }

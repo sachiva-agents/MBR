@@ -1819,17 +1819,15 @@ const listGstReturns = async (req, res) => {
 };
 
 const addGstReturn = async (req, res) => {
-  const { filingPeriod, returnType, taxableAmount, gstCollected, gstPaid, netPayable, status, filedOn, notes } = req.body;
+  const { filingPeriod, returnType, taxableAmount, gstCollected, gstPaid, status, filedOn, notes } = req.body;
   try {
     if (!filingPeriod) return res.status(400).json({ message: "filingPeriod is required" });
     await ensureGstReturnTable();
 
-    // net_payable is derived (collected - input paid) unless the caller
-    // supplies an explicit value — matches the tracker form, which computes
-    // it client-side and sends it.
+    // Derive payable from the recorded amounts even when the client sends a stale total.
     const collected = round2(gstCollected);
     const paid = round2(gstPaid);
-    const net = netPayable !== undefined && netPayable !== null ? round2(netPayable) : round2(collected - paid);
+    const net = round2(collected - paid);
 
     const [result] = await query(
       `INSERT INTO gst_return_records (filing_period, return_type, taxable_amount, gst_collected, gst_paid, net_payable, status, filed_on, notes)
@@ -1853,7 +1851,7 @@ const addGstReturn = async (req, res) => {
 };
 
 const updateGstReturn = async (req, res) => {
-  const { filingPeriod, returnType, taxableAmount, gstCollected, gstPaid, netPayable, status, filedOn, notes } = req.body;
+  const { filingPeriod, returnType, taxableAmount, gstCollected, gstPaid, status, filedOn, notes } = req.body;
   try {
     // The derived invoice-month rows carry a period-key id (e.g. "2026-12"),
     // not a numeric one — those are computed, not editable (405-style 400),
@@ -1866,13 +1864,6 @@ const updateGstReturn = async (req, res) => {
 
     const collected = gstCollected !== undefined && gstCollected !== null ? round2(gstCollected) : null;
     const paid = gstPaid !== undefined && gstPaid !== null ? round2(gstPaid) : null;
-    const net =
-      netPayable !== undefined && netPayable !== null
-        ? round2(netPayable)
-        : collected !== null || paid !== null
-          ? null // recomputed below from the merged values
-          : null;
-
     await query(
       `UPDATE gst_return_records SET
          filing_period = COALESCE(?, filing_period),
@@ -1880,10 +1871,10 @@ const updateGstReturn = async (req, res) => {
          taxable_amount = COALESCE(?, taxable_amount),
          gst_collected = COALESCE(?, gst_collected),
          gst_paid = COALESCE(?, gst_paid),
-         net_payable = COALESCE(?, net_payable),
+         net_payable = gst_collected - gst_paid,
          status = COALESCE(?, status),
-         filed_on = ?,
-         notes = ?
+         filed_on = IF(?, ?, filed_on),
+         notes = IF(?, ?, notes)
        WHERE id = ?`,
       [
         filingPeriod || null,
@@ -1891,26 +1882,12 @@ const updateGstReturn = async (req, res) => {
         taxableAmount !== undefined && taxableAmount !== null ? round2(taxableAmount) : null,
         collected,
         paid,
-        net,
         status || null,
-        filedOn ? normalizeDateInput(filedOn) : null,
-        notes !== undefined ? String(notes || null) : null,
+        filedOn !== undefined, filedOn ? normalizeDateInput(filedOn) : null,
+        notes !== undefined, notes || null,
         numId,
       ],
     );
-
-    // If the caller moved collected/paid without sending an explicit
-    // netPayable, recompute net = collected - paid from the stored rows.
-    if (net === null && (collected !== null || paid !== null)) {
-      const after = await queryOne(
-        "SELECT gst_collected, gst_paid FROM gst_return_records WHERE id = ?",
-        [numId],
-      );
-      await query(
-        "UPDATE gst_return_records SET net_payable = ? WHERE id = ?",
-        [round2(toNumber(after?.gst_collected) - toNumber(after?.gst_paid)), numId],
-      );
-    }
 
     res.json({ message: "GST return updated" });
   } catch (error) {
@@ -2244,6 +2221,9 @@ function payrollFields(body, existing = {}) {
   } else if (!existing.id || body.payrollMonth !== undefined) return null;
   const days = body.attendanceDays === undefined ? existing.attendance_days ?? null : Number(body.attendanceDays);
   if (days !== null && (!Number.isFinite(Number(days)) || days < 0 || days > 31)) return null;
+  const period = month || toInputDate(existing.month);
+  const [year,monthNumber] = period.split("-").map(Number);
+  if (days > new Date(Date.UTC(year,monthNumber,0)).getUTCDate()) return null;
   const salary = [body.baseSalary ?? existing.basic_salary ?? 0, body.allowance ?? existing.allowances ?? 0, body.deduction ?? existing.deductions ?? 0].map(Number);
   if (salary.some(n => !Number.isFinite(n) || n < 0)) return null;
   const [base, allowance, deduction] = salary.map(n => round2(n));

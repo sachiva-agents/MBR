@@ -12,7 +12,8 @@ const request = require("supertest")(require("../src/app").app);
 
 async function main() {
   const [header,...rows] = fs.readFileSync("../reports/role-gates-isolated.csv","utf8").trim().split(/\r?\n/).map(line=>line.split(","));
-  const [users] = await db.query("SELECT MIN(u.id) id,r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.status='active' GROUP BY r.name ORDER BY r.name");
+  const [users] = await db.query("SELECT MIN(u.id) id,r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.status='active' AND r.name NOT REGEXP '^probe_[0-9]+$' GROUP BY r.name ORDER BY r.name");
+  assert.equal(users.length,header.length-3);
   let reads=0,writes=0;
   const violations=[];
   for(const [index,user] of users.entries()) {
@@ -38,4 +39,4 @@ async function main() {
   assert.ok(reads>0 && writes>0);
   assert.equal(violations.length,0,JSON.stringify(violations.slice(0,8)));
 }
-main().then(()=>process.exit(0)).catch(err=>{console.error(err.message);process.exit(1)});
+main().then(()=>process.exit(0)).catch(err=>{console.error(err.stack || err);process.exit(1)});

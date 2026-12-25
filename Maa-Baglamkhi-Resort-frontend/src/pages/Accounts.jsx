@@ -332,7 +332,7 @@ const AccountsModuleCard = ({
     const nextErrors = {};
     fields.forEach((field) => {
       const value = form[field.name];
-      const isEmpty = value === "" || value === null || value === undefined;
+      const isEmpty = value == null || String(value).trim() === "";
       if (field.required && isEmpty) {
         nextErrors[field.name] = `${field.label} is required.`;
         return;
@@ -341,11 +341,16 @@ const AccountsModuleCard = ({
         const num = Number(value);
         if (!Number.isFinite(num)) {
           nextErrors[field.name] = `${field.label} must be a number.`;
-        } else if (field.name === "amount" && num <= 0) {
+        } else if (num < 0 || !/^\d+(?:\.\d{1,2})?$/.test(String(value))) {
+          nextErrors[field.name] = "Enter a non-negative number with up to two decimal places.";
+        } else if (field.name === "attendanceDays" && num > 31) {
+          nextErrors[field.name] = "Attendance cannot exceed 31 days.";
+        } else if (["amount","totalAmount"].includes(field.name) && num <= 0) {
           nextErrors[field.name] = "Amount must be greater than zero.";
         }
       }
     });
+    if (form.expectedDate && form.orderDate && form.expectedDate < form.orderDate) nextErrors.expectedDate = "Expected date cannot be before the order date.";
     setFieldErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };

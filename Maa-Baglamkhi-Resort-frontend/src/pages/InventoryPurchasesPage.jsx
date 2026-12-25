@@ -447,9 +447,11 @@ const InventoryPurchasesPage = () => {
 const PurchaseFormModal = ({ open, onClose, onSave, initialId, vendors, saving }) => {
   const blank = { poNumber: "", vendor: "", itemName: "", quantity: "", unit: "", rate: "", expectedDate: "", status: "Draft" };
   const [form, setForm] = useState(blank);
+  const [error,setError] = useState("");
 
   useEffect(() => {
     if (open) {
+      setError("");
       if (initialId) {
         // Fetch single PO for editing
         API.get(`/inventory/purchase-orders/${initialId}`)
@@ -478,7 +480,11 @@ const PurchaseFormModal = ({ open, onClose, onSave, initialId, vendors, saving }
   const total = useMemo(() => (Number(form.quantity) || 0) * (Number(form.rate) || 0), [form.quantity, form.rate]);
 
   const handleSubmit = () => {
-    if (!form.poNumber.trim() || !form.vendor.trim()) return;
+    if (!form.poNumber.trim() || !form.vendor.trim() || !form.itemName.trim()) return setError("Enter the order number, vendor and item.");
+    const decimal = /^\d{1,8}(?:\.\d{1,2})?$/;
+    if (!decimal.test(form.quantity) || Number(form.quantity) <= 0) return setError("Enter a positive quantity with up to two decimal places.");
+    if (!decimal.test(form.rate)) return setError("Enter a non-negative rate with up to two decimal places.");
+    setError("");
     onSave({
       poNumber: form.poNumber,
       vendor: form.vendor,
@@ -508,6 +514,7 @@ const PurchaseFormModal = ({ open, onClose, onSave, initialId, vendors, saving }
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
         <div className="field">
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <label className={labelCls}>PO Number *</label>
           <input className={fieldCls} placeholder="e.g. PO-001" value={form.poNumber} onChange={(e) => setField("poNumber", e.target.value)} />
         </div>
@@ -521,11 +528,11 @@ const PurchaseFormModal = ({ open, onClose, onSave, initialId, vendors, saving }
           </select>
         </div>
         <div className="field">
-          <label className={labelCls}>Item name</label>
+          <label className={labelCls}>Item name *</label>
           <input className={fieldCls} placeholder="e.g. Rice" value={form.itemName} onChange={(e) => setField("itemName", e.target.value)} />
         </div>
         <div className="field">
-          <label className={labelCls}>Quantity</label>
+          <label className={labelCls}>Quantity *</label>
           <input type="number" className={fieldCls} placeholder="0" value={form.quantity} onChange={(e) => setField("quantity", e.target.value)} />
         </div>
         <div className="field">

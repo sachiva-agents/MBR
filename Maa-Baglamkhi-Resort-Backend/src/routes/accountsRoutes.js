@@ -157,6 +157,44 @@ router.get("/bank-ledger", listBankLedger);
 router.post("/bank-ledger", addBankLedger);
 router.put("/bank-ledger/:id", updateBankLedger);
 router.delete("/bank-ledger/:id", deleteBankLedger);
+// Reject malformed values before a controller can coerce them to zero.
+const moduleRules = {
+  "petty-cash": [["category"], ["amount"], ["entryDate"]],
+  "vendor-payments": [["vendorName"], ["amount"], ["paymentDate"]],
+  "purchase-orders": [["poNumber","vendorName"], ["totalAmount"], ["orderDate","expectedDate"]],
+  "gst-returns": [["filingPeriod"], ["taxableAmount","gstCollected","gstPaid"], ["filedOn"]],
+  payroll: [["staffName"], ["attendanceDays","baseSalary","allowance","deduction"], []],
+  "profit-centers": [["centerName"], ["incomeAmount","expenseAmount"], ["entryDate"]],
+};
+router.use((req,res,next) => {
+  const key = req.path.split("/")[1];
+  if (!Object.hasOwn(moduleRules,key) || !["POST","PUT"].includes(req.method)) return next();
+  const [texts,numbers,dates] = moduleRules[key];
+  const data = req.body;
+  const invalid = field => res.status(400).json({message: "Invalid " + field});
+  if (!data || typeof data !== "object" || Array.isArray(data) || !Object.keys(data).length) return invalid("form");
+  if (req.method === "POST" && key === "purchase-orders" && !("totalAmount" in data)) return invalid("totalAmount");
+  for (const field of texts) {
+    if (field in data && (typeof data[field] !== "string" || !data[field].trim())) return invalid(field);
+  }
+  for (const field of numbers) {
+    if (!(field in data)) continue;
+    const raw = data[field];
+    if (!["number","string"].includes(typeof raw) || !/^\d+(?:\.\d{1,2})?$/.test(String(raw).trim())
+      || !Number.isSafeInteger(Math.round(Number(raw)*100))
+      || (["amount","totalAmount"].includes(field) && Number(raw) <= 0)) return invalid(field);
+  }
+  for (const field of dates) {
+    if (!(field in data) || (["filedOn","expectedDate"].includes(field) && !data[field])) continue;
+    const date = data[field];
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) return invalid(field);
+  }
+  if (key==="petty-cash" && "entryType" in data && !/^(in|out)$/i.test(data.entryType)) return invalid("entryType");
+  if (key==="purchase-orders" && data.expectedDate && data.expectedDate<data.orderDate) return invalid("expectedDate");
+  next();
+});
+
 router.get("/petty-cash", listPettyCash);
 router.post("/petty-cash", addPettyCash);
 router.put("/petty-cash/:id", updatePettyCash);
