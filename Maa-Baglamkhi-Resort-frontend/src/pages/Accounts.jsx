@@ -2842,10 +2842,10 @@ const Accounts = () => {
             {/* Main Title & Description */}
             <div>
               <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black leading-tight tracking-tight text-white">
-                Accounts workspace in dashboard style
+                Accounts
               </h1>
               <p className="mt-2.5 max-w-3xl text-sm sm:text-base md:text-lg leading-relaxed text-blue-100/80">
-                Manage income, expenses, invoices, and transaction records from one attractive and responsive finance dashboard.
+                Record payments and expenses, review invoices and reconcile bank entries.
               </p>
             </div>
 
@@ -2913,7 +2913,7 @@ const Accounts = () => {
                 <input
                   value={nameSearch}
                   onChange={(event) => setNameSearch(event.target.value)}
-                  placeholder="Search name, number, amount, note or bill no..."
+                  aria-label="Search by name, number, amount, note or bill number" placeholder="Search transactions"
                   className="w-full rounded-full border border-white/20 bg-white/10 pl-9 pr-8 py-2.5 text-xs sm:text-sm text-white placeholder-slate-400 outline-none backdrop-blur-md focus:border-sky-400 focus:bg-white/15 transition-all"
                 />
                 {nameSearch && (

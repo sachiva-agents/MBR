@@ -47,10 +47,21 @@ try{
     for(const width of [320,390,768,1024,1440]){
       await page.setViewportSize({width,height:820});
       await page.waitForTimeout(190);
+      if(path==="/hotel/guest"){
+        const picker=page.locator(".booking-picker select");
+        const buttons=page.locator(".booking-view-buttons button:visible");
+        const compact=await picker.isVisible();
+        assert.equal(await buttons.count(),compact?0:7);
+        assert.equal(await picker.locator("option").count(),7);
+        if(width<=768) assert.ok(compact);
+        if(width===1440) assert.ok(!compact);
+        if(compact) assert.ok((await picker.boundingBox()).height>=44);
+        else assert.ok(await buttons.evaluateAll(items=>items.every(el=>el.scrollWidth<=el.clientWidth+1)));
+      }
       if(process.env.QA_SCREEN_DIR){
         const dir=process.env.QA_SCREEN_DIR;
         fs.mkdirSync(dir,{recursive:true});
-        const name=path.slice(1).replaceAll("/","_");
+        const name=path.slice(1).replace(/[^a-z0-9_-]/gi,"_");
         await page.screenshot({path:dir+"/"+name+"-"+width+".jpg",quality:70,animations:"disabled"});
         if(width===1440){
           const controls=await page.locator(root).first().evaluate(el=>({

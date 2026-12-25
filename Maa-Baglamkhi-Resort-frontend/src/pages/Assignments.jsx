@@ -608,21 +608,20 @@ const Assignment = () => {
                 Task Assignment
               </p>
               <h1 className="text-[26px] font-black leading-tight text-white sm:text-[32px] md:text-[36px] lg:text-[40px]">
-                Assignment operations board
+                Assignments
               </h1>
               <p className="max-w-3xl text-sm font-medium leading-7 text-sky-50/90 sm:text-[16px] md:text-[18px]">
-                Tasks assigned by reception, managers, and admins are shown here in real time.
-                Housekeeping, accounts, and staff teams can start and complete their assigned work.
+                Assign work and track each task through completion.
               </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               {summaryCards.map((item) => {
                 const Icon = item.icon;
                 return (
                   <div
                     key={item.label}
-                    className="group rounded-3xl border border-white/40 bg-white px-4 py-4 shadow-[0_14px_35px_rgba(15,23,42,0.14)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_20px_45px_rgba(15,23,42,0.2)] sm:px-5 sm:py-5"
+                    className="group rounded-2xl border border-white/40 bg-white p-2 shadow-[0_14px_35px_rgba(15,23,42,0.14)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_20px_45px_rgba(15,23,42,0.2)] sm:px-5 sm:py-5"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -633,7 +632,7 @@ const Assignment = () => {
                           {item.value}
                         </div>
                       </div>
-                      <span className="rounded-2xl bg-blue-50 p-3 text-blue-700 transition-transform duration-300 group-hover:scale-110">
+                      <span className="hidden sm:inline-flex rounded-2xl bg-blue-50 p-3 text-blue-700 transition-transform duration-300 group-hover:scale-110">
                         <Icon />
                       </span>
                     </div>

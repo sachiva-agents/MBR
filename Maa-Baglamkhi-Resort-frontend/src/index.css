@@ -887,3 +887,12 @@ textarea:focus-visible {
   .role-stat > div { flex-direction:column-reverse; align-items:start; }
 }
 .role-orders .role-tickets input { min-width:0; }
+
+.booking-views { container: bookingviews / inline-size; }
+.booking-views .booking-view-buttons { display: none; }
+.booking-picker { display: block; }
+.booking-picker select { min-height: 44px; }
+@container bookingviews (min-width: 900px) {
+  .booking-views .booking-picker { display: none; }
+  .booking-views .booking-view-buttons { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}

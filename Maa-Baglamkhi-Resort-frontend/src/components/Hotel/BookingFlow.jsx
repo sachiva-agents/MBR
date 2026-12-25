@@ -569,17 +569,24 @@ const FLOW_STEPS = [
 ];
 
 const FlowBar = ({ view, onJump }) => (
-  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
-    <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-2 sm:flex-nowrap">
-      {FLOW_STEPS.map((step, idx) => {
+  <div className="booking-views rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
+    <label className="booking-picker text-sm font-semibold text-slate-600">
+      Booking view
+      <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 text-base text-slate-900"
+        value={view} onChange={event => onJump(event.target.value)}>
+        {FLOW_STEPS.map(step => <option key={step.view} value={step.view}>{step.title}</option>)}
+      </select>
+    </label>
+    <div className="booking-view-buttons">
+      {FLOW_STEPS.map((step) => {
         const Icon = step.icon;
         const isActive = step.view === view;
         return (
-          <React.Fragment key={step.view}>
-            <button
+            <button key={step.view}
               type="button"
               onClick={() => onJump(step.view)}
-              className="group flex min-w-[104px] sm:min-w-[110px] flex-1 flex-col items-center gap-2 rounded-xl px-2 py-1 text-center transition hover:bg-slate-50"
+              aria-current={isActive ? "step" : undefined}
+              className="group flex min-w-0 flex-1 flex-col items-center gap-2 rounded-xl px-2 py-1 text-center transition hover:bg-slate-50"
               title={step.desc}
             >
               <span
@@ -592,15 +599,12 @@ const FlowBar = ({ view, onJump }) => (
                 <Icon />
               </span>
               <span
-                className={`text-[17px] font-bold leading-snug ${isActive ? "text-sky-700" : "text-slate-700"}`}
+                className={`text-[14px] font-bold leading-snug ${isActive ? "text-sky-700" : "text-slate-700"}`}
               >
                 {step.num}. {step.title}
               </span>
             </button>
-            {idx < FLOW_STEPS.length - 1 && (
-              <div className="hidden h-px flex-1 bg-slate-200 sm:block" />
-            )}
-          </React.Fragment>
+
         );
       })}
     </div>

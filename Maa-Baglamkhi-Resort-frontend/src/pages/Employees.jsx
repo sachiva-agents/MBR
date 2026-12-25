@@ -560,16 +560,11 @@ const Employees = () => {
                     </tr>
                   );
                 })}
-                {visibleEmployees.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="p-6 text-center text-slate-500">
-                      No employees found
-                    </td>
-                  </tr>
-                )}
+
               </tbody>
             </table>
           </div>
+          {visibleEmployees.length === 0 && <p role="status" className="p-5 text-center text-slate-500">No employees found</p>}
           {canEdit && <div className="border-t border-blue-50 px-5 py-3.5 text-[13px] font-semibold text-slate-500">
             Manage this person's login in <button type="button" className="font-bold text-blue-700 hover:underline" onClick={() => navigate("/user")}>User Management</button>.
           </div>}
